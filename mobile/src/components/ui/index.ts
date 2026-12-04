@@ -5,3 +5,6 @@ export { Icon, type IconName } from './Icon';
 export { Screen } from './Screen';
 export { Sheet, type SheetAction } from './Sheet';
 export { Text } from './Text';
+export { ModalHeader } from './ModalHeader';
+export { PressableScale } from './PressableScale';
+export { Segmented } from './Segmented';

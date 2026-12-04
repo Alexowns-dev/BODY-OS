@@ -14,6 +14,19 @@ export function formatDayShort(date: Date, now: Date = new Date()): string {
   }).format(date);
 }
 
+/** „3. Dez.“ bzw. „12. Aug. 24“ in einem anderen Jahr. */
+export function formatDayCompact(date: Date, now: Date = new Date()): string {
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: '2-digit' }) }).format(
+    date,
+  );
+}
+
+/** „März 2027“ */
+export function formatMonthYear(date: Date): string {
+  return new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(date);
+}
+
 /** „17:05“ */
 export function formatTime(date: Date): string {
   return new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' }).format(date);
@@ -25,4 +38,10 @@ export function toDayKey(date: Date): string {
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+/** 'YYYY-MM-DD' → lokales Datum (Mitternacht Ortszeit). */
+export function fromDayKey(day: string): Date {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d);
 }

@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { haptic } from '@/lib/haptics';
-import { colors, radius, space } from '@/theme/tokens';
+import { areas, colors, radius, space, type Area } from '@/theme/tokens';
 
 import { Icon, type IconName } from './Icon';
+import { PressableScale } from './PressableScale';
 import { Text } from './Text';
 
 type Props = {
@@ -12,21 +13,28 @@ type Props = {
   /** Kleine Überschrift oben links, z. B. „Training“. */
   label?: string;
   icon?: IconName;
+  /** Bereichsfarbe für Symbol und Überschrift (Wiedererkennung). */
+  area?: Area;
   /** Macht die ganze Karte antippbar (progressive Offenlegung: Details erst auf Wunsch). */
   onPress?: () => void;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 };
 
-export function Card({ children, label, icon, onPress, style }: Props) {
+export function Card({ children, label, icon, area, onPress, style }: Props) {
+  const tint = area ? areas[area] : null;
   const content = (
     <>
       {label ? (
         <View style={styles.header}>
-          {icon ? <Icon name={icon} size={15} color={colors.textMuted} /> : null}
-          <Text variant="overline" tone="muted" style={styles.label}>
+          {icon ? (
+            <View style={[styles.badge, { backgroundColor: tint?.soft ?? colors.surface2 }]}>
+              <Icon name={icon} size={14} color={tint?.color ?? colors.textMuted} />
+            </View>
+          ) : null}
+          <Text variant="overline" style={[styles.label, { color: tint?.color ?? colors.textMuted }]}>
             {label}
           </Text>
-          {onPress ? <Icon name="chevron" size={14} color={colors.textFaint} /> : null}
+          {onPress ? <Icon name="chevron" size={13} color={colors.textFaint} /> : null}
         </View>
       ) : null}
       {children}
@@ -36,15 +44,16 @@ export function Card({ children, label, icon, onPress, style }: Props) {
   if (!onPress) return <View style={[styles.card, style]}>{content}</View>;
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       onPress={() => {
         haptic.select();
         onPress();
       }}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed, style]}>
+      style={[styles.card, style]}
+      pressedStyle={styles.pressed}>
       {content}
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -52,6 +61,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.card,
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     padding: space.lg,
@@ -65,6 +75,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.sm,
     marginBottom: space.xs,
+  },
+  badge: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   label: {
     flex: 1,

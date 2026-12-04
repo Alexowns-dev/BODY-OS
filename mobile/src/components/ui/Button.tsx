@@ -1,9 +1,10 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { haptic } from '@/lib/haptics';
-import { colors, radius, space, touch } from '@/theme/tokens';
+import { areas, colors, radius, space, touch, type Area } from '@/theme/tokens';
 
 import { Icon, type IconName } from './Icon';
+import { PressableScale } from './PressableScale';
 import { Text } from './Text';
 
 type Variant = 'primary' | 'secondary';
@@ -21,7 +22,7 @@ export function Button({ title, onPress, variant = 'primary', icon, disabled }: 
   const fg = primary ? colors.onAccent : colors.text;
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
@@ -29,19 +30,15 @@ export function Button({ title, onPress, variant = 'primary', icon, disabled }: 
         haptic.select();
         onPress();
       }}
-      style={({ pressed }) => [
-        styles.base,
-        primary ? styles.primary : styles.secondary,
-        pressed && (primary ? styles.primaryPressed : styles.secondaryPressed),
-        disabled && styles.disabled,
-      ]}>
+      style={[styles.base, primary ? styles.primary : styles.secondary, disabled && styles.disabled]}
+      pressedStyle={primary ? styles.primaryPressed : styles.secondaryPressed}>
       <View style={styles.row}>
         {icon ? <Icon name={icon} size={18} color={fg} /> : null}
         <Text variant="headline" tone={primary ? 'onAccent' : 'default'}>
           {title}
         </Text>
       </View>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -50,29 +47,29 @@ export function IconButton({
   icon,
   onPress,
   label,
-  accent,
+  area,
 }: {
   icon: IconName;
   onPress: () => void;
   label: string;
-  accent?: boolean;
+  /** Färbt den Button in der Bereichsfarbe (z. B. Coach = Violett). */
+  area?: Area;
 }) {
+  const tint = area ? areas[area] : null;
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={8}
+      scaleTo={0.9}
       onPress={() => {
         haptic.select();
         onPress();
       }}
-      style={({ pressed }) => [
-        styles.iconButton,
-        accent && styles.iconButtonAccent,
-        pressed && styles.secondaryPressed,
-      ]}>
-      <Icon name={icon} size={20} color={accent ? colors.accent : colors.text} />
-    </Pressable>
+      style={[styles.iconButton, tint && { backgroundColor: tint.soft, borderColor: 'transparent' }]}
+      pressedStyle={!tint && styles.secondaryPressed}>
+      <Icon name={icon} size={20} color={tint?.color ?? colors.text} />
+    </PressableScale>
   );
 }
 
@@ -80,6 +77,7 @@ const styles = StyleSheet.create({
   base: {
     minHeight: touch.large,
     borderRadius: radius.pill,
+    borderCurve: 'continuous',
     paddingHorizontal: space.xl,
     justifyContent: 'center',
     alignItems: 'center',
@@ -107,9 +105,5 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  iconButtonAccent: {
-    backgroundColor: colors.accentSoft,
-    borderColor: 'transparent',
   },
 });

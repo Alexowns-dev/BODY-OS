@@ -1,0 +1,217 @@
+import { useState } from 'react';
+import { StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
+import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
+
+import { Text } from '@/components/ui';
+import { haptic } from '@/lib/haptics';
+import { colors, motion, space } from '@/theme/tokens';
+
+export type ChartPoint = { t: number; y: number };
+
+type Props = {
+  /** Einzelwerte (Punkte), z. B. tägliche Messungen. */
+  points: readonly ChartPoint[];
+  /** Geglättete Linie (z. B. Trend). Ohne Angabe werden die Punkte verbunden. */
+  line?: readonly ChartPoint[];
+  color: string;
+  /** Gestrichelte Ziellinie. Liegt sie weit außerhalb, steht sie nur als Hinweis unten. */
+  goal?: number | null;
+  height?: number;
+  formatY: (y: number) => string;
+  formatT: (t: number) => string;
+  /** Ändert sich der Schlüssel (z. B. Zeitraum), blendet das Diagramm neu ein. */
+  animationKey?: string;
+};
+
+const tickLabel = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
+
+const PAD = { top: 16, right: 44, bottom: 8, left: 4 };
+
+function niceStep(range: number, ticks: number): number {
+  const raw = range / ticks;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const norm = raw / mag;
+  return (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag;
+}
+
+/** Schlankes Liniendiagramm mit Antippen/Ziehen zum Ablesen einzelner Werte. */
+export function LineChart({ points, line, color, goal, height = 200, formatY, formatT, animationKey }: Props) {
+  const [width, setWidth] = useState(0);
+  const [active, setActive] = useState<number | null>(null);
+  const series = line ?? points;
+
+  if (points.length === 0) return null;
+
+  const ys = [...points.map((p) => p.y), ...series.map((p) => p.y)];
+  let min = Math.min(...ys);
+  let max = Math.max(...ys);
+  const span0 = Math.max(max - min, 1);
+  // Ziel nur einbeziehen, wenn es das Diagramm nicht plattdrückt.
+  const goalInView = goal != null && goal >= min - span0 && goal <= max + span0;
+  if (goalInView) {
+    min = Math.min(min, goal);
+    max = Math.max(max, goal);
+  }
+  const step = niceStep(Math.max(max - min, 1), 3);
+  min = Math.floor((min - step * 0.25) / step) * step;
+  max = Math.ceil((max + step * 0.25) / step) * step;
+
+  const t0 = points[0].t;
+  const t1 = points[points.length - 1].t;
+  const innerW = Math.max(width - PAD.left - PAD.right, 1);
+  const innerH = height - PAD.top - PAD.bottom;
+  const x = (t: number) => PAD.left + (t1 === t0 ? innerW / 2 : ((t - t0) / (t1 - t0)) * innerW);
+  const y = (v: number) => PAD.top + (1 - (v - min) / (max - min)) * innerH;
+
+  const path = series.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.t).toFixed(1)},${y(p.y).toFixed(1)}`).join(' ');
+  const area =
+    series.length > 1
+      ? `${path} L${x(series[series.length - 1].t).toFixed(1)},${PAD.top + innerH} L${x(series[0].t).toFixed(1)},${PAD.top + innerH} Z`
+      : '';
+  const ticks: number[] = [];
+  for (let v = min; v <= max + 1e-9; v += step) ticks.push(v);
+
+  const last = series[series.length - 1];
+  const gradientId = `fill-${color.replace('#', '')}`;
+
+  const pick = (e: GestureResponderEvent) => {
+    const px = e.nativeEvent.locationX;
+    let best = 0;
+    for (let i = 1; i < series.length; i++) {
+      if (Math.abs(x(series[i].t) - px) < Math.abs(x(series[best].t) - px)) best = i;
+    }
+    if (best !== active) haptic.select();
+    setActive(best);
+  };
+
+  const shown = active !== null ? series[active] : null;
+  const shownRaw = shown ? points.find((p) => p.t === shown.t) : undefined;
+
+  return (
+    <View>
+      <View style={styles.readout}>
+        {shown ? (
+          <>
+            <Text variant="headline" style={{ color }}>
+              {formatY(shown.y)}
+            </Text>
+            <Text variant="caption" tone="muted">
+              {formatT(shown.t)}
+              {line && shownRaw ? ` · gemessen ${formatY(shownRaw.y)}` : ''}
+            </Text>
+          </>
+        ) : (
+          <Text variant="caption" tone="faint">
+            Antippen oder ziehen zum Ablesen
+          </Text>
+        )}
+      </View>
+
+      <Animated.View
+        key={animationKey}
+        entering={FadeIn.duration(motion.normal)}
+        style={{ height }}
+        onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={pick}
+        onResponderMove={pick}
+        onResponderRelease={() => setActive(null)}
+        onResponderTerminate={() => setActive(null)}
+        onResponderTerminationRequest={() => true}>
+        {width > 0 ? (
+          <Svg width={width} height={height}>
+            <Defs>
+              <LinearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor={color} stopOpacity={0.28} />
+                <Stop offset="1" stopColor={color} stopOpacity={0} />
+              </LinearGradient>
+            </Defs>
+
+            {ticks.map((v) => (
+              <Line
+                key={v}
+                x1={PAD.left}
+                x2={PAD.left + innerW}
+                y1={y(v)}
+                y2={y(v)}
+                stroke={colors.border}
+                strokeWidth={1}
+              />
+            ))}
+
+            {goalInView && goal != null ? (
+              <Line
+                x1={PAD.left}
+                x2={PAD.left + innerW}
+                y1={y(goal)}
+                y2={y(goal)}
+                stroke={colors.text}
+                strokeOpacity={0.5}
+                strokeDasharray="5 5"
+                strokeWidth={1.25}
+              />
+            ) : null}
+
+            {area ? <Path d={area} fill={`url(#${gradientId})`} /> : null}
+
+            {line
+              ? points.map((p) => (
+                  <Circle key={p.t} cx={x(p.t)} cy={y(p.y)} r={2.2} fill={colors.textMuted} fillOpacity={0.55} />
+                ))
+              : null}
+
+            <Path d={path} stroke={color} strokeWidth={2.5} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+
+            {shown ? (
+              <>
+                <Line
+                  x1={x(shown.t)}
+                  x2={x(shown.t)}
+                  y1={PAD.top}
+                  y2={PAD.top + innerH}
+                  stroke={colors.textMuted}
+                  strokeWidth={1}
+                />
+                <Circle cx={x(shown.t)} cy={y(shown.y)} r={5} fill={color} stroke={colors.bg} strokeWidth={2} />
+              </>
+            ) : (
+              <>
+                <Circle cx={x(last.t)} cy={y(last.y)} r={9} fill={color} fillOpacity={0.2} />
+                <Circle cx={x(last.t)} cy={y(last.y)} r={4.5} fill={color} stroke={colors.bg} strokeWidth={2} />
+              </>
+            )}
+          </Svg>
+        ) : null}
+
+        {width > 0
+          ? ticks.map((v) => (
+              <Text key={v} variant="caption" tone="faint" style={[styles.tick, { top: y(v) - 9 }]}>
+                {tickLabel.format(v)}
+              </Text>
+            ))
+          : null}
+      </Animated.View>
+
+      <View style={styles.xAxis}>
+        <Text variant="caption" tone="faint">
+          {formatT(t0)}
+        </Text>
+        {goal != null && !goalInView ? (
+          <Text variant="caption" tone="faint">
+            Ziel {formatY(goal)} {goal < min ? '↓' : '↑'}
+          </Text>
+        ) : null}
+        <Text variant="caption" tone="faint">
+          {formatT(t1)}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  readout: { minHeight: 40, justifyContent: 'center', marginBottom: space.xs },
+  tick: { position: 'absolute', right: 0, width: PAD.right - 6, textAlign: 'right', fontSize: 11 },
+  xAxis: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.xs },
+});

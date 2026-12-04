@@ -1,13 +1,16 @@
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 
 import { Icon, Text } from '@/components/ui';
 import type { Progression } from '@/domain/training';
 import type { SetPatch, WorkoutExercise, WorkoutSet } from '@/db/workouts';
 import { haptic } from '@/lib/haptics';
-import { colors, radius, space } from '@/theme/tokens';
+import { areas, colors, motion, radius, space } from '@/theme/tokens';
 
 import { COLUMN_LABELS, SET_ROW_COLUMNS, SetRow } from './SetRow';
+
+const layout = LinearTransition.springify().damping(motion.spring.damping).stiffness(motion.spring.stiffness);
 
 type Props = {
   exercise: WorkoutExercise;
@@ -44,15 +47,18 @@ export function ExerciseBlock({
   );
 
   return (
-    <View style={styles.card}>
+    <Animated.View entering={FadeIn.duration(motion.normal)} exiting={FadeOut.duration(motion.fast)} layout={layout} style={styles.card}>
       <View style={styles.header}>
         <Pressable
           accessibilityRole="link"
           style={styles.titleWrap}
           onPress={() => router.push({ pathname: '/uebung/[id]', params: { id: exercise.exerciseId } })}>
-          <Text variant="headline" numberOfLines={2}>
-            {exercise.name}
-          </Text>
+          <View style={styles.nameRow}>
+            <View style={styles.dot} />
+            <Text variant="headline" numberOfLines={2} style={{ flex: 1 }}>
+              {exercise.name}
+            </Text>
+          </View>
           {!readOnly && progression?.reason ? (
             <Text variant="caption" tone="accent">
               {progression.reason}
@@ -89,7 +95,11 @@ export function ExerciseBlock({
         const workNo = workNumbers[i] ?? 0;
         const idx = workNo - 1;
         return (
-          <View key={set.id}>
+          <Animated.View
+            key={set.id}
+            entering={readOnly ? undefined : FadeIn.duration(motion.normal)}
+            exiting={FadeOut.duration(motion.fast)}
+            layout={layout}>
             <SetRow
               set={set}
               number={workNo}
@@ -109,7 +119,7 @@ export function ExerciseBlock({
                 </Text>
               </View>
             ) : null}
-          </View>
+          </Animated.View>
         );
       })}
 
@@ -127,7 +137,7 @@ export function ExerciseBlock({
           </Text>
         </Pressable>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -135,6 +145,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.card,
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     padding: space.md,
@@ -148,6 +159,8 @@ const styles = StyleSheet.create({
     marginBottom: space.xs,
   },
   titleWrap: { flex: 1, gap: 2 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: areas.training.color },
   columns: {
     flexDirection: 'row',
     gap: space.sm,

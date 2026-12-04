@@ -21,6 +21,20 @@ export const colors = {
   danger: '#F0524F',
 } as const;
 
+/**
+ * Jeder Bereich hat eine eigene Farbe – so erkennst du auf einen Blick, wo du bist.
+ * Aktionen (Primär-Buttons, ✓) bleiben überall im Marken-Grün.
+ */
+export const areas = {
+  today: { color: '#3FD68A', soft: 'rgba(63, 214, 138, 0.14)', glow: 'rgba(63, 214, 138, 0.20)' },
+  training: { color: '#FF7348', soft: 'rgba(255, 115, 72, 0.15)', glow: 'rgba(255, 115, 72, 0.20)' },
+  food: { color: '#FFC24B', soft: 'rgba(255, 194, 75, 0.15)', glow: 'rgba(255, 194, 75, 0.17)' },
+  progress: { color: '#58A6FF', soft: 'rgba(88, 166, 255, 0.15)', glow: 'rgba(88, 166, 255, 0.20)' },
+  coach: { color: '#A991FF', soft: 'rgba(169, 145, 255, 0.16)', glow: 'rgba(169, 145, 255, 0.20)' },
+} as const;
+
+export type Area = keyof typeof areas;
+
 export const space = {
   xs: 4,
   sm: 8,
@@ -60,4 +74,8 @@ export type TypeVariant = keyof typeof type;
 export const motion = {
   fast: 150,
   normal: 220,
+  /** Federung für Sheets und Einblendungen: schnell, ohne Nachwippen. */
+  spring: { damping: 26, stiffness: 320, mass: 1 },
+  /** Druck-Feedback auf Karten und Buttons. */
+  pressScale: 0.97,
 } as const;

@@ -3,15 +3,22 @@ import { StyleSheet, View } from 'react-native';
 
 import { TodayTrainingCard } from '@/components/TodayTrainingCard';
 import { Card, Screen, Text } from '@/components/ui';
+import { useDb } from '@/db';
+import { listWeights, toDaily } from '@/db/weights';
+import { formatSigned, formatWeight, weightStats } from '@/domain/weight';
 import { formatDayLong } from '@/lib/date';
-import { colors, radius, space } from '@/theme/tokens';
+import { useLoad } from '@/lib/use-load';
+import { areas, colors, radius, space } from '@/theme/tokens';
 
 const COMEBACK_WEEKS = 12;
 
 export default function TodayScreen() {
+  const db = useDb();
+  const { data: weight } = useLoad(async () => weightStats(toDaily(await listWeights(db))));
+
   return (
-    <Screen title="Heute" eyebrow={formatDayLong(new Date())} showSettings>
-      <Card label="Comeback" icon="flag">
+    <Screen title="Heute" area="today" eyebrow={formatDayLong(new Date())} showSettings>
+      <Card label="Comeback" icon="flag" area="today">
         <Text variant="title">12 Wochen. Ein Ziel.</Text>
         <Text variant="callout" tone="muted">
           Dein Comeback startet mit deinem ersten Training in BODY OS.
@@ -20,20 +27,29 @@ export default function TodayScreen() {
       </Card>
 
       <View style={styles.row}>
-        <Card label="Essen" icon="flame" style={styles.half} onPress={() => router.push('/essen')}>
+        <Card label="Essen" icon="flame" area="food" style={styles.half} onPress={() => router.push('/essen')}>
           <Text variant="metric" tone="faint">
             –
           </Text>
           <Text variant="caption" tone="muted">
-            kcal übrig · Ziel nach Einrichtung
+            kcal übrig · kommt in Schritt 5
           </Text>
         </Card>
-        <Card label="Gewicht" icon="scale" style={styles.half} onPress={() => router.push('/fortschritt')}>
-          <Text variant="metric" tone="faint">
-            –
+        <Card
+          label="Gewicht"
+          icon="scale"
+          area="progress"
+          style={styles.half}
+          onPress={() => router.push(weight ? '/fortschritt' : '/gewicht')}>
+          <Text variant="metric" tone={weight ? 'default' : 'faint'} numberOfLines={1} adjustsFontSizeToFit>
+            {weight ? formatWeight(weight.trendKg) : '–'}
           </Text>
           <Text variant="caption" tone="muted">
-            kg Trend · noch kein Eintrag
+            {weight
+              ? weight.perWeekKg !== null
+                ? `kg Trend · ${formatSigned(weight.perWeekKg)}/Woche`
+                : 'kg Trend'
+              : 'Tippen zum Eintragen'}
           </Text>
         </Card>
       </View>
@@ -45,10 +61,7 @@ export default function TodayScreen() {
 
 function WeekBar({ done, total }: { done: number; total: number }) {
   return (
-    <View
-      style={styles.weeks}
-      accessible
-      accessibilityLabel={`Woche ${done} von ${total}`}>
+    <View style={styles.weeks} accessible accessibilityLabel={`Woche ${done} von ${total}`}>
       {Array.from({ length: total }, (_, i) => (
         <View key={i} style={[styles.week, i < done && styles.weekDone]} />
       ))}
@@ -76,6 +89,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
   },
   weekDone: {
-    backgroundColor: colors.accent,
+    backgroundColor: areas.today.color,
   },
 });

@@ -115,6 +115,7 @@ export default function WorkoutScreen() {
           {workout.exercises.length === 0 ? (
             <View style={styles.empty}>
               <EmptyState
+                area="training"
                 icon="training"
                 title="Los geht's"
                 message="Füge deine erste Übung hinzu. Werte vom letzten Mal stehen dann grau als Vorschlag in den Feldern – ein Tap auf ✓ übernimmt sie."

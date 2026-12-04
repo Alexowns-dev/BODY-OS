@@ -17,9 +17,10 @@ export default function CoachSheet() {
         hakt nach, wenn du ausfällst.
       </Text>
       <View style={styles.items}>
-        <EmptyState icon="today" title="Morgen-Check-in" message="Jeden Morgen eine klare Ansage für den Tag." />
-        <EmptyState icon="progress" title="Wochenbericht" message="Sonntags: Was lief, was nicht, was jetzt zählt." />
+        <EmptyState area="coach" icon="today" title="Morgen-Check-in" message="Jeden Morgen eine klare Ansage für den Tag." />
+        <EmptyState area="coach" icon="progress" title="Wochenbericht" message="Sonntags: Was lief, was nicht, was jetzt zählt." />
         <EmptyState
+          area="coach"
           icon="coach"
           title="Vorschläge mit Begründung"
           message="Änderungen an Plan oder Kalorien gelten erst, wenn du sie bestätigst."

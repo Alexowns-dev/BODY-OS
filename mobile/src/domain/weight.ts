@@ -1,0 +1,260 @@
+/**
+ * Gewicht & Trend – reine Logik ohne Datenbank, mit Tests (weight.test.ts).
+ *
+ * Trend wie Happy Scale (siehe SPORTLERAKTE.md): exponentiell geglättet mit α ≈ 0,17.
+ * - Fürs Diagramm: vorwärts **und** rückwärts geglättet → ruhige Linie ohne Verzögerung.
+ * - Für „heute“: nur vorwärts → der Wert ändert sich nicht rückwirkend.
+ * Lange Lücken werden nicht überbrückt: Nach einer Pause beginnt der Trend neu.
+ */
+
+export const TREND_ALPHA = 0.17;
+/** Ab so vielen Tagen ohne Messung beginnt ein neuer Trendabschnitt. */
+export const GAP_DAYS = 21;
+
+const DAY_MS = 86_400_000;
+
+/** Ein Tageswert (Mittel aller Messungen dieses Tages). `day` = lokaler Tag 'YYYY-MM-DD'. */
+export type DayWeight = { day: string; kg: number };
+
+export function dayToTime(day: string): number {
+  const [y, m, d] = day.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+}
+
+export function daysBetween(a: string, b: string): number {
+  return Math.round((dayToTime(b) - dayToTime(a)) / DAY_MS);
+}
+
+export function addDays(day: string, n: number): string {
+  return new Date(dayToTime(day) + n * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** Mehrere Messungen am selben Tag → ein Wert (Mittel), aufsteigend sortiert. */
+export function dailyWeights(entries: readonly { day: string; kg: number }[]): DayWeight[] {
+  const byDay = new Map<string, { sum: number; n: number }>();
+  for (const e of entries) {
+    const cur = byDay.get(e.day) ?? { sum: 0, n: 0 };
+    cur.sum += e.kg;
+    cur.n += 1;
+    byDay.set(e.day, cur);
+  }
+  return [...byDay.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([day, { sum, n }]) => ({ day, kg: sum / n }));
+}
+
+/** Zerlegt die Reihe an Lücken > GAP_DAYS in zusammenhängende Abschnitte (Indexbereiche). */
+function segments(points: readonly DayWeight[]): [number, number][] {
+  const out: [number, number][] = [];
+  let start = 0;
+  for (let i = 1; i <= points.length; i++) {
+    if (i === points.length || daysBetween(points[i - 1].day, points[i].day) > GAP_DAYS) {
+      if (i > start) out.push([start, i]);
+      start = i;
+    }
+  }
+  return out;
+}
+
+function ema(values: readonly number[], alpha: number): number[] {
+  const out: number[] = [];
+  for (const v of values) out.push(out.length === 0 ? v : out[out.length - 1] + alpha * (v - out[out.length - 1]));
+  return out;
+}
+
+/** Vorwärts-Trend (für „heute“ und Tempo). Gleiche Länge wie `points`. */
+export function forwardTrend(points: readonly DayWeight[], alpha = TREND_ALPHA): number[] {
+  const out: number[] = [];
+  for (const [a, b] of segments(points)) out.push(...ema(points.slice(a, b).map((p) => p.kg), alpha));
+  return out;
+}
+
+/** Vorwärts-rückwärts geglätteter Trend (fürs Diagramm). Gleiche Länge wie `points`. */
+export function smoothTrend(points: readonly DayWeight[], alpha = TREND_ALPHA): number[] {
+  const out: number[] = [];
+  for (const [a, b] of segments(points)) {
+    const forward = ema(points.slice(a, b).map((p) => p.kg), alpha);
+    out.push(...ema(forward.reverse(), alpha).reverse());
+  }
+  return out;
+}
+
+export type WeightStats = {
+  latest: DayWeight;
+  /** Aktueller Trendwert (vorwärts). */
+  trendKg: number;
+  /** Trend-Veränderung pro Woche (negativ = abnehmen); null bei zu wenig Daten. */
+  perWeekKg: number | null;
+  /** Dasselbe in % des Körpergewichts. */
+  perWeekPct: number | null;
+  /** Über wie viele Tage das Tempo berechnet wurde. */
+  rateWindowDays: number;
+  /** Trend-Veränderung seit dem ersten Wert. */
+  totalChangeKg: number;
+  first: DayWeight;
+};
+
+/** Mindestabstand, ab dem ein Tempo sinnvoll ist. */
+const MIN_RATE_DAYS = 7;
+
+/**
+ * Kennzahlen aus der Reihe. Das Tempo nutzt den Trend der letzten `windowDays`
+ * (innerhalb des aktuellen Abschnitts), damit Tagesschwankungen nicht täuschen.
+ */
+export function weightStats(points: readonly DayWeight[], windowDays = 28): WeightStats | null {
+  if (points.length === 0) return null;
+  const trend = forwardTrend(points);
+  const lastIdx = points.length - 1;
+  const latest = points[lastIdx];
+  const trendKg = trend[lastIdx];
+
+  // Start des aktuellen Abschnitts finden (keine Rate über Lücken hinweg).
+  let segStart = lastIdx;
+  while (segStart > 0 && daysBetween(points[segStart - 1].day, points[segStart].day) <= GAP_DAYS) segStart--;
+
+  const fromDay = addDays(latest.day, -windowDays);
+  let ref = segStart;
+  for (let i = segStart; i <= lastIdx; i++) {
+    if (points[i].day >= fromDay) {
+      ref = i;
+      break;
+    }
+  }
+  const span = daysBetween(points[ref].day, latest.day);
+  const perWeekKg = span >= MIN_RATE_DAYS ? ((trendKg - trend[ref]) / span) * 7 : null;
+
+  return {
+    latest,
+    trendKg,
+    perWeekKg,
+    perWeekPct: perWeekKg === null ? null : (perWeekKg / trendKg) * 100,
+    rateWindowDays: span,
+    totalChangeKg: trendKg - points[0].kg,
+    first: points[0],
+  };
+}
+
+/**
+ * Voraussichtliches Zieldatum beim aktuellen Tempo.
+ * null, wenn kein Tempo bekannt ist oder es vom Ziel wegführt.
+ */
+export function goalEta(
+  trendKg: number,
+  goalKg: number,
+  perWeekKg: number | null,
+  today: string,
+): { day: string; weeks: number } | null {
+  if (perWeekKg === null || Math.abs(perWeekKg) < 0.01) return null;
+  const remaining = goalKg - trendKg;
+  if (Math.abs(remaining) < 0.05) return { day: today, weeks: 0 };
+  if (Math.sign(remaining) !== Math.sign(perWeekKg)) return null;
+  const weeks = remaining / perWeekKg;
+  if (weeks > 520) return null; // > 10 Jahre: keine sinnvolle Aussage
+  return { day: addDays(today, Math.round(weeks * 7)), weeks };
+}
+
+export type PaceRating = { label: string; tone: 'good' | 'warn' | 'neutral' };
+
+/** Ehrliche Einordnung des Tempos beim Abnehmen (in % Körpergewicht pro Woche). */
+export function ratePace(perWeekPct: number | null): PaceRating | null {
+  if (perWeekPct === null) return null;
+  if (perWeekPct <= -1.2) return { label: 'Sehr schnell – Muskeln schützen, Protein hoch halten', tone: 'warn' };
+  if (perWeekPct <= -0.5) return { label: 'Starkes Tempo, realistisch haltbar', tone: 'good' };
+  if (perWeekPct <= -0.15) return { label: 'Ruhiges Tempo – geht in die richtige Richtung', tone: 'good' };
+  if (perWeekPct < 0.15) return { label: 'Seitwärts – Trend aktuell flach', tone: 'neutral' };
+  return { label: 'Trend steigt', tone: 'warn' };
+}
+
+export function bmi(kg: number, heightCm: number): number {
+  const m = heightCm / 100;
+  return kg / (m * m);
+}
+
+export type Range = '1M' | '3M' | '6M' | '1J' | 'Alle';
+export const RANGES: readonly Range[] = ['1M', '3M', '6M', '1J', 'Alle'];
+const RANGE_DAYS: Record<Range, number | null> = { '1M': 30, '3M': 91, '6M': 182, '1J': 365, Alle: null };
+
+/** Erster Tag des Zeitraums (inklusive), bezogen auf `today`; null = alles. */
+export function rangeStart(range: Range, today: string): string | null {
+  const days = RANGE_DAYS[range];
+  return days === null ? null : addDays(today, -days);
+}
+
+// ---------- CSV-Import (Happy Scale & ähnliche Exporte) ----------
+
+export type CsvImport = { rows: DayWeight[]; skipped: number };
+
+function splitCsvLine(line: string, sep: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quoted = false;
+  for (const ch of line) {
+    if (ch === '"') quoted = !quoted;
+    else if (ch === sep && !quoted) {
+      out.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out.map((s) => s.trim());
+}
+
+/** 'YYYY-MM-DD', 'DD.MM.YYYY' oder ISO-Zeitstempel → 'YYYY-MM-DD'. */
+function parseDay(raw: string): string | null {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const de = /^(\d{1,2})\.(\d{1,2})\.(\d{4})/.exec(raw);
+  if (de) return `${de[3]}-${de[2].padStart(2, '0')}-${de[1].padStart(2, '0')}`;
+  return null;
+}
+
+function parseKg(raw: string): number | null {
+  const n = Number(raw.replace(',', '.'));
+  return Number.isFinite(n) && n > 20 && n < 400 ? n : null;
+}
+
+const DATE_HEADERS = ['datum', 'date', 'day', 'tag'];
+const WEIGHT_HEADERS = ['aufgezeichnet', 'gewicht', 'weight', 'recorded', 'kg', 'weight (kg)'];
+
+/**
+ * Liest eine Gewichts-CSV (Happy Scale: „Datum,Aufgezeichnet,Gleitender Durchschnitt“).
+ * Nur der gemessene Wert wird übernommen – den Trend berechnet BODY OS selbst.
+ */
+export function parseWeightCsv(text: string): CsvImport {
+  const lines = text.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim() !== '');
+  if (lines.length === 0) throw new Error('Die Datei ist leer.');
+  const sep = lines[0].includes(';') && !lines[0].includes(',') ? ';' : ',';
+  const header = splitCsvLine(lines[0], sep).map((h) => h.toLowerCase());
+  const dateCol = header.findIndex((h) => DATE_HEADERS.includes(h));
+  const weightCol = header.findIndex((h) => WEIGHT_HEADERS.includes(h));
+  if (dateCol < 0 || weightCol < 0) {
+    throw new Error('Spalten für Datum und Gewicht nicht gefunden. Erwartet z. B. „Datum,Aufgezeichnet“ (Happy Scale).');
+  }
+
+  const raw: DayWeight[] = [];
+  let skipped = 0;
+  for (const line of lines.slice(1)) {
+    const cells = splitCsvLine(line, sep);
+    const day = parseDay(cells[dateCol] ?? '');
+    const kg = parseKg(cells[weightCol] ?? '');
+    if (day && kg !== null) raw.push({ day, kg });
+    else skipped++;
+  }
+  return { rows: dailyWeights(raw), skipped };
+}
+
+// ---------- Anzeige ----------
+
+const oneDecimal = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** 118.35 → „118,4“ */
+export function formatWeight(kg: number): string {
+  return oneDecimal.format(kg);
+}
+
+/** −0.42 → „−0,4“, 0.3 → „+0,3“ (echtes Minuszeichen). */
+export function formatSigned(kg: number): string {
+  const v = Math.round(kg * 10) / 10;
+  if (v === 0) return '±0,0';
+  return `${v > 0 ? '+' : '−'}${oneDecimal.format(Math.abs(v))}`;
+}

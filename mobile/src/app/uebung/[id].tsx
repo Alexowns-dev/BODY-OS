@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { LineChart } from '@/components/charts/LineChart';
 import { previousLabel } from '@/components/training/SetRow';
 import { Card, EmptyState, Text } from '@/components/ui';
 import { useDb } from '@/db';
@@ -9,9 +10,9 @@ import { bestsForExercise, exerciseHistory } from '@/db/workouts';
 import { bestE1rm, formatKg } from '@/domain/training';
 import { formatDayShort } from '@/lib/date';
 import { useLoad } from '@/lib/use-load';
-import { colors, space } from '@/theme/tokens';
+import { areas, colors, space } from '@/theme/tokens';
 
-/** Übungsdetails: Bestwerte und Verlauf. Diagramme folgen mit dem Fortschritt-Tab (Schritt 3). */
+/** Übungsdetails: Bestwerte, Kraftkurve (e1RM pro Einheit) und Verlauf. */
 export default function ExerciseDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const db = useDb();
@@ -27,6 +28,14 @@ export default function ExerciseDetail() {
   const exercise = data?.exercise;
   const tracking = exercise?.tracking ?? 'weight_reps';
   const showStrength = tracking === 'weight_reps';
+  // Bester Satz je Einheit, älteste zuerst.
+  const strengthPoints = (data?.history ?? [])
+    .map((session) => ({
+      t: Date.parse(session.startedAt),
+      y: bestE1rm(session.sets.filter((s) => s.completed).map((s) => ({ ...s, completed: true }))) ?? 0,
+    }))
+    .filter((p) => p.y > 0)
+    .reverse();
 
   return (
     <ScrollView style={styles.root} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
@@ -54,9 +63,22 @@ export default function ExerciseDetail() {
         </View>
       ) : null}
 
+      {showStrength && data && strengthPoints.length >= 2 ? (
+        <Card label="Kraftkurve · e1RM" icon="progress" area="training">
+          <LineChart
+            points={strengthPoints}
+            color={areas.training.color}
+            height={170}
+            formatY={(v) => `${formatKg(Math.round(v * 10) / 10)} kg`}
+            formatT={(t) => formatDayShort(new Date(t))}
+          />
+        </Card>
+      ) : null}
+
       {data && data.history.length === 0 ? (
         <Card>
           <EmptyState
+            area="training"
             icon="history"
             title="Noch kein Verlauf"
             message="Sobald du diese Übung trainierst, siehst du hier jede Einheit und deine Bestwerte."

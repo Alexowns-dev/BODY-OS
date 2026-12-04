@@ -8,7 +8,7 @@ import * as Crypto from 'expo-crypto';
 
 import { DB_NAME, migrate } from '@/db';
 import { setIdGenerator } from '@/lib/id';
-import { colors } from '@/theme/tokens';
+import { areas, colors } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -65,9 +65,12 @@ export default function RootLayout() {
               contentStyle: { backgroundColor: colors.surface },
             }}
           />
+          <Stack.Screen name="einstellungen" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="gewicht" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="gewicht-ziel" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen
-            name="einstellungen"
-            options={{ ...pushedHeader, title: 'Einstellungen', headerLargeTitle: true, headerBackTitle: 'Heute' }}
+            name="gewicht-verlauf"
+            options={{ ...pushedHeader, headerTintColor: areas.progress.color, title: 'Messungen', headerBackTitle: 'Zurück' }}
           />
           {/* Laufendes Training: Vollbild, ohne Tabs – Fokus auf die Sätze. */}
           <Stack.Screen
@@ -76,8 +79,14 @@ export default function RootLayout() {
           />
           <Stack.Screen name="uebungen" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="uebung-neu" options={{ headerShown: false, presentation: 'modal' }} />
-          <Stack.Screen name="uebung/[id]" options={{ ...pushedHeader, title: '', headerBackTitle: 'Zurück' }} />
-          <Stack.Screen name="verlauf/[id]" options={{ ...pushedHeader, title: 'Training', headerBackTitle: 'Zurück' }} />
+          <Stack.Screen
+            name="uebung/[id]"
+            options={{ ...pushedHeader, headerTintColor: areas.training.color, title: '', headerBackTitle: 'Zurück' }}
+          />
+          <Stack.Screen
+            name="verlauf/[id]"
+            options={{ ...pushedHeader, headerTintColor: areas.training.color, title: 'Training', headerBackTitle: 'Zurück' }}
+          />
         </Stack>
       </SQLiteProvider>
     </ThemeProvider>

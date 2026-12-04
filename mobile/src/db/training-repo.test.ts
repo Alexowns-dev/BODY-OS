@@ -20,6 +20,7 @@ import {
   listWorkouts,
   removeExercise,
   startWorkout,
+  strengthOverview,
   workoutRecords,
 } from './workouts.ts';
 
@@ -213,5 +214,23 @@ describe('Vorlagen', () => {
 
     await deleteTemplate(db, tid);
     assert.equal((await listTemplates(db)).length, 0);
+  });
+});
+
+describe('Kraft-Übersicht', () => {
+  it('zeigt Start, letzten Stand und Bestwert pro Übung', async () => {
+    const db = await createTestDb();
+    await logWorkout(db, '2026-11-01T17:00:00.000Z', LAT, [[50, 10], [55, 6]]);
+    await logWorkout(db, '2026-11-08T17:00:00.000Z', LAT, [[60, 10]]);
+    await logWorkout(db, '2026-11-15T17:00:00.000Z', LAT, [[57.5, 10]]);
+    await logWorkout(db, '2026-11-02T17:00:00.000Z', ROW, [[40, 12]]);
+
+    const [lat, row] = await strengthOverview(db);
+    assert.equal(lat.exerciseId, LAT); // zuletzt trainiert zuerst
+    assert.equal(lat.sessions, 3);
+    assert.ok(Math.abs(lat.firstE1rm - 50 * (1 + 10 / 30)) < 1e-9); // bester Satz der ersten Einheit
+    assert.ok(Math.abs(lat.bestE1rm - 80) < 1e-9);
+    assert.ok(Math.abs(lat.lastE1rm - 57.5 * (1 + 10 / 30)) < 1e-9);
+    assert.equal(row.exerciseId, ROW);
   });
 });

@@ -1,6 +1,7 @@
 import type { Tracking } from '../domain/exercise-catalog.ts';
 import {
   bestsFrom,
+  e1rm,
   emptyBests,
   prsForSet,
   volumeKg,
@@ -491,4 +492,66 @@ export async function workoutRecords(db: Db, workoutId: string): Promise<Map<str
 
 export function workoutVolume(workout: Workout): number {
   return volumeKg(workout.exercises.flatMap((e) => e.sets.map(toLogged)));
+}
+
+// ---------- Kraft-Übersicht (Fortschritt-Tab) ----------
+
+export type StrengthSummary = {
+  exerciseId: string;
+  name: string;
+  /** Bester geschätzter 1RM aller Zeiten. */
+  bestE1rm: number;
+  /** Bester 1RM der letzten Einheit. */
+  lastE1rm: number;
+  /** Bester 1RM der ersten Einheit (Startpunkt). */
+  firstE1rm: number;
+  sessions: number;
+  lastAt: string;
+};
+
+/** Pro Übung (Gewicht × Wdh.): Start, letzter Stand und Bestwert – zuletzt trainierte zuerst. */
+export async function strengthOverview(db: Db): Promise<StrengthSummary[]> {
+  const rows = await db.getAllAsync<{
+    exercise_id: string;
+    name: string;
+    workout_id: string;
+    started_at: string;
+    weight_kg: number;
+    reps: number;
+  }>(
+    `SELECT ws.exercise_id, e.name, w.id AS workout_id, w.started_at, ws.weight_kg, ws.reps
+     FROM workout_sets ws
+     JOIN workouts w ON w.id = ws.workout_id
+     JOIN exercises e ON e.id = ws.exercise_id
+     WHERE ws.completed = 1 AND ws.set_type = 'work' AND ws.deleted_at IS NULL
+       AND w.deleted_at IS NULL AND w.ended_at IS NOT NULL AND w.user_id = ?
+       AND ws.weight_kg > 0 AND ws.reps > 0
+     ORDER BY w.started_at ASC`,
+    [LOCAL_USER_ID],
+  );
+
+  const byExercise = new Map<string, { name: string; sessions: Map<string, { at: string; best: number }> }>();
+  for (const r of rows) {
+    const est = e1rm(r.weight_kg, r.reps) ?? 0;
+    const ex = byExercise.get(r.exercise_id) ?? { name: r.name, sessions: new Map() };
+    const s = ex.sessions.get(r.workout_id);
+    if (!s) ex.sessions.set(r.workout_id, { at: r.started_at, best: est });
+    else s.best = Math.max(s.best, est);
+    byExercise.set(r.exercise_id, ex);
+  }
+
+  return [...byExercise.entries()]
+    .map(([exerciseId, { name, sessions }]) => {
+      const list = [...sessions.values()];
+      return {
+        exerciseId,
+        name,
+        bestE1rm: Math.max(...list.map((s) => s.best)),
+        lastE1rm: list[list.length - 1].best,
+        firstE1rm: list[0].best,
+        sessions: list.length,
+        lastAt: list[list.length - 1].at,
+      };
+    })
+    .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
 }

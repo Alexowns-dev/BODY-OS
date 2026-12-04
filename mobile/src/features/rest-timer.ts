@@ -1,4 +1,3 @@
-import * as Notifications from 'expo-notifications';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
@@ -14,8 +13,22 @@ let state: State = { endsAt: null, total: 0, label: null };
 const listeners = new Set<() => void>();
 let notificationId: string | null = null;
 let permissionAsked = false;
+/** Zählt hoch bei jedem Abbrechen – verhindert, dass eine verspätet geplante Mitteilung übrig bleibt. */
+let generation = 0;
 
 const native = Platform.OS === 'ios' || Platform.OS === 'android';
+
+type NotificationsModule = typeof import('expo-notifications');
+let notificationsModule: Promise<NotificationsModule> | null = null;
+
+/**
+ * expo-notifications erst beim ersten Pausentimer laden: spart Startzeit und vermeidet
+ * die Expo-Go-Warnung beim App-Start. Lokale Mitteilungen funktionieren auch in Expo Go.
+ */
+function notifications(): Promise<NotificationsModule> {
+  notificationsModule ??= import('expo-notifications');
+  return notificationsModule;
+}
 
 function emit(next: State) {
   state = next;
@@ -23,21 +36,25 @@ function emit(next: State) {
 }
 
 async function cancelNotification() {
+  generation += 1;
   if (!native || !notificationId) return;
   const id = notificationId;
   notificationId = null;
+  const Notifications = await notifications();
   await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
 }
 
 async function scheduleNotification(seconds: number, label: string | null) {
   if (!native || seconds < 1) return;
+  const myGeneration = generation;
   try {
+    const Notifications = await notifications();
     if (!permissionAsked) {
       permissionAsked = true;
       const current = await Notifications.getPermissionsAsync();
       if (!current.granted && current.canAskAgain) await Notifications.requestPermissionsAsync();
     }
-    notificationId = await Notifications.scheduleNotificationAsync({
+    const id = await Notifications.scheduleNotificationAsync({
       content: {
         title: 'Pause vorbei',
         body: label ? `Weiter mit ${label}.` : 'Nächster Satz.',
@@ -45,6 +62,12 @@ async function scheduleNotification(seconds: number, label: string | null) {
       },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: Math.round(seconds) },
     });
+    if (myGeneration !== generation) {
+      // Timer wurde inzwischen gestoppt oder geändert.
+      await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+    } else {
+      notificationId = id;
+    }
   } catch {
     // Mitteilungen sind Komfort – der Timer in der App läuft trotzdem.
   }

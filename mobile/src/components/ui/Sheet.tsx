@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import Animated, { SlideInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { haptic } from '@/lib/haptics';
-import { colors, radius, space, touch } from '@/theme/tokens';
+import { colors, motion, radius, space, touch } from '@/theme/tokens';
 
 import { Text } from './Text';
 
@@ -23,17 +24,24 @@ type Props = {
   children?: ReactNode;
 };
 
+// Abdunklung blendet weich ein, das Sheet federt von unten herein (statt alles zusammen hochzuschieben).
+const enter = SlideInDown.springify()
+  .damping(motion.spring.damping)
+  .stiffness(motion.spring.stiffness)
+  .mass(motion.spring.mass);
+
 /** Auswahl-Sheet von unten – mit dem Daumen erreichbar, funktioniert auch im Web. */
 export function Sheet({ visible, onClose, title, message, actions = [], children }: Props) {
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Schließen" />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.bottom}
         pointerEvents="box-none">
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }]}>
+        <Animated.View entering={enter} style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }]}>
+          <View style={styles.grabber} />
           {title ? (
             <Text variant="headline" align="center">
               {title}
@@ -77,7 +85,7 @@ export function Sheet({ visible, onClose, title, message, actions = [], children
               </Text>
             </Pressable>
           </View>
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -90,19 +98,28 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'rgba(0,0,0,0.6)',
   },
   bottom: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
+    borderCurve: 'continuous',
     padding: space.lg,
-    paddingTop: space.xl,
+    paddingTop: space.sm,
     gap: space.md,
     width: '100%',
     maxWidth: 640,
     alignSelf: 'center',
+  },
+  grabber: {
+    alignSelf: 'center',
+    width: 36,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: colors.border,
+    marginBottom: space.sm,
   },
   actions: { gap: space.sm, marginTop: space.sm },
   action: {

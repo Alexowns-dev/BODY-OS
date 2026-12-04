@@ -29,9 +29,9 @@ export default function TrainingScreen() {
   const start = async (templateId?: string) => open(await startWorkout(db, { templateId }));
 
   return (
-    <Screen title="Training">
+    <Screen title="Training" area="training">
       {data?.active ? (
-        <Card label="Läuft gerade" icon="timer" onPress={() => open(data.active!.id)}>
+        <Card label="Läuft gerade" icon="timer" area="training">
           <Text variant="title">{data.active.title}</Text>
           <Text variant="callout" tone="muted">
             Gestartet {formatTime(new Date(data.active.startedAt))} Uhr ·{' '}
@@ -88,6 +88,7 @@ export default function TrainingScreen() {
       {data && data.history.length === 0 ? (
         <Card>
           <EmptyState
+            area="training"
             icon="history"
             title="Noch keine Einheit"
             message="Nach deinem ersten Training findest du hier jede Einheit. Speichere sie als Vorlage, um sie mit einem Tap zu wiederholen."

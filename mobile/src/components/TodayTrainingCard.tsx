@@ -18,7 +18,7 @@ export function TodayTrainingCard() {
   if (data?.activeId) {
     const id = data.activeId;
     return (
-      <Card label="Training läuft" icon="timer" onPress={() => router.push({ pathname: '/einheit/[id]', params: { id } })}>
+      <Card label="Training läuft" icon="timer" area="training" onPress={() => router.push({ pathname: '/einheit/[id]', params: { id } })}>
         <Text variant="title">Weiter trainieren</Text>
         <Text variant="callout" tone="muted">
           Tippe, um zu deinen Sätzen zurückzukehren.
@@ -31,7 +31,7 @@ export function TodayTrainingCard() {
   const today = last && toDayKey(new Date(last.startedAt)) === toDayKey(new Date());
 
   return (
-    <Card label="Training" icon="training" onPress={() => router.push('/training')}>
+    <Card label="Training" icon="training" area="training" onPress={() => router.push('/training')}>
       {last ? (
         <>
           <Text variant="title">{today ? 'Heute erledigt ✓' : last.title}</Text>
@@ -42,6 +42,7 @@ export function TodayTrainingCard() {
         </>
       ) : (
         <EmptyState
+          area="training"
           icon="training"
           title="Bereit für Einheit 1?"
           message="Starte ein Training – deine Werte von 2023/24 kommen mit dem Import, dein Startplan mit der Einrichtung."
