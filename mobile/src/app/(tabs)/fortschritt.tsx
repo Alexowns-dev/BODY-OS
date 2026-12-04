@@ -22,9 +22,7 @@ import {
   weightStats,
   type Range,
 } from '@/domain/weight';
-import { describeImport, pickAndImportWeights } from '@/features/import-weights';
 import { formatDayCompact, formatDayShort, formatMonthYear, fromDayKey, toDayKey } from '@/lib/date';
-import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
@@ -34,26 +32,11 @@ const dayLabel = (t: number) => formatDayCompact(fromDayKey(new Date(t).toISOStr
 export default function ProgressScreen() {
   const db = useDb();
   const [range, setRange] = useState<Range>('3M');
-  const [message, setMessage] = useState<string | null>(null);
 
-  const { data, reload } = useLoad(async () => {
+  const { data } = useLoad(async () => {
     const [entries, profile, strength] = await Promise.all([listWeights(db), getProfile(db), strengthOverview(db)]);
     return { entries, profile, strength };
   });
-
-  const importCsv = async () => {
-    try {
-      const result = await pickAndImportWeights(db);
-      if (!result) return;
-      haptic.success();
-      setMessage(describeImport(result));
-      setRange('Alle');
-      reload();
-    } catch (e) {
-      haptic.impact();
-      setMessage(e instanceof Error ? e.message : String(e));
-    }
-  };
 
   const today = toDayKey(new Date());
   const daily = data ? toDaily(data.entries) : [];
@@ -69,11 +52,10 @@ export default function ProgressScreen() {
             area="progress"
             icon="progress"
             title="Trend statt Tageswert"
-            message="Trag dein Gewicht ein – am besten morgens. Der geglättete Trend wie in Happy Scale zeigt dir, wohin es wirklich geht."
+            message="Wieg dich am besten morgens nach dem Aufstehen. Ab einer Woche siehst du den geglätteten Trend, dein Tempo und wann du dein Ziel erreichst."
           />
           <View style={styles.buttons}>
             <Button title="Gewicht eintragen" icon="plus" onPress={() => router.push('/gewicht')} />
-            <Button title="Aus Happy Scale importieren" variant="secondary" icon="history" onPress={importCsv} />
           </View>
         </Card>
       ) : null}
@@ -97,7 +79,7 @@ export default function ProgressScreen() {
             label="BMI"
             value={height ? formatWeight(bmi(stats.trendKg, height)) : '–'}
             hint={height ? 'vom Trend' : 'Größe fehlt'}
-            onPress={height ? undefined : () => router.push('/gewicht-ziel')}
+            onPress={height ? undefined : () => router.push('/profil')}
           />
         </View>
       ) : null}
@@ -106,12 +88,6 @@ export default function ProgressScreen() {
         <View style={styles.buttons}>
           <Button title="Gewicht eintragen" icon="plus" onPress={() => router.push('/gewicht')} />
         </View>
-      ) : null}
-
-      {message ? (
-        <Text variant="callout" tone="muted" align="center">
-          {message}
-        </Text>
       ) : null}
 
       {data && data.entries.length > 0 ? (
@@ -190,13 +166,6 @@ export default function ProgressScreen() {
         ) : null}
       </Card>
 
-      {stats ? (
-        <Pressable accessibilityRole="button" onPress={importCsv} style={styles.importLink}>
-          <Text variant="callout" style={{ color: BLUE }}>
-            Happy-Scale-Daten importieren
-          </Text>
-        </Pressable>
-      ) : null}
     </Screen>
   );
 }
@@ -287,7 +256,7 @@ function GoalTile({
   today: string;
 }) {
   if (goal === null) {
-    return <Tile label="Ziel" value="Festlegen" hint="für Prognose" onPress={() => router.push('/gewicht-ziel')} accent />;
+    return <Tile label="Ziel" value="Festlegen" hint="für Prognose" onPress={() => router.push('/profil')} accent />;
   }
   const eta = goalEta(trendKg, goal, perWeekKg, today);
   const left = Math.abs(trendKg - goal);
@@ -296,7 +265,7 @@ function GoalTile({
       label={`Ziel ${formatWeight(goal)}`}
       value={eta?.weeks === 0 ? 'Erreicht' : `${formatWeight(left)} kg`}
       hint={eta ? (eta.weeks === 0 ? 'Stark.' : `≈ ${formatMonthYear(fromDayKey(eta.day))}`) : 'Tempo fehlt'}
-      onPress={() => router.push('/gewicht-ziel')}
+      onPress={() => router.push('/profil')}
     />
   );
 }
@@ -352,5 +321,4 @@ const styles = StyleSheet.create({
   entry: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 2 },
   entryKg: { minWidth: 84, textAlign: 'right', fontVariant: ['tabular-nums'] },
   strength: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.xs },
-  importLink: { alignSelf: 'center', padding: space.md },
 });

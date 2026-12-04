@@ -9,7 +9,8 @@
  * Diese Datei ist bewusst frei von Expo-Imports, damit sie in Node getestet werden kann.
  */
 
-import { EXERCISE_CATALOG } from '../domain/exercise-catalog.ts';
+import { EXERCISE_CATALOG, exerciseSlug } from '../domain/exercise-catalog.ts';
+import { BASIC_FOODS } from '../domain/food-catalog.ts';
 import { LOCAL_USER_ID } from './constants.ts';
 
 const SYNC_COLUMNS = `
@@ -240,7 +241,25 @@ ${EXERCISE_CATALOG.map(
 ).join('\n')}
 `;
 
-export const migrations: readonly string[] = [v1, v2];
+/** v3: Profil für Zielberechnung + Grundnahrungsmittel. */
+const v3 = `
+ALTER TABLE profile ADD COLUMN activity_level TEXT CHECK (activity_level IN ('low', 'light', 'moderate', 'high'));
+ALTER TABLE profile ADD COLUMN training_days INTEGER CHECK (training_days BETWEEN 1 AND 7);
+ALTER TABLE profile ADD COLUMN weekly_rate_kg REAL CHECK (weekly_rate_kg BETWEEN -1.5 AND 1);
+ALTER TABLE profile ADD COLUMN kcal_target REAL CHECK (kcal_target BETWEEN 800 AND 6000);
+ALTER TABLE profile ADD COLUMN protein_target_g REAL CHECK (protein_target_g BETWEEN 20 AND 400);
+ALTER TABLE profile ADD COLUMN rest_seconds INTEGER CHECK (rest_seconds BETWEEN 15 AND 600);
+CREATE INDEX idx_food_entries_food ON food_entries (user_id, food_id, eaten_at);
+${BASIC_FOODS.map(
+  (b) =>
+    `INSERT INTO foods (id, user_id, source, name, kcal_100, protein_100, carbs_100, fat_100, portions, origin)
+     VALUES (${[`basic_${exerciseSlug(b.name).slice(3)}`, LOCAL_USER_ID, 'seed', b.name, b.kcal, b.protein, b.carbs, b.fat, JSON.stringify(b.portions), 'custom']
+       .map(sql)
+       .join(', ')});`,
+).join('\n')}
+`;
+
+export const migrations: readonly string[] = [v1, v2, v3];
 
 export const LATEST_VERSION = migrations.length;
 

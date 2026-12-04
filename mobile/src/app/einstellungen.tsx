@@ -1,76 +1,99 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Icon, ModalHeader, Text, type IconName } from '@/components/ui';
 import { DEFAULT_REST_SECONDS, LATEST_VERSION, useDb } from '@/db';
-import { getProfile } from '@/db/profile';
+import { ACTIVITY_LEVELS, formatKcal } from '@/domain/nutrition';
 import { formatClock } from '@/domain/training';
-import { formatWeight } from '@/domain/weight';
-import { describeImport, pickAndImportWeights } from '@/features/import-weights';
+import { formatSigned, formatWeight } from '@/domain/weight';
+import { loadTargets } from '@/features/targets';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space, type Area } from '@/theme/tokens';
 
-/** Profil & Einstellungen: gruppierte Liste im iOS-Stil, nur was wirklich etwas tut. */
+/** Profil & Einstellungen: gruppierte Liste im iOS-Stil – jede Zeile tut etwas oder sagt ehrlich, wann sie kommt. */
 export default function SettingsScreen() {
   const db = useDb();
-  const [importMessage, setImportMessage] = useState<string | null>(null);
-  const { data: profile, reload } = useLoad(() => getProfile(db));
+  const { data } = useLoad(() => loadTargets(db));
+  const p = data?.profile;
+  const t = data?.result.ok ? data.result.targets : null;
+  const edit = () => router.push('/profil');
 
-  const importCsv = async () => {
-    try {
-      const result = await pickAndImportWeights(db);
-      if (!result) return;
-      haptic.success();
-      setImportMessage(describeImport(result));
-      reload();
-    } catch (e) {
-      setImportMessage(e instanceof Error ? e.message : String(e));
-    }
-  };
+  const summary = p
+    ? [
+        p.sex === 'male' ? 'Mann' : p.sex === 'female' ? 'Frau' : null,
+        p.birthYear ? `${new Date().getFullYear() - p.birthYear} Jahre` : null,
+        p.heightCm ? `${Math.round(p.heightCm)} cm` : null,
+        data?.weightKg ? `${formatWeight(data.weightKg)} kg` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
       <ModalHeader title="Profil" />
 
-      <View style={styles.profile}>
+      <Pressable accessibilityRole="button" onPress={edit} style={({ pressed }) => [styles.profile, pressed && { opacity: 0.7 }]}>
         <View style={styles.avatar}>
           <Icon name="settings" size={30} color={areas.today.color} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="headline">Dein Comeback</Text>
           <Text variant="callout" tone="muted">
-            Die geführte Einrichtung (Körper, Ziel, Trainingstage, Essen) kommt mit dem Coach.
+            {summary || 'Profil vervollständigen – daraus berechnet die App deine Ziele.'}
           </Text>
         </View>
-      </View>
+        <Icon name="chevron" size={13} color={colors.textFaint} />
+      </Pressable>
 
-      <Group title="Körper & Ziel">
+      <Group title="Ziele">
         <Row
           icon="flag"
           area="progress"
           label="Zielgewicht"
-          value={profile?.goalWeightKg != null ? `${formatWeight(profile.goalWeightKg)} kg` : 'Nicht gesetzt'}
-          onPress={() => router.push('/gewicht-ziel')}
+          value={p?.goalWeightKg != null ? `${formatWeight(p.goalWeightKg)} kg` : 'Festlegen'}
+          onPress={edit}
         />
         <Row
-          icon="scale"
+          icon="progress"
           area="progress"
-          label="Größe"
-          value={profile?.heightCm != null ? `${Math.round(profile.heightCm)} cm` : 'Nicht gesetzt'}
-          onPress={() => router.push('/gewicht-ziel')}
+          label="Tempo"
+          value={p?.weeklyRateKg != null ? `${formatSigned(p.weeklyRateKg)} kg/Woche` : '−0,5 kg/Woche'}
+          onPress={edit}
+        />
+        <Row
+          icon="flame"
+          area="food"
+          label="Kalorien / Protein"
+          value={t ? `${formatKcal(t.kcal)} kcal · ${t.proteinG} g` : 'Profil fehlt'}
+          onPress={edit}
         />
       </Group>
 
       <Group title="Training">
-        <Row icon="timer" area="training" label="Standard-Pause" value={formatClock(DEFAULT_REST_SECONDS)} />
+        <Row
+          icon="today"
+          area="training"
+          label="Alltag"
+          value={ACTIVITY_LEVELS.find((a) => a.value === p?.activity)?.label ?? 'Festlegen'}
+          onPress={edit}
+        />
+        <Row icon="training" area="training" label="Trainingstage" value={p?.trainingDays ? `${p.trainingDays}× pro Woche` : 'Festlegen'} onPress={edit} />
+        <Row icon="timer" area="training" label="Standard-Pause" value={formatClock(p?.restSeconds ?? DEFAULT_REST_SECONDS)} onPress={edit} />
         <Row icon="list" area="training" label="Übungen" value="Katalog" onPress={() => router.push('/uebungen')} />
       </Group>
 
-      <Group title="Daten" footer={importMessage ?? 'Alles liegt lokal auf diesem iPhone. Cloud-Sync kommt mit dem Login.'}>
-        <Row icon="history" area="progress" label="Happy Scale importieren" value="CSV" onPress={importCsv} />
+      <Group
+        title="Verbindungen"
+        footer="Apple Health braucht eine eigene App-Version statt Expo Go (Apple-Entwicklerkonto). Der Coach braucht einen KI-Zugang über einen sicheren Server.">
+        <Row icon="flame" area="today" label="Apple Health & Watch" value="Schritt 8" />
+        <Row icon="coach" area="coach" label="KI-Coach" value="Schritt 4 + 6" />
+      </Group>
+
+      <Group title="Daten" footer="Alles liegt lokal auf diesem iPhone. Cloud-Sync kommt mit dem Login.">
         <Row icon="database" label="Speicherort" value="Nur dieses Gerät" />
         <Row icon="database" label="Version" value={`${Constants.expoConfig?.version ?? '–'} · DB ${LATEST_VERSION}`} />
       </Group>
@@ -128,10 +151,10 @@ function Row({
       <View style={[styles.rowIcon, { backgroundColor: tint?.soft ?? colors.surface2 }]}>
         <Icon name={icon} size={15} color={tint?.color ?? colors.textMuted} />
       </View>
-      <Text variant="body" style={{ flex: 1 }}>
+      <Text variant="body" style={{ flex: 1 }} numberOfLines={1}>
         {label}
       </Text>
-      <Text variant="callout" tone="muted">
+      <Text variant="callout" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
         {value}
       </Text>
       {onPress ? <Icon name="chevron" size={13} color={colors.textFaint} /> : null}

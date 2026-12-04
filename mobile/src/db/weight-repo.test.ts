@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { getProfile, updateProfile } from './profile.ts';
+import { EMPTY_PROFILE, getProfile, updateProfile } from './profile.ts';
 import { createTestDb } from './test-db.ts';
 import { addWeight, dayToMeasuredAt, deleteWeight, importWeights, listWeights, toDaily } from './weights.ts';
 
@@ -51,12 +51,20 @@ describe('Gewichte', () => {
 describe('Profil', () => {
   it('legt das Profil bei Bedarf an und ändert nur übergebene Felder', async () => {
     const db = await createTestDb();
-    assert.deepEqual(await getProfile(db), { goalWeightKg: null, heightCm: null });
-    await updateProfile(db, { goalWeightKg: 95 });
-    await updateProfile(db, { heightCm: 185 });
-    assert.deepEqual(await getProfile(db), { goalWeightKg: 95, heightCm: 185 });
+    assert.deepEqual(await getProfile(db), EMPTY_PROFILE);
+    await updateProfile(db, { goalWeightKg: 95, sex: 'male', activity: 'moderate' });
+    await updateProfile(db, { heightCm: 185, weeklyRateKg: -0.5 });
+    let p = await getProfile(db);
+    assert.equal(p.goalWeightKg, 95);
+    assert.equal(p.heightCm, 185);
+    assert.equal(p.sex, 'male');
+    assert.equal(p.activity, 'moderate');
+    assert.equal(p.weeklyRateKg, -0.5);
     await updateProfile(db, { goalWeightKg: null });
-    assert.deepEqual(await getProfile(db), { goalWeightKg: null, heightCm: 185 });
+    p = await getProfile(db);
+    assert.equal(p.goalWeightKg, null);
+    assert.equal(p.heightCm, 185);
     await assert.rejects(updateProfile(db, { goalWeightKg: 10 }), /Zielgewicht/);
+    await assert.rejects(updateProfile(db, { restSeconds: 5 }), /Pause/);
   });
 });

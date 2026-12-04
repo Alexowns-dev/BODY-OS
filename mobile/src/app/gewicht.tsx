@@ -1,6 +1,6 @@
 import { closeModal } from '@/lib/navigation';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { Button, ModalHeader, Segmented, Text } from '@/components/ui';
 import { useDb } from '@/db';
@@ -41,7 +41,12 @@ export default function WeightEntry() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    // Alles in der oberen Hälfte: Der Ziffernblock (ohne Enter-Taste) verdeckt nie den Speichern-Button.
+    <ScrollView
+      style={styles.root}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets>
       <ModalHeader title="Gewicht" />
 
       <Segmented
@@ -87,16 +92,17 @@ export default function WeightEntry() {
       </View>
 
       <Button title="Speichern" onPress={save} disabled={kg === null} />
-    </KeyboardAvoidingView>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg, padding: space.lg, paddingBottom: space.xl, gap: space.lg },
-  center: { flex: 1, justifyContent: 'center', gap: space.sm, minHeight: 160 },
+  root: { flex: 1, backgroundColor: colors.bg },
+  content: { padding: space.lg, gap: space.lg },
+  center: { justifyContent: 'center', gap: space.sm, paddingVertical: space.lg },
   inputRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: space.sm },
   input: {
-    minWidth: 160,
+    width: 200,
     fontSize: 64,
     fontWeight: '700',
     color: colors.text,

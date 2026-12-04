@@ -1,0 +1,331 @@
+import { forAmount, sumNutrients, type FoodDraft, type Meal, type Nutrients, type Per100 } from '../domain/nutrition.ts';
+import { newId, nowIso } from '../lib/id.ts';
+import { LOCAL_USER_ID } from './constants.ts';
+import type { Db, SqlParam } from './types.ts';
+
+export type Food = {
+  id: string;
+  name: string;
+  brand: string | null;
+  barcode: string | null;
+  per100: Per100;
+  portions: { label: string; grams: number }[];
+  favorite: boolean;
+  /** 'seed' = Grundnahrungsmittel, 'off' = Open Food Facts, sonst eigenes. */
+  kind: 'basic' | 'off' | 'custom';
+  lastAmountG: number | null;
+};
+
+export type FoodEntry = Nutrients & {
+  id: string;
+  day: string;
+  meal: Meal;
+  foodId: string | null;
+  name: string;
+  amountG: number | null;
+  portionLabel: string | null;
+  eatenAt: string;
+};
+
+type FoodRow = {
+  id: string;
+  name: string;
+  brand: string | null;
+  barcode: string | null;
+  kcal_100: number;
+  protein_100: number;
+  carbs_100: number;
+  fat_100: number;
+  portions: string;
+  favorite: number;
+  origin: string;
+  source: string;
+  last_amount: number | null;
+};
+
+const FOOD_COLUMNS = `f.id, f.name, f.brand, f.barcode, f.kcal_100, f.protein_100, f.carbs_100, f.fat_100,
+  f.portions, f.favorite, f.origin, f.source,
+  (SELECT e.amount_g FROM food_entries e WHERE e.food_id = f.id AND e.deleted_at IS NULL
+   ORDER BY e.eaten_at DESC LIMIT 1) AS last_amount`;
+
+function toFood(r: FoodRow): Food {
+  let portions: Food['portions'] = [];
+  try {
+    portions = JSON.parse(r.portions);
+  } catch {
+    portions = [];
+  }
+  return {
+    id: r.id,
+    name: r.name,
+    brand: r.brand,
+    barcode: r.barcode,
+    per100: { kcal: r.kcal_100, protein: r.protein_100, carbs: r.carbs_100, fat: r.fat_100 },
+    portions,
+    favorite: r.favorite === 1,
+    kind: r.source === 'seed' ? 'basic' : r.origin === 'off' ? 'off' : 'custom',
+    lastAmountG: r.last_amount,
+  };
+}
+
+const normalize = (s: string) =>
+  s.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss');
+
+/** Lokale Suche: Favoriten und oft Gegessenes zuerst, dann Wortanfänge, dann alphabetisch. */
+export async function searchFoods(db: Db, query: string, limit = 30): Promise<Food[]> {
+  const rows = await db.getAllAsync<FoodRow & { uses: number }>(
+    `SELECT ${FOOD_COLUMNS},
+       (SELECT COUNT(*) FROM food_entries e WHERE e.food_id = f.id AND e.deleted_at IS NULL) AS uses
+     FROM foods f WHERE f.user_id = ? AND f.deleted_at IS NULL`,
+    [LOCAL_USER_ID],
+  );
+  const q = normalize(query.trim());
+  const words = q.split(/\s+/).filter(Boolean);
+  return rows
+    .map((r) => {
+      const name = normalize(`${r.name} ${r.brand ?? ''}`);
+      if (!words.every((w) => name.includes(w))) return null;
+      const prefix = words.some((w) => name.startsWith(w) || name.includes(` ${w}`)) ? 1 : 0;
+      return { r, score: r.favorite * 100 + Math.min(r.uses, 50) * 2 + prefix * 10 };
+    })
+    .filter((x): x is { r: FoodRow & { uses: number }; score: number } => x !== null)
+    .sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name, 'de'))
+    .slice(0, limit)
+    .map((x) => toFood(x.r));
+}
+
+/** Zuletzt gegessene Lebensmittel (ohne Doppelungen), neueste zuerst. */
+export async function recentFoods(db: Db, limit = 15): Promise<Food[]> {
+  const rows = await db.getAllAsync<FoodRow>(
+    `SELECT ${FOOD_COLUMNS} FROM foods f
+     JOIN (SELECT food_id, MAX(eaten_at) AS last FROM food_entries
+           WHERE user_id = ? AND deleted_at IS NULL AND food_id IS NOT NULL GROUP BY food_id) r ON r.food_id = f.id
+     WHERE f.deleted_at IS NULL ORDER BY r.last DESC LIMIT ?`,
+    [LOCAL_USER_ID, limit],
+  );
+  return rows.map(toFood);
+}
+
+export async function favoriteFoods(db: Db): Promise<Food[]> {
+  const rows = await db.getAllAsync<FoodRow>(
+    `SELECT ${FOOD_COLUMNS} FROM foods f WHERE f.user_id = ? AND f.deleted_at IS NULL AND f.favorite = 1
+     ORDER BY f.name COLLATE NOCASE`,
+    [LOCAL_USER_ID],
+  );
+  return rows.map(toFood);
+}
+
+export async function getFood(db: Db, id: string): Promise<Food | null> {
+  const row = await db.getFirstAsync<FoodRow>(`SELECT ${FOOD_COLUMNS} FROM foods f WHERE f.id = ?`, [id]);
+  return row ? toFood(row) : null;
+}
+
+export async function findFoodByBarcode(db: Db, barcode: string): Promise<Food | null> {
+  const row = await db.getFirstAsync<FoodRow>(
+    `SELECT ${FOOD_COLUMNS} FROM foods f WHERE f.barcode = ? AND f.user_id = ? AND f.deleted_at IS NULL`,
+    [barcode, LOCAL_USER_ID],
+  );
+  return row ? toFood(row) : null;
+}
+
+function validatePer100(p: Per100) {
+  for (const [k, v] of Object.entries(p)) {
+    if (!Number.isFinite(v) || v < 0 || (k === 'kcal' ? v > 950 : v > 100)) {
+      throw new Error('Nährwerte pro 100 g sind unplausibel. Bitte prüfen.');
+    }
+  }
+  if (p.protein + p.carbs + p.fat > 101) throw new Error('Protein + Kohlenhydrate + Fett ergeben mehr als 100 g.');
+}
+
+/** Speichert ein Lebensmittel (Open Food Facts oder eigenes). Barcode-Produkte werden nur einmal angelegt. */
+export async function saveFood(db: Db, draft: FoodDraft, origin: 'off' | 'custom'): Promise<string> {
+  if (draft.name.trim().length < 2) throw new Error('Bitte einen Namen eingeben.');
+  validatePer100(draft.per100);
+  if (draft.barcode) {
+    const existing = await findFoodByBarcode(db, draft.barcode);
+    if (existing) return existing.id;
+  }
+  const id = newId();
+  await db.runAsync(
+    `INSERT INTO foods (id, user_id, name, brand, barcode, kcal_100, protein_100, carbs_100, fat_100, portions, origin)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      LOCAL_USER_ID,
+      draft.name.trim(),
+      draft.brand,
+      draft.barcode,
+      draft.per100.kcal,
+      draft.per100.protein,
+      draft.per100.carbs,
+      draft.per100.fat,
+      JSON.stringify(draft.portions),
+      origin,
+    ],
+  );
+  return id;
+}
+
+export async function setFavorite(db: Db, foodId: string, favorite: boolean): Promise<void> {
+  await db.runAsync('UPDATE foods SET favorite = ?, updated_at = ?, dirty = 1 WHERE id = ?', [
+    favorite ? 1 : 0,
+    nowIso(),
+    foodId,
+  ]);
+}
+
+// ---------- Einträge ----------
+
+type EntryRow = {
+  id: string;
+  day: string;
+  meal: Meal;
+  food_id: string | null;
+  name: string;
+  amount_g: number | null;
+  portion_label: string | null;
+  kcal: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  eaten_at: string;
+};
+
+const toEntry = (r: EntryRow): FoodEntry => ({
+  id: r.id,
+  day: r.day,
+  meal: r.meal,
+  foodId: r.food_id,
+  name: r.name,
+  amountG: r.amount_g,
+  portionLabel: r.portion_label,
+  kcal: r.kcal,
+  proteinG: r.protein_g,
+  carbsG: r.carbs_g,
+  fatG: r.fat_g,
+  eatenAt: r.eaten_at,
+});
+
+export async function listEntries(db: Db, day: string): Promise<FoodEntry[]> {
+  const rows = await db.getAllAsync<EntryRow>(
+    `SELECT id, day, meal, food_id, name, amount_g, portion_label, kcal, protein_g, carbs_g, fat_g, eaten_at
+     FROM food_entries WHERE user_id = ? AND day = ? AND deleted_at IS NULL ORDER BY eaten_at`,
+    [LOCAL_USER_ID, day],
+  );
+  return rows.map(toEntry);
+}
+
+export async function dayTotals(db: Db, day: string): Promise<Nutrients> {
+  return sumNutrients(await listEntries(db, day));
+}
+
+/** Eintrag aus einem Lebensmittel: Nährwerte werden als Snapshot gespeichert. */
+export async function addFoodEntry(
+  db: Db,
+  opts: { foodId: string; grams: number; meal: Meal; day: string; portionLabel?: string | null; eatenAt?: string },
+): Promise<string> {
+  if (!(opts.grams > 0) || opts.grams > 5000) throw new Error('Bitte eine Menge zwischen 1 und 5000 g eingeben.');
+  const food = await getFood(db, opts.foodId);
+  if (!food) throw new Error('Lebensmittel nicht gefunden.');
+  const n = forAmount(food.per100, opts.grams);
+  const id = newId();
+  await db.runAsync(
+    `INSERT INTO food_entries (id, user_id, eaten_at, day, meal, food_id, name, amount_g, portion_label, kcal, protein_g, carbs_g, fat_g)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      LOCAL_USER_ID,
+      opts.eatenAt ?? nowIso(),
+      opts.day,
+      opts.meal,
+      food.id,
+      food.brand ? `${food.name} (${food.brand})` : food.name,
+      opts.grams,
+      opts.portionLabel ?? null,
+      n.kcal,
+      n.proteinG,
+      n.carbsG,
+      n.fatG,
+    ],
+  );
+  return id;
+}
+
+/** Schnelleintrag nur mit Kalorien (und optional Protein) – wenn es schnell gehen muss. */
+export async function addQuickEntry(
+  db: Db,
+  opts: { name: string; kcal: number; proteinG?: number | null; meal: Meal; day: string },
+): Promise<string> {
+  if (!(opts.kcal > 0) || opts.kcal > 5000) throw new Error('Bitte Kalorien zwischen 1 und 5000 eingeben.');
+  if (opts.proteinG != null && (opts.proteinG < 0 || opts.proteinG > 300)) throw new Error('Protein unplausibel.');
+  const id = newId();
+  await db.runAsync(
+    `INSERT INTO food_entries (id, user_id, eaten_at, day, meal, name, kcal, protein_g, confidence)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'estimated')`,
+    [id, LOCAL_USER_ID, nowIso(), opts.day, opts.meal, opts.name.trim() || 'Schnelleintrag', Math.round(opts.kcal), opts.proteinG ?? 0],
+  );
+  return id;
+}
+
+/** Menge ändern: Nährwerte werden aus dem Lebensmittel neu berechnet. */
+export async function updateEntryAmount(db: Db, entryId: string, grams: number): Promise<void> {
+  if (!(grams > 0) || grams > 5000) throw new Error('Bitte eine Menge zwischen 1 und 5000 g eingeben.');
+  const row = await db.getFirstAsync<{ food_id: string | null }>('SELECT food_id FROM food_entries WHERE id = ?', [entryId]);
+  if (!row?.food_id) throw new Error('Schnelleinträge haben keine Menge.');
+  const food = await getFood(db, row.food_id);
+  if (!food) throw new Error('Lebensmittel nicht gefunden.');
+  const n = forAmount(food.per100, grams);
+  await db.runAsync(
+    `UPDATE food_entries SET amount_g = ?, portion_label = NULL, kcal = ?, protein_g = ?, carbs_g = ?, fat_g = ?,
+       updated_at = ?, dirty = 1 WHERE id = ?`,
+    [grams, n.kcal, n.proteinG, n.carbsG, n.fatG, nowIso(), entryId],
+  );
+}
+
+export async function moveEntry(db: Db, entryId: string, meal: Meal): Promise<void> {
+  await db.runAsync('UPDATE food_entries SET meal = ?, updated_at = ?, dirty = 1 WHERE id = ?', [meal, nowIso(), entryId]);
+}
+
+export async function deleteEntry(db: Db, entryId: string): Promise<void> {
+  const now = nowIso();
+  await db.runAsync('UPDATE food_entries SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?', [now, now, entryId]);
+}
+
+/** Mahlzeit von einem anderen Tag übernehmen (z. B. „Frühstück wie gestern“). */
+export async function copyMeal(db: Db, fromDay: string, toDay: string, meal: Meal): Promise<number> {
+  const source = (await listEntries(db, fromDay)).filter((e) => e.meal === meal);
+  await db.withTransactionAsync(async () => {
+    for (const e of source) {
+      const params: SqlParam[] = [
+        newId(),
+        LOCAL_USER_ID,
+        nowIso(),
+        toDay,
+        meal,
+        e.foodId,
+        e.name,
+        e.amountG,
+        e.portionLabel,
+        e.kcal,
+        e.proteinG,
+        e.carbsG,
+        e.fatG,
+      ];
+      await db.runAsync(
+        `INSERT INTO food_entries (id, user_id, eaten_at, day, meal, food_id, name, amount_g, portion_label, kcal, protein_g, carbs_g, fat_g)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        params,
+      );
+    }
+  });
+  return source.length;
+}
+
+/** An wie vielen der letzten `days` Tage wurde etwas eingetragen? (für die Tages-Checkliste) */
+export async function loggedDays(db: Db, fromDay: string): Promise<Set<string>> {
+  const rows = await db.getAllAsync<{ day: string }>(
+    'SELECT DISTINCT day FROM food_entries WHERE user_id = ? AND day >= ? AND deleted_at IS NULL',
+    [LOCAL_USER_ID, fromDay],
+  );
+  return new Set(rows.map((r) => r.day));
+}

@@ -40,6 +40,7 @@ export function ExerciseBlock({
 }: Props) {
   const [labelA, labelB] = COLUMN_LABELS[exercise.tracking];
   const prevWork = previous.filter((s) => s.setType === 'work');
+  const showPrevious = !readOnly && prevWork.length > 0;
   // Laufende Nummer der Arbeitssätze; Aufwärm-/Abkühlsätze zählen nicht mit.
   const workNumbers = exercise.sets.reduce<number[]>(
     (acc, s) => [...acc, (acc[acc.length - 1] ?? 0) + (s.setType === 'work' ? 1 : 0)],
@@ -53,12 +54,9 @@ export function ExerciseBlock({
           accessibilityRole="link"
           style={styles.titleWrap}
           onPress={() => router.push({ pathname: '/uebung/[id]', params: { id: exercise.exerciseId } })}>
-          <View style={styles.nameRow}>
-            <View style={styles.dot} />
-            <Text variant="headline" numberOfLines={2} style={{ flex: 1 }}>
-              {exercise.name}
-            </Text>
-          </View>
+          <Text variant="headline" numberOfLines={2} style={{ color: areas.training.color }}>
+            {exercise.name}
+          </Text>
           {!readOnly && progression?.reason ? (
             <Text variant="caption" tone="accent">
               {progression.reason}
@@ -76,11 +74,11 @@ export function ExerciseBlock({
         <Text variant="overline" tone="faint" style={{ width: SET_ROW_COLUMNS.badge, textAlign: 'center' }}>
           Satz
         </Text>
-        {readOnly ? null : (
+        {showPrevious ? (
           <Text variant="overline" tone="faint" style={{ width: SET_ROW_COLUMNS.prev, textAlign: 'center' }}>
-            Vorher
+            Zuletzt
           </Text>
-        )}
+        ) : null}
         <Text variant="overline" tone="faint" style={styles.col}>
           {labelA ?? ''}
         </Text>
@@ -107,6 +105,7 @@ export function ExerciseBlock({
               previous={isWork ? prevWork[idx] : undefined}
               suggestion={isWork ? progression?.sets[idx] : undefined}
               readOnly={readOnly}
+              showPrevious={showPrevious}
               onChange={(patch) => onChangeSet?.(set, patch)}
               onToggle={(values) => onToggleSet?.(set, values)}
               onOptions={() => onSetOptions?.(set)}
@@ -131,8 +130,8 @@ export function ExerciseBlock({
             onAddSet();
           }}
           style={({ pressed }) => [styles.addSet, pressed && { opacity: 0.7 }]}>
-          <Icon name="plus" size={16} color={colors.accent} />
-          <Text variant="callout" tone="accent">
+          <Icon name="plus" size={14} color={colors.textMuted} />
+          <Text variant="callout" tone="muted">
             Satz hinzufügen
           </Text>
         </Pressable>
@@ -148,8 +147,9 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    padding: space.md,
-    gap: space.xs,
+    paddingVertical: space.md,
+    paddingHorizontal: space.sm,
+    gap: 2,
   },
   header: {
     flexDirection: 'row',
@@ -159,8 +159,6 @@ const styles = StyleSheet.create({
     marginBottom: space.xs,
   },
   titleWrap: { flex: 1, gap: 2 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: areas.training.color },
   columns: {
     flexDirection: 'row',
     gap: space.sm,
@@ -179,7 +177,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.xs,
-    height: 44,
-    marginTop: space.xs,
+    height: 38,
+    marginTop: 2,
   },
 });

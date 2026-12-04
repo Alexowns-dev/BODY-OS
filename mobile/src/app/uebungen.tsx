@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, IconButton, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { searchExercises, type Exercise } from '@/db/exercises';
-import { addExercise } from '@/db/workouts';
+import { addExercise, getWorkout } from '@/db/workouts';
 import { AREAS, type Area } from '@/domain/exercise-catalog';
 import { formatDayShort } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
@@ -22,7 +22,12 @@ export default function ExercisePicker() {
   const [area, setArea] = useState<Area | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const { data: exercises } = useLoad(() => searchExercises(db, { query, area }), `${query}|${area ?? ""}`);
+  const { data: exercises } = useLoad(() => searchExercises(db, { query, area }), `${query}|${area ?? ''}`);
+  const { data: inWorkout } = useLoad(async () => {
+    if (!workoutId) return new Set<string>();
+    const w = await getWorkout(db, workoutId);
+    return new Set(w?.exercises.map((e) => e.exerciseId) ?? []);
+  }, workoutId ?? '');
 
   const pick = async (exercise: Exercise) => {
     if (!workoutId) {
@@ -30,6 +35,11 @@ export default function ExercisePicker() {
       return;
     }
     if (busy) return;
+    // Schon im Training: nicht doppelt anlegen, einfach zurück zur Übung.
+    if (inWorkout?.has(exercise.id)) {
+      router.back();
+      return;
+    }
     setBusy(true);
     haptic.success();
     await addExercise(db, workoutId, exercise.id);
@@ -127,7 +137,15 @@ export default function ExercisePicker() {
                   .join(' · ')}
               </Text>
             </View>
-            {workoutId ? <Icon name="plus" size={20} color={colors.accent} /> : <Icon name="chevron" size={14} color={colors.textFaint} />}
+            {!workoutId ? (
+              <Icon name="chevron" size={14} color={colors.textFaint} />
+            ) : inWorkout?.has(item.id) ? (
+              <Text variant="caption" tone="muted">
+                Im Training ✓
+              </Text>
+            ) : (
+              <Icon name="plus" size={20} color={colors.accent} />
+            )}
           </Pressable>
         )}
       />

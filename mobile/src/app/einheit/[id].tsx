@@ -8,6 +8,7 @@ import { PrToast } from '@/components/training/PrToast';
 import { RestTimerBar } from '@/components/training/RestTimerBar';
 import { Button, EmptyState, Icon, Sheet, Text } from '@/components/ui';
 import { DEFAULT_REST_SECONDS, useDb } from '@/db';
+import { getProfile } from '@/db/profile';
 import {
   addSet,
   completeSet,
@@ -26,7 +27,7 @@ import {
 import { formatClock, suggestNext, type PersonalRecord, type SetType } from '@/domain/training';
 import { restTimer } from '@/features/rest-timer';
 import { useLoad } from '@/lib/use-load';
-import { colors, radius, space, touch } from '@/theme/tokens';
+import { areas, colors, radius, space, touch } from '@/theme/tokens';
 
 type SheetState =
   | { kind: 'set'; set: WorkoutSet }
@@ -51,6 +52,7 @@ export default function WorkoutScreen() {
   const clearRecords = useCallback(() => setRecords(null), []);
 
   const { data: workout, reload } = useLoad(() => getWorkout(db, id), id);
+  const { data: profile } = useLoad(() => getProfile(db));
   const exerciseKey = [...new Set(workout?.exercises.map((e) => e.exerciseId) ?? [])].join(',');
   const { data: previous } = useLoad(async () => {
     const map: Record<string, WorkoutSet[]> = {};
@@ -89,7 +91,7 @@ export default function WorkoutScreen() {
           hitSlop={8}
           onPress={() => router.back()}
           style={styles.headerButton}>
-          <Icon name="chevronDown" size={22} color={colors.text} />
+          <Icon name="chevronDown" size={18} color={colors.text} />
         </Pressable>
         <View style={styles.headerTitle}>
           <Text variant="headline" numberOfLines={1}>
@@ -101,10 +103,14 @@ export default function WorkoutScreen() {
           accessibilityRole="button"
           onPress={() => setSheet({ kind: 'finish' })}
           style={({ pressed }) => [styles.finish, pressed && { opacity: 0.8 }]}>
-          <Text variant="headline" tone="onAccent">
+          <Text variant="callout" tone="onAccent" style={{ fontWeight: '700' }}>
             Beenden
           </Text>
         </Pressable>
+      </View>
+      {/* Wie weit bist du? Ein dünner Balken statt Zahlenkolonnen. */}
+      <View style={styles.progressTrack} accessibilityLabel={`${doneCount} von ${allSets.length} Sätzen erledigt`}>
+        <View style={[styles.progressFill, { width: `${allSets.length ? (doneCount / allSets.length) * 100 : 0}%` }]} />
       </View>
 
       <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -140,7 +146,7 @@ export default function WorkoutScreen() {
                     }
                     const prs = await completeSet(db, set.id, values);
                     if (prs.length) setRecords(prs);
-                    restTimer.start(ex.restSeconds ?? DEFAULT_REST_SECONDS, ex.name);
+                    restTimer.start(ex.restSeconds ?? profile?.restSeconds ?? DEFAULT_REST_SECONDS, ex.name);
                   })
                 }
                 onSetOptions={(set) => setSheet({ kind: 'set', set })}
@@ -286,7 +292,7 @@ function Elapsed({ startedAt }: { startedAt: string }) {
     return () => clearInterval(t);
   }, []);
   return (
-    <Text variant="caption" tone="accent" style={{ fontVariant: ['tabular-nums'] }}>
+    <Text variant="caption" style={{ fontVariant: ['tabular-nums'], color: areas.training.color }}>
       {formatClock((now - Date.parse(startedAt)) / 1000)}
     </Text>
   );
@@ -329,14 +335,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.md,
     paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    paddingBottom: space.sm,
     backgroundColor: colors.bg,
   },
+  progressTrack: { height: 2, backgroundColor: colors.border },
+  progressFill: { height: 2, backgroundColor: areas.training.color },
   headerButton: {
-    width: touch.min,
-    height: touch.min,
+    width: 36,
+    height: 36,
     borderRadius: radius.pill,
     backgroundColor: colors.surface2,
     alignItems: 'center',
@@ -344,13 +350,13 @@ const styles = StyleSheet.create({
   },
   headerTitle: { flex: 1, alignItems: 'center' },
   finish: {
-    height: touch.min,
-    paddingHorizontal: space.lg,
+    height: 36,
+    paddingHorizontal: space.md + 2,
     borderRadius: radius.pill,
     backgroundColor: colors.accent,
     justifyContent: 'center',
   },
-  content: { padding: space.md, gap: space.md },
+  content: { padding: space.sm, paddingTop: space.md, gap: space.sm },
   empty: { padding: space.lg },
   rir: { gap: space.sm, marginTop: space.sm },
   rirRow: { flexDirection: 'row', gap: space.sm, justifyContent: 'center' },

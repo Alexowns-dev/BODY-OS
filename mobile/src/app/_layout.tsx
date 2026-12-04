@@ -67,7 +67,11 @@ export default function RootLayout() {
           />
           <Stack.Screen name="einstellungen" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="gewicht" options={{ headerShown: false, presentation: 'modal' }} />
-          <Stack.Screen name="gewicht-ziel" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="profil" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="essen-suche" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="essen-menge" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="essen-scan" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
+          <Stack.Screen name="essen-schnell" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen
             name="gewicht-verlauf"
             options={{ ...pushedHeader, headerTintColor: areas.progress.color, title: 'Messungen', headerBackTitle: 'Zurück' }}

@@ -33,6 +33,15 @@ export const icons = {
   history: { ios: 'clock.arrow.circlepath', android: 'history', web: 'history' },
   play: { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' },
   list: { ios: 'list.bullet', android: 'list', web: 'list' },
+  barcode: { ios: 'barcode.viewfinder', android: 'barcode_scanner', web: 'barcode_scanner' },
+  star: { ios: 'star', android: 'star_outline', web: 'star_outline' },
+  starFill: { ios: 'star.fill', android: 'star', web: 'star' },
+  bolt: { ios: 'bolt.fill', android: 'bolt', web: 'bolt' },
+  edit: { ios: 'square.and.pencil', android: 'edit', web: 'edit' },
+  chevronLeft: { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' },
+  checkCircle: { ios: 'checkmark.circle.fill', android: 'check_circle', web: 'check_circle' },
+  circle: { ios: 'circle', android: 'radio_button_unchecked', web: 'radio_button_unchecked' },
+  copy: { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' },
 } as const satisfies Record<string, Exclude<SymbolName, string>>;
 
 export type IconName = keyof typeof icons;

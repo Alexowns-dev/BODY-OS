@@ -5,3 +5,9 @@ export function closeModal(): void {
   if (router.canGoBack()) router.back();
   else router.replace('/');
 }
+
+/** Alle Modals auf einmal schließen (z. B. Suche → Menge → gespeichert) und zurück zum Tab. */
+export function closeAllModals(): void {
+  if (router.canDismiss()) router.dismissAll();
+  else router.replace('/essen');
+}

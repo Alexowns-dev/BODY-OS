@@ -1,0 +1,239 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+
+import { FoodItem, MEAL_SHORT, isMeal } from '@/components/food/FoodItem';
+import { Icon, ModalHeader, PressableScale, Segmented, Text, type IconName } from '@/components/ui';
+import { useDb } from '@/db';
+import { favoriteFoods, recentFoods, saveFood, searchFoods, type Food } from '@/db/food';
+import { formatGram, mealForHour, type FoodDraft, type Meal } from '@/domain/nutrition';
+import { searchOff } from '@/features/open-food-facts';
+import { toDayKey } from '@/lib/date';
+import { haptic } from '@/lib/haptics';
+import { useLoad } from '@/lib/use-load';
+import { areas, colors, radius, space } from '@/theme/tokens';
+
+const FOOD = areas.food;
+
+type Off = { state: 'idle' } | { state: 'loading' } | { state: 'done'; items: FoodDraft[] } | { state: 'error'; message: string };
+
+/** Lebensmittel finden: zuletzt gegessen, Favoriten, Grundnahrungsmittel – und Marken über Open Food Facts. */
+export default function FoodSearch() {
+  const db = useDb();
+  const params = useLocalSearchParams<{ meal?: string; day?: string }>();
+  const day = params.day ?? toDayKey(new Date());
+  const [meal, setMeal] = useState<Meal>(isMeal(params.meal) ? params.meal : mealForHour(new Date().getHours()));
+  const [query, setQuery] = useState('');
+  const [off, setOff] = useState<Off>({ state: 'idle' });
+  const [error, setError] = useState<string | null>(null);
+  const q = query.trim();
+
+  const { data } = useLoad(async () => {
+    if (q) return { local: await searchFoods(db, q, 20), recent: [], favorites: [] };
+    const [recent, favorites, basics] = await Promise.all([recentFoods(db, 10), favoriteFoods(db), searchFoods(db, '', 60)]);
+    return { local: recent.length + favorites.length === 0 ? basics : [], recent, favorites };
+  }, q);
+
+  // Marken & Fertigprodukte: erst nach kurzer Tipp-Pause suchen, alte Anfragen abbrechen.
+  useEffect(() => {
+    if (q.length < 3) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      setOff({ state: 'loading' });
+      searchOff(q, ctrl.signal)
+        .then((items) => setOff({ state: 'done', items }))
+        .catch((e: unknown) => {
+          if (!ctrl.signal.aborted) setOff({ state: 'error', message: e instanceof Error ? e.message : String(e) });
+        });
+    }, 450);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [q]);
+
+  const open = (foodId: string) => router.push({ pathname: '/essen-menge', params: { foodId, meal, day } });
+  const openOff = async (draft: FoodDraft) => {
+    try {
+      open(await saveFood(db, draft, 'off'));
+    } catch (e) {
+      haptic.impact();
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const row = (f: Food) => (
+    <FoodItem
+      key={f.id}
+      name={f.name}
+      sub={[f.brand, f.lastAmountG ? `zuletzt ${formatGram(f.lastAmountG)} g` : f.portions[0]?.label].filter(Boolean).join(' · ')}
+      kcal={f.per100.kcal}
+      favorite={f.favorite}
+      onPress={() => open(f.id)}
+    />
+  );
+
+  const showOff = q.length >= 3;
+
+  return (
+    <View style={styles.root}>
+      <View style={styles.top}>
+        <ModalHeader title="Hinzufügen" />
+        <Segmented options={MEAL_SHORT} value={meal} onChange={setMeal} color={FOOD.color} accessibilityLabel="Mahlzeit" />
+        <View style={styles.searchBox}>
+          <Icon name="search" size={17} color={colors.textMuted} />
+          <TextInput
+            value={query}
+            onChangeText={(v) => {
+              setQuery(v);
+              setError(null);
+              if (v.trim().length < 3) setOff({ state: 'idle' });
+            }}
+            placeholder="z. B. Skyr, Haferflocken, Reis"
+            placeholderTextColor={colors.textFaint}
+            autoFocus
+            autoCorrect={false}
+            returnKeyType="search"
+            clearButtonMode="while-editing"
+            accessibilityLabel="Lebensmittel suchen"
+            style={styles.input}
+          />
+        </View>
+        <View style={styles.quick}>
+          <Quick
+            icon="barcode"
+            label="Scannen"
+            onPress={() => router.push({ pathname: '/essen-scan', params: { meal, day } })}
+          />
+          <Quick
+            icon="bolt"
+            label="Schnell"
+            onPress={() => router.push({ pathname: '/essen-schnell', params: { meal, day, mode: 'quick' } })}
+          />
+          <Quick
+            icon="edit"
+            label="Eigenes"
+            onPress={() => router.push({ pathname: '/essen-schnell', params: { meal, day, mode: 'custom', name: q } })}
+          />
+        </View>
+      </View>
+
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.list}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets>
+        {error ? (
+          <Text variant="callout" tone="danger">
+            {error}
+          </Text>
+        ) : null}
+
+        {data?.favorites.length ? <Section title="Favoriten">{data.favorites.map(row)}</Section> : null}
+        {data?.recent.length ? <Section title="Zuletzt gegessen">{data.recent.map(row)}</Section> : null}
+        {data?.local.length ? (
+          <Section title={q ? 'Deine Lebensmittel' : 'Grundnahrungsmittel'}>{data.local.map(row)}</Section>
+        ) : null}
+
+        {showOff ? (
+          <Section title="Marken & Produkte">
+            {off.state === 'loading' || off.state === 'idle' ? (
+              <ActivityIndicator color={FOOD.color} style={{ paddingVertical: space.lg }} />
+            ) : off.state === 'error' ? (
+              <Text variant="callout" tone="muted" style={styles.hint}>
+                Keine Verbindung zur Produktdatenbank. Grundnahrungsmittel funktionieren trotzdem.
+              </Text>
+            ) : off.items.length === 0 ? (
+              <Text variant="callout" tone="muted" style={styles.hint}>
+                Nichts gefunden. Probier den Barcode oder leg es mit „Eigenes“ an.
+              </Text>
+            ) : (
+              off.items.map((d, i) => (
+                <FoodItem
+                  key={`${d.barcode ?? d.name}-${i}`}
+                  name={d.name}
+                  sub={[d.brand, d.portions[0]?.label].filter(Boolean).join(' · ')}
+                  kcal={d.per100.kcal}
+                  onPress={() => openOff(d)}
+                />
+              ))
+            )}
+          </Section>
+        ) : null}
+
+        {q && q.length < 3 && !data?.local.length ? (
+          <Text variant="callout" tone="muted" style={styles.hint}>
+            Weiter tippen für Marken und Produkte …
+          </Text>
+        ) : null}
+        {showOff && off.state === 'done' ? (
+          <Text variant="caption" tone="faint" style={styles.hint}>
+            Produktdaten: Open Food Facts (offene Datenbank, Werte ohne Gewähr).
+          </Text>
+        ) : null}
+      </ScrollView>
+    </View>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <Text variant="overline" tone="muted" style={styles.sectionTitle}>
+        {title}
+      </Text>
+      <View style={styles.sectionBox}>{children}</View>
+    </View>
+  );
+}
+
+function Quick({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  return (
+    <PressableScale
+      accessibilityRole="button"
+      scaleTo={0.95}
+      onPress={() => {
+        haptic.select();
+        onPress();
+      }}
+      style={styles.quickItem}
+      pressedStyle={{ backgroundColor: colors.surfacePressed }}>
+      <Icon name={icon} size={16} color={FOOD.color} />
+      <Text variant="callout" style={{ fontWeight: '600' }}>
+        {label}
+      </Text>
+    </PressableScale>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  top: { padding: space.lg, paddingBottom: space.sm, gap: space.md },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    height: 48,
+    paddingHorizontal: space.md,
+    borderRadius: radius.field,
+    backgroundColor: colors.surface2,
+  },
+  input: { flex: 1, height: 48, color: colors.text, fontSize: 17 },
+  quick: { flexDirection: 'row', gap: space.sm },
+  quickItem: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+  },
+  list: { paddingHorizontal: space.lg, paddingBottom: 48, gap: space.lg },
+  section: { gap: space.xs },
+  sectionTitle: { marginLeft: space.xs },
+  sectionBox: { backgroundColor: colors.surface, borderRadius: radius.card - 4, borderCurve: 'continuous', paddingVertical: 4 },
+  hint: { paddingHorizontal: space.md, paddingVertical: space.sm },
+});

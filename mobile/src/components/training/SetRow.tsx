@@ -6,7 +6,7 @@ import type { Tracking } from '@/domain/exercise-catalog';
 import { formatKg, parseDecimal, parseIntSafe, type Suggestion } from '@/domain/training';
 import type { SetPatch, WorkoutSet } from '@/db/workouts';
 import { haptic } from '@/lib/haptics';
-import { colors, radius, space, touch } from '@/theme/tokens';
+import { colors, radius, space } from '@/theme/tokens';
 
 type Props = {
   set: WorkoutSet;
@@ -16,6 +16,8 @@ type Props = {
   previous: WorkoutSet | undefined;
   suggestion: Suggestion | undefined;
   readOnly?: boolean;
+  /** „Vorher“-Spalte nur, wenn es für die Übung überhaupt Vorwerte gibt. */
+  showPrevious?: boolean;
   onChange: (patch: SetPatch) => void;
   onToggle: (values: SetPatch) => void;
   onOptions: () => void;
@@ -77,7 +79,18 @@ export function previousLabel(set: WorkoutSet | undefined, tracking: Tracking): 
   }
 }
 
-export function SetRow({ set, number, tracking, previous, suggestion, readOnly, onChange, onToggle, onOptions }: Props) {
+export function SetRow({
+  set,
+  number,
+  tracking,
+  previous,
+  suggestion,
+  readOnly,
+  showPrevious = true,
+  onChange,
+  onToggle,
+  onOptions,
+}: Props) {
   const [fields, setFields] = useState<Fields>(() => fieldsFor(set, tracking));
   const [invalid, setInvalid] = useState(false);
   const [labelA, labelB] = COLUMN_LABELS[tracking];
@@ -133,15 +146,16 @@ export function SetRow({ set, number, tracking, previous, suggestion, readOnly, 
         accessibilityLabel={`Satz ${badge}, Optionen`}
         disabled={readOnly}
         onPress={onOptions}
-        style={styles.badge}>
+        hitSlop={6}
+        style={({ pressed }) => [styles.badge, pressed && { backgroundColor: colors.surface2 }]}>
         <Text
           variant="headline"
-          tone={set.setType === 'warmup' ? 'warn' : set.setType === 'cooldown' ? 'muted' : 'default'}>
+          tone={set.setType === 'warmup' ? 'warn' : set.setType === 'cooldown' ? 'muted' : done ? 'default' : 'muted'}>
           {badge}
         </Text>
       </Pressable>
 
-      {readOnly ? null : (
+      {readOnly || !showPrevious ? null : (
         <Text variant="caption" tone="muted" style={styles.prev} numberOfLines={1}>
           {previousLabel(previous, tracking)}
         </Text>
@@ -150,7 +164,7 @@ export function SetRow({ set, number, tracking, previous, suggestion, readOnly, 
       {labelA ? (
         <Field
           value={fields.a}
-          placeholder={placeholder.a}
+          placeholder={placeholder.a || labelA}
           label={labelA}
           decimal
           editable={!readOnly}
@@ -163,7 +177,7 @@ export function SetRow({ set, number, tracking, previous, suggestion, readOnly, 
       )}
       <Field
         value={fields.b}
-        placeholder={placeholder.b}
+        placeholder={placeholder.b || labelB}
         label={labelB}
         decimal={tracking === 'distance_time'}
         editable={!readOnly}
@@ -181,7 +195,7 @@ export function SetRow({ set, number, tracking, previous, suggestion, readOnly, 
         hitSlop={6}
         onPress={toggle}
         style={({ pressed }) => [styles.check, done && styles.checkDone, pressed && { opacity: 0.7 }]}>
-        <Icon name="check" size={20} color={done ? colors.onAccent : colors.textFaint} />
+        <Icon name="check" size={17} color={done ? colors.onAccent : colors.textMuted} />
       </Pressable>
     </View>
   );
@@ -201,7 +215,7 @@ function Field(props: {
   return (
     <TextInput
       value={props.value}
-      placeholder={props.placeholder || '–'}
+      placeholder={props.placeholder}
       placeholderTextColor={colors.textFaint}
       onChangeText={props.onChangeText}
       onBlur={props.onEndEditing}
@@ -219,51 +233,52 @@ function Field(props: {
   );
 }
 
-export const SET_ROW_COLUMNS = { badge: 40, prev: 64, check: touch.min + 4 };
+export const SET_ROW_COLUMNS = { badge: 30, prev: 58, check: 40 };
 
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    paddingVertical: space.xs,
+    paddingVertical: 3,
     paddingHorizontal: space.xs,
     borderRadius: radius.field,
   },
-  rowDone: { backgroundColor: colors.accentSoft },
+  rowDone: { backgroundColor: 'rgba(63, 214, 138, 0.08)' },
   rowSkipped: { opacity: 0.45 },
   badge: {
     width: SET_ROW_COLUMNS.badge,
-    height: touch.min,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radius.field,
-    backgroundColor: colors.surface2,
+    borderRadius: 8,
   },
   prev: { width: SET_ROW_COLUMNS.prev, textAlign: 'center' },
   // minWidth 0: Eingabefelder haben (v. a. im Web) sonst eine Mindestbreite und drücken ✓ aus dem Bild.
   field: { flex: 1, minWidth: 0 },
   input: {
-    height: touch.large - 4,
-    borderRadius: radius.field,
+    height: 40,
+    borderRadius: 10,
     backgroundColor: colors.surface2,
     color: colors.text,
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '600',
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
     borderWidth: 1,
     borderColor: 'transparent',
+    paddingVertical: 0,
   },
   inputDone: { backgroundColor: 'transparent' },
   inputInvalid: { borderColor: colors.danger },
   check: {
     width: SET_ROW_COLUMNS.check,
-    height: touch.min + 4,
-    borderRadius: radius.field,
-    backgroundColor: colors.surface2,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkDone: { backgroundColor: colors.accent },
+  checkDone: { backgroundColor: colors.accent, borderColor: colors.accent },
 });
