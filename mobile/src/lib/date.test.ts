@@ -2,11 +2,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { formatDayLong, toDayKey } from './date.ts';
+import { formatDayLong, formatDayShort, toDayKey } from './date.ts';
 
 describe('date', () => {
   it('formatiert deutsch', () => {
     assert.equal(formatDayLong(new Date(2026, 11, 4)), 'Freitag, 4. Dezember');
+  });
+
+  it('kurzes Datum: Jahr nur, wenn nicht das laufende', () => {
+    const now = new Date(2026, 11, 4);
+    assert.equal(formatDayShort(new Date(2026, 11, 4), now), 'Fr., 4. Dez.');
+    assert.equal(formatDayShort(new Date(2024, 7, 12), now), 'Mo., 12. Aug. 2024');
   });
 
   it('nutzt den lokalen Kalendertag, auch spät abends', () => {

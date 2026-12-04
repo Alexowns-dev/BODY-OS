@@ -9,6 +9,9 @@
  * Diese Datei ist bewusst frei von Expo-Imports, damit sie in Node getestet werden kann.
  */
 
+import { EXERCISE_CATALOG } from '../domain/exercise-catalog.ts';
+import { LOCAL_USER_ID } from './constants.ts';
+
 const SYNC_COLUMNS = `
   id TEXT PRIMARY KEY NOT NULL,
   user_id TEXT NOT NULL,
@@ -222,7 +225,22 @@ CREATE TABLE import_batches (
 );
 `;
 
-export const migrations: readonly string[] = [v1];
+const sql = (value: string | number | null) =>
+  value === null ? 'NULL' : typeof value === 'number' ? String(value) : `'${value.replace(/'/g, "''")}'`;
+
+/** v2: Pausenzeit pro Übung + Start-Übungskatalog. */
+const v2 = `
+ALTER TABLE exercises ADD COLUMN rest_seconds INTEGER CHECK (rest_seconds > 0);
+${EXERCISE_CATALOG.map(
+  (e) =>
+    `INSERT INTO exercises (id, user_id, source, name, area, primary_muscles, secondary_muscles, equipment, tracking, weight_step_kg)
+     VALUES (${[e.id, LOCAL_USER_ID, 'seed', e.name, e.area, JSON.stringify(e.primary), JSON.stringify(e.secondary), e.equipment, e.tracking, e.stepKg]
+       .map(sql)
+       .join(', ')});`,
+).join('\n')}
+`;
+
+export const migrations: readonly string[] = [v1, v2];
 
 export const LATEST_VERSION = migrations.length;
 

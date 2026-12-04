@@ -4,7 +4,10 @@ import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
+import * as Crypto from 'expo-crypto';
+
 import { DB_NAME, migrate } from '@/db';
+import { setIdGenerator } from '@/lib/id';
 import { colors } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -20,6 +23,16 @@ const navTheme = {
     border: colors.border,
   },
 };
+
+// Kryptografisch sichere IDs auf allen Plattformen.
+setIdGenerator(Crypto.randomUUID);
+
+const pushedHeader = {
+  headerTintColor: colors.accent,
+  headerTitleStyle: { color: colors.text },
+  headerStyle: { backgroundColor: colors.bg },
+  headerShadowVisible: false,
+} as const;
 
 function HideSplash() {
   useEffect(() => {
@@ -54,15 +67,17 @@ export default function RootLayout() {
           />
           <Stack.Screen
             name="einstellungen"
-            options={{
-              title: 'Einstellungen',
-              headerLargeTitle: true,
-              headerBackTitle: 'Heute',
-              headerTintColor: colors.accent,
-              headerTitleStyle: { color: colors.text },
-              headerStyle: { backgroundColor: colors.bg },
-            }}
+            options={{ ...pushedHeader, title: 'Einstellungen', headerLargeTitle: true, headerBackTitle: 'Heute' }}
           />
+          {/* Laufendes Training: Vollbild, ohne Tabs – Fokus auf die Sätze. */}
+          <Stack.Screen
+            name="einheit/[id]"
+            options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }}
+          />
+          <Stack.Screen name="uebungen" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="uebung-neu" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="uebung/[id]" options={{ ...pushedHeader, title: '', headerBackTitle: 'Zurück' }} />
+          <Stack.Screen name="verlauf/[id]" options={{ ...pushedHeader, title: 'Training', headerBackTitle: 'Zurück' }} />
         </Stack>
       </SQLiteProvider>
     </ThemeProvider>

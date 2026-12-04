@@ -1,0 +1,167 @@
+/**
+ * Reine Trainingslogik ohne App- oder Datenbankabhängigkeiten (in Node getestet).
+ */
+
+export type SetType = 'work' | 'warmup' | 'cooldown';
+
+export type LoggedSet = {
+  weightKg: number | null;
+  reps: number | null;
+  setType: SetType;
+  completed: boolean;
+};
+
+// ---------- Zahlen ----------
+
+/** Akzeptiert deutsche und englische Schreibweise: „62,5“ und „62.5“. Leer/ungültig → null. */
+export function parseDecimal(input: string): number | null {
+  const cleaned = input.trim().replace(/\s/g, '').replace(',', '.');
+  if (cleaned === '' || !/^\d*\.?\d+$|^\d+\.$/.test(cleaned)) return null;
+  const value = Number.parseFloat(cleaned);
+  return Number.isFinite(value) ? value : null;
+}
+
+export function parseIntSafe(input: string): number | null {
+  const cleaned = input.trim();
+  if (!/^\d+$/.test(cleaned)) return null;
+  return Number.parseInt(cleaned, 10);
+}
+
+/** 62.5 → „62,5“, 60 → „60“, 7.25 → „7,25“ */
+export function formatKg(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return rounded.toLocaleString('de-DE', { maximumFractionDigits: 2 });
+}
+
+/** Sekunden → „1:30“ (unter 1 h) oder „1:05:09“. */
+export function formatClock(totalSeconds: number): string {
+  const s = Math.max(0, Math.round(totalSeconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+/** Sekunden → „52 min“ oder „1 h 05 min“. */
+export function formatDuration(totalSeconds: number): string {
+  const minutes = Math.max(0, Math.round(totalSeconds / 60));
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
+}
+
+// ---------- Kennzahlen ----------
+
+/** Geschätztes 1-Wiederholungs-Maximum nach Epley. */
+export function e1rm(weightKg: number, reps: number): number | null {
+  if (!(weightKg > 0) || !(reps > 0)) return null;
+  if (reps === 1) return weightKg;
+  return weightKg * (1 + reps / 30);
+}
+
+const counts = (s: LoggedSet) => s.completed && s.setType === 'work';
+
+/** Volumen = Summe Gewicht × Wdh. aller erledigten Arbeitssätze. */
+export function volumeKg(sets: LoggedSet[]): number {
+  return sets.filter(counts).reduce((sum, s) => sum + (s.weightKg ?? 0) * (s.reps ?? 0), 0);
+}
+
+export function bestE1rm(sets: LoggedSet[]): number | null {
+  let best: number | null = null;
+  for (const s of sets.filter(counts)) {
+    const v = e1rm(s.weightKg ?? 0, s.reps ?? 0);
+    if (v !== null && (best === null || v > best)) best = v;
+  }
+  return best;
+}
+
+// ---------- Bestleistungen ----------
+
+export type PersonalBests = {
+  maxE1rm: number | null;
+  maxWeightKg: number | null;
+  /** Gewicht (als Text-Schlüssel) → meiste Wdh. */
+  maxRepsAtWeight: Record<string, number>;
+};
+
+export const emptyBests = (): PersonalBests => ({ maxE1rm: null, maxWeightKg: null, maxRepsAtWeight: {} });
+
+export function bestsFrom(sets: LoggedSet[], start: PersonalBests = emptyBests()): PersonalBests {
+  const result: PersonalBests = { ...start, maxRepsAtWeight: { ...start.maxRepsAtWeight } };
+  for (const s of sets.filter(counts)) {
+    const w = s.weightKg ?? 0;
+    const r = s.reps ?? 0;
+    if (r <= 0) continue;
+    const est = e1rm(w, r);
+    if (est !== null && (result.maxE1rm === null || est > result.maxE1rm)) result.maxE1rm = est;
+    if (w > 0 && (result.maxWeightKg === null || w > result.maxWeightKg)) result.maxWeightKg = w;
+    const key = String(w);
+    if ((result.maxRepsAtWeight[key] ?? 0) < r) result.maxRepsAtWeight[key] = r;
+  }
+  return result;
+}
+
+export type PrKind = 'e1rm' | 'weight' | 'reps';
+export type PersonalRecord = { kind: PrKind; weightKg: number; reps: number; previous: number | null };
+
+/**
+ * Bestleistungen eines Satzes gegenüber der bisherigen Historie.
+ * Ohne Historie gibt es keine PRs – das erste Training ist der Ausgangswert, kein Rekord.
+ */
+export function prsForSet(set: LoggedSet, before: PersonalBests, hasHistory: boolean): PersonalRecord[] {
+  if (!hasHistory || !counts(set)) return [];
+  const w = set.weightKg ?? 0;
+  const r = set.reps ?? 0;
+  if (r <= 0) return [];
+  const records: PersonalRecord[] = [];
+  const est = e1rm(w, r);
+  if (w > 0 && before.maxWeightKg !== null && w > before.maxWeightKg) {
+    records.push({ kind: 'weight', weightKg: w, reps: r, previous: before.maxWeightKg });
+  }
+  if (est !== null && before.maxE1rm !== null && est > before.maxE1rm + 1e-9) {
+    records.push({ kind: 'e1rm', weightKg: w, reps: r, previous: before.maxE1rm });
+  }
+  const prevReps = before.maxRepsAtWeight[String(w)];
+  if (prevReps !== undefined && r > prevReps) {
+    records.push({ kind: 'reps', weightKg: w, reps: r, previous: prevReps });
+  }
+  return records;
+}
+
+// ---------- Progression ----------
+
+export type Suggestion = { weightKg: number | null; reps: number | null };
+export type Progression = { sets: Suggestion[]; reason: string | null };
+
+/**
+ * Vorschlag für die nächste Einheit aus den Arbeitssätzen der letzten Einheit.
+ * Ohne Wiederholungsbereich: letzte Werte übernehmen (wie GymBook).
+ * Mit Bereich (doppelte Progression): Haben ALLE Arbeitssätze das obere Ende erreicht,
+ * steigt das Gewicht um eine Stufe und die Wdh. beginnen unten. Sonst gleiches Gewicht,
+ * eine Wiederholung mehr (bis zum oberen Ende).
+ */
+export function suggestNext(
+  last: LoggedSet[],
+  range?: { repMin: number; repMax: number; stepKg: number },
+): Progression {
+  const work = last.filter((s) => s.setType === 'work' && s.completed);
+  if (work.length === 0) return { sets: [], reason: null };
+
+  if (!range) {
+    return { sets: work.map((s) => ({ weightKg: s.weightKg, reps: s.reps })), reason: null };
+  }
+
+  const allTop = work.every((s) => (s.reps ?? 0) >= range.repMax);
+  if (allTop && work.every((s) => s.weightKg !== null)) {
+    return {
+      sets: work.map((s) => ({ weightKg: (s.weightKg ?? 0) + range.stepKg, reps: range.repMin })),
+      reason: `Alle Sätze mit ${range.repMax}+ Wdh. geschafft → +${formatKg(range.stepKg)} kg`,
+    };
+  }
+  return {
+    sets: work.map((s) => ({
+      weightKg: s.weightKg,
+      reps: Math.min(Math.max((s.reps ?? range.repMin) + 1, range.repMin), range.repMax),
+    })),
+    reason: `Gleiches Gewicht, Ziel ${range.repMax} Wdh. in allen Sätzen`,
+  };
+}

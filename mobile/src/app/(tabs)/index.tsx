@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
-import { Card, EmptyState, Screen, Text } from '@/components/ui';
+import { TodayTrainingCard } from '@/components/TodayTrainingCard';
+import { Card, Screen, Text } from '@/components/ui';
 import { formatDayLong } from '@/lib/date';
 import { colors, radius, space } from '@/theme/tokens';
 
@@ -37,13 +38,7 @@ export default function TodayScreen() {
         </Card>
       </View>
 
-      <Card label="Training" icon="training" onPress={() => router.push('/training')}>
-        <EmptyState
-          icon="training"
-          title="Noch kein Training geplant"
-          message="Dein Startplan baut auf deinen Übungen von 2023/24 auf und entsteht nach der Einrichtung."
-        />
-      </Card>
+      <TodayTrainingCard />
     </Screen>
   );
 }

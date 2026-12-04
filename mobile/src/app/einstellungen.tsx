@@ -11,7 +11,7 @@ export default function SettingsScreen() {
   const [dbVersion, setDbVersion] = useState<number | null>(null);
 
   useEffect(() => {
-    db.getFirstAsync<{ user_version: number }>('PRAGMA user_version')
+    db.getFirstAsync<{ user_version: number }>('PRAGMA user_version', [])
       .then((row) => setDbVersion(row?.user_version ?? 0))
       .catch(() => setDbVersion(null));
   }, [db]);
