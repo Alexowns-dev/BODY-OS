@@ -10,6 +10,7 @@ import { copyMeal, deleteEntry, listEntries, moveEntry, updateEntryAmount, type 
 import { MEALS, formatGram, formatKcal, mealForHour, sumNutrients, type Meal, type Nutrients } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
 import { addDays } from '@/domain/weight';
+import { RING_COLOR } from '@/features/ring-settings';
 import { loadTargets } from '@/features/targets';
 import { formatDayShort, fromDayKey, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
@@ -189,9 +190,24 @@ function Summary({ totals, targets }: { totals: Nutrients; targets: Awaited<Retu
       </View>
       <Bar value={totals.kcal} max={t.kcal} color={left < 0 ? colors.warn : FOOD.color} height={8} />
       <View style={styles.macros}>
-        <Macro label="Protein" value={totals.proteinG} max={t.proteinG} color={FOOD.color} />
-        <Macro label="Kohlenhydrate" value={totals.carbsG} max={t.carbsG} color={colors.textMuted} />
-        <Macro label="Fett" value={totals.fatG} max={t.fatG} color={colors.textMuted} />
+        <Macro label="Protein" value={totals.proteinG} max={t.proteinG} color={RING_COLOR.protein} />
+        <Macro label="Kohlenhydrate" value={totals.carbsG} max={t.carbsG} color={RING_COLOR.carbs} />
+        <Macro label="Fett" value={totals.fatG} max={t.fatG} color={RING_COLOR.fat} />
+      </View>
+      <View style={styles.fiber}>
+        <Text variant="caption" tone="muted">
+          Ballaststoffe
+        </Text>
+        <View style={{ flex: 1 }}>
+          <Bar value={totals.fiberG} max={t.fiberG} color={RING_COLOR.fiber} height={4} />
+        </View>
+        <Text variant="caption" style={{ fontVariant: ['tabular-nums'] }}>
+          {Math.round(totals.fiberG)}
+          <Text variant="caption" tone="faint">
+            {' '}
+            / {t.fiberG} g
+          </Text>
+        </Text>
       </View>
     </Card>
   );
@@ -396,6 +412,7 @@ const styles = StyleSheet.create({
   track: { backgroundColor: colors.surface2, borderRadius: radius.pill, overflow: 'hidden' },
   macros: { flexDirection: 'row', gap: space.md, marginTop: space.xs },
   macro: { flex: 1, gap: 3 },
+  fiber: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.xs },
   actions: { flexDirection: 'row', gap: space.sm },
   search: {
     flex: 1,

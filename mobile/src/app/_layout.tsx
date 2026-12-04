@@ -1,4 +1,4 @@
-import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider, type Href } from 'expo-router';
+import { DarkTheme, router, Stack, ThemeProvider, type Href } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
@@ -11,13 +11,8 @@ import { DB_NAME, migrate, useDb } from '@/db';
 import { remindersSupported, syncReminders } from '@/features/reminders';
 import { setIdGenerator } from '@/lib/id';
 import { areas, colors } from '@/theme/tokens';
-import { getThemePref, applyThemePref } from '@/theme/theme-setting';
-import { useResolveColor, useScheme } from '@/theme/use-color';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
-
-// Gewähltes Design (Dunkel/Hell/System) anwenden, bevor das erste Bild entsteht.
-applyThemePref(getThemePref());
 
 // Kryptografisch sichere IDs auf allen Plattformen.
 setIdGenerator(Crypto.randomUUID);
@@ -57,13 +52,11 @@ function ReminderSync() {
 }
 
 export default function RootLayout() {
-  const scheme = useScheme();
-  const r = useResolveColor();
-  const base = scheme === 'light' ? DefaultTheme : DarkTheme;
+  const r = (c: string) => c;
   const navTheme = {
-    ...base,
+    ...DarkTheme,
     colors: {
-      ...base.colors,
+      ...DarkTheme.colors,
       primary: r(colors.accent),
       background: r(colors.bg),
       card: r(colors.bg),
@@ -80,7 +73,7 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider value={navTheme}>
-      <StatusBar style="auto" />
+      <StatusBar style="light" />
       {/* Kinder rendern erst, wenn die Datenbank migriert ist. */}
       <SQLiteProvider
         databaseName={DB_NAME}
@@ -107,7 +100,11 @@ export default function RootLayout() {
           <Stack.Screen name="profil" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="daten" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="erinnerungen" options={{ headerShown: false, presentation: 'modal' }} />
-          <Stack.Screen name="import-gymbook" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="ringe" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="plaene" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="plan-vorlage" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="plan-bearbeiten" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="schlaf" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="essen-suche" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="essen-menge" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="essen-scan" options={{ headerShown: false, presentation: 'fullScreenModal' }} />

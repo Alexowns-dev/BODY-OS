@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 
-import { LATEST_VERSION, migrate, type MigratableDb } from './migrations.ts';
+import { LATEST_VERSION, migrate, migrations, type MigratableDb } from './migrations.ts';
 
 function nodeDb(): MigratableDb & { raw: DatabaseSync } {
   const raw = new DatabaseSync(':memory:');
@@ -92,5 +92,24 @@ describe('migrate', () => {
     assert.equal(userVersion(db.raw), 0);
     const leftover = db.raw.prepare("SELECT name FROM sqlite_master WHERE name = 'halb'").get();
     assert.equal(leftover, undefined);
+  });
+  it('v5 übernimmt den automatischen Plan aus v4 und Ballaststoffe bestehender Einträge', async () => {
+    const db = nodeDb();
+    db.raw.exec('PRAGMA foreign_keys = ON;');
+    for (let v = 0; v < 4; v++) db.raw.exec(`BEGIN; ${migrations[v]} PRAGMA user_version = ${v + 1}; COMMIT;`);
+    db.raw.exec(`
+      INSERT INTO profile (id, user_id, training_days) VALUES ('p', 'local', 3);
+      INSERT INTO workout_templates (id, user_id, name, notes, plan_key, plan_slot) VALUES ('t1', 'local', 'Ganzkörper A', 'Ganzkörper A/B/C', 'full3', 0);
+      INSERT INTO workout_templates (id, user_id, name, notes, plan_key, plan_slot, deleted_at) VALUES ('t0', 'local', 'Alt', 'Alt', 'full2', 0, '2026-01-01');
+      INSERT INTO foods (id, user_id, name, kcal_100, fiber_100) VALUES ('f', 'local', 'Haferflocken', 370, 10);
+      INSERT INTO food_entries (id, user_id, eaten_at, day, meal, food_id, name, amount_g, kcal) VALUES ('e', 'local', 'x', '2026-12-04', 'breakfast', 'f', 'Hafer', 55, 200);
+    `);
+    assert.equal(await migrate(db), LATEST_VERSION);
+    const plans = db.raw.prepare('SELECT id, name, days_per_week, active FROM training_plans').all();
+    assert.deepEqual(plans.map((p) => ({ ...p })), [{ id: 'plan_full3', name: 'Ganzkörper A/B/C', days_per_week: 3, active: 1 }]);
+    const t = db.raw.prepare("SELECT plan_id FROM workout_templates WHERE id = 't1'").get() as { plan_id: string };
+    assert.equal(t.plan_id, 'plan_full3');
+    const e = db.raw.prepare("SELECT fiber_g FROM food_entries WHERE id = 'e'").get() as { fiber_g: number };
+    assert.equal(e.fiber_g, 5.5);
   });
 });

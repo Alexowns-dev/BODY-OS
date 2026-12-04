@@ -29,6 +29,9 @@ export type TargetInput = {
   /** Manuelle Vorgaben überschreiben die Berechnung. */
   kcalOverride: number | null;
   proteinOverride: number | null;
+  carbsOverride?: number | null;
+  fatOverride?: number | null;
+  fiberOverride?: number | null;
   year: number;
 };
 
@@ -37,6 +40,12 @@ export type Targets = {
   proteinG: number;
   fatG: number;
   carbsG: number;
+  /** Ballaststoffe: 14 g pro 1000 kcal (DGE-Richtwert ≈ 30 g), außer manuell. */
+  fiberG: number;
+  /** Vorschlag ohne manuelle Werte – für „Vorschlag übernehmen“ und die Regler. */
+  suggested: { kcal: number; proteinG: number; carbsG: number; fatG: number; fiberG: number };
+  /** Kalorien aus den Makros (4/4/9) minus Kalorienziel; ≠ 0 nur bei manuellen Makros. */
+  macroDiff: number;
   bmr: number;
   tdee: number;
   /** Tägliches Defizit (negativ) bzw. Überschuss. */
@@ -45,6 +54,9 @@ export type Targets = {
   capped: boolean;
   manualKcal: boolean;
   manualProtein: boolean;
+  manualCarbs: boolean;
+  manualFat: boolean;
+  manualFiber: boolean;
 };
 
 export type TargetResult = { ok: true; targets: Targets } | { ok: false; missing: string[] };
@@ -64,6 +76,25 @@ export function proteinReferenceKg(weightKg: number, heightCm: number, goalWeigh
 }
 
 const round5 = (n: number) => Math.round(n / 5) * 5;
+
+/**
+ * Startverteilung: Protein 2 g/kg Bezugsgewicht, Fett 27 % (mind. 0,6 g/kg), Rest Kohlenhydrate.
+ * Ein Vorschlag – manuelle Werte haben immer Vorrang.
+ */
+export function suggestMacros(kcal: number, refKg: number, proteinG = round5(refKg * 2)) {
+  const fatG = round5(Math.max((kcal * 0.27) / 9, refKg * 0.6));
+  const carbsG = Math.max(0, round5((kcal - proteinG * 4 - fatG * 9) / 4));
+  return { proteinG, fatG, carbsG };
+}
+
+export function suggestFiber(kcal: number): number {
+  return Math.max(20, round5((kcal / 1000) * 14));
+}
+
+/** Anteil an den Kalorien in Prozent (Protein/KH 4 kcal/g, Fett 9 kcal/g). */
+export function kcalShare(grams: number, kcalPerGram: 4 | 9, kcal: number): number {
+  return kcal > 0 ? Math.round(((grams * kcalPerGram) / kcal) * 100) : 0;
+}
 
 export function computeTargets(input: TargetInput): TargetResult {
   const missing: string[] = [];
@@ -88,11 +119,16 @@ export function computeTargets(input: TargetInput): TargetResult {
   const adjustment = wanted < 0 ? Math.max(wanted, -maxDeficit) : Math.min(wanted, 500);
   const capped = adjustment !== wanted;
 
-  const kcal = input.kcalOverride ?? round5(tdee + adjustment);
+  const autoKcal = round5(tdee + adjustment);
+  const kcal = input.kcalOverride ?? autoKcal;
   const refKg = proteinReferenceKg(input.weightKg, input.heightCm, input.goalWeightKg);
-  const proteinG = input.proteinOverride ?? round5(refKg * 2);
-  const fatG = round5(Math.max((kcal * 0.27) / 9, refKg * 0.6));
-  const carbsG = Math.max(0, round5((kcal - proteinG * 4 - fatG * 9) / 4));
+  const split = suggestMacros(kcal, refKg);
+  const proteinG = input.proteinOverride ?? split.proteinG;
+  const fatG = input.fatOverride ?? suggestMacros(kcal, refKg, proteinG).fatG;
+  // Kohlenhydrate füllen den Rest – außer du hast sie selbst festgelegt.
+  const carbsG = input.carbsOverride ?? Math.max(0, round5((kcal - proteinG * 4 - fatG * 9) / 4));
+  const fiberG = input.fiberOverride ?? suggestFiber(kcal);
+  const auto = suggestMacros(autoKcal, refKg);
 
   return {
     ok: true,
@@ -101,22 +137,28 @@ export function computeTargets(input: TargetInput): TargetResult {
       proteinG,
       fatG,
       carbsG,
+      fiberG,
+      suggested: { kcal: autoKcal, ...auto, fiberG: suggestFiber(autoKcal) },
+      macroDiff: Math.round(proteinG * 4 + carbsG * 4 + fatG * 9 - kcal),
       bmr: Math.round(bmr),
       tdee: Math.round(tdee),
       adjustment: Math.round(adjustment),
       capped,
       manualKcal: input.kcalOverride !== null,
       manualProtein: input.proteinOverride !== null,
+      manualCarbs: input.carbsOverride != null,
+      manualFat: input.fatOverride != null,
+      manualFiber: input.fiberOverride != null,
     },
   };
 }
 
 // ---------- Nährwerte ----------
 
-export type Per100 = { kcal: number; protein: number; carbs: number; fat: number };
-export type Nutrients = { kcal: number; proteinG: number; carbsG: number; fatG: number };
+export type Per100 = { kcal: number; protein: number; carbs: number; fat: number; fiber?: number | null };
+export type Nutrients = { kcal: number; proteinG: number; carbsG: number; fatG: number; fiberG: number };
 
-export const ZERO: Nutrients = { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 };
+export const ZERO: Nutrients = { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0, fiberG: 0 };
 
 /** Nährwerte für eine Menge in Gramm. */
 export function forAmount(per100: Per100, grams: number): Nutrients {
@@ -126,6 +168,7 @@ export function forAmount(per100: Per100, grams: number): Nutrients {
     proteinG: Math.round(per100.protein * f * 10) / 10,
     carbsG: Math.round(per100.carbs * f * 10) / 10,
     fatG: Math.round(per100.fat * f * 10) / 10,
+    fiberG: Math.round((per100.fiber ?? 0) * f * 10) / 10,
   };
 }
 
@@ -136,6 +179,7 @@ export function sumNutrients(items: readonly Nutrients[]): Nutrients {
       proteinG: acc.proteinG + n.proteinG,
       carbsG: acc.carbsG + n.carbsG,
       fatG: acc.fatG + n.fatG,
+      fiberG: acc.fiberG + (n.fiberG ?? 0),
     }),
     ZERO,
   );
@@ -215,6 +259,7 @@ export function parseOffProduct(p: Record<string, unknown>): FoodDraft | null {
       protein: num(n['proteins_100g']) ?? 0,
       carbs: num(n['carbohydrates_100g']) ?? 0,
       fat: num(n['fat_100g']) ?? 0,
+      fiber: num(n['fiber_100g']),
     },
     portions,
   };

@@ -20,6 +20,9 @@ export async function loadTargets(db: Db): Promise<TargetsWithContext> {
     weeklyRateKg: profile.weeklyRateKg,
     kcalOverride: profile.kcalTarget,
     proteinOverride: profile.proteinTargetG,
+    carbsOverride: profile.carbsTargetG,
+    fatOverride: profile.fatTargetG,
+    fiberOverride: profile.fiberTargetG,
     year: new Date().getFullYear(),
   });
   return { profile, weightKg, result };

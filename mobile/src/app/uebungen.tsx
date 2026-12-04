@@ -7,6 +7,7 @@ import { Icon, IconButton, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { searchExercises, type Exercise } from '@/db/exercises';
 import { addExercise, getWorkout } from '@/db/workouts';
+import { deliverExercisePick } from '@/features/exercise-pick';
 import { AREAS, type Area } from '@/domain/exercise-catalog';
 import { formatDayShort } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
@@ -15,7 +16,8 @@ import { colors, radius, space, touch } from '@/theme/tokens';
 
 /** Übungsauswahl (mit workoutId) bzw. Übungskatalog zum Stöbern (ohne). */
 export default function ExercisePicker() {
-  const { workoutId } = useLocalSearchParams<{ workoutId?: string }>();
+  const { workoutId, mode } = useLocalSearchParams<{ workoutId?: string; mode?: string }>();
+  const picking = mode === 'pick';
   const db = useDb();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
@@ -30,6 +32,12 @@ export default function ExercisePicker() {
   }, workoutId ?? '');
 
   const pick = async (exercise: Exercise) => {
+    if (picking) {
+      haptic.success();
+      deliverExercisePick(exercise);
+      router.back();
+      return;
+    }
     if (!workoutId) {
       router.push({ pathname: '/uebung/[id]', params: { id: exercise.id } });
       return;
@@ -47,10 +55,10 @@ export default function ExercisePicker() {
   };
 
   return (
-    <View style={[styles.root, { paddingTop: workoutId ? space.lg : insets.top + space.sm }]}>
+    <View style={[styles.root, { paddingTop: workoutId || picking ? space.lg : insets.top + space.sm }]}>
       <View style={styles.header}>
         <Text variant="title" style={{ flex: 1 }}>
-          {workoutId ? 'Übung hinzufügen' : 'Übungen'}
+          {workoutId || picking ? 'Übung hinzufügen' : 'Übungen'}
         </Text>
         <IconButton icon="close" label="Schließen" onPress={() => router.back()} />
       </View>
@@ -96,6 +104,7 @@ export default function ExercisePicker() {
         keyboardDismissMode="on-drag"
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}
         ListFooterComponent={
+          picking ? undefined : (
           <Pressable
             accessibilityRole="button"
             onPress={() =>
@@ -109,6 +118,7 @@ export default function ExercisePicker() {
               Eigene Übung anlegen
             </Text>
           </Pressable>
+          )
         }
         ListEmptyComponent={
           exercises ? (
@@ -137,7 +147,9 @@ export default function ExercisePicker() {
                   .join(' · ')}
               </Text>
             </View>
-            {!workoutId ? (
+            {picking ? (
+              <Icon name="plus" size={20} color={colors.accent} />
+            ) : !workoutId ? (
               <Icon name="chevron" size={14} color={colors.textFaint} />
             ) : inWorkout?.has(item.id) ? (
               <Text variant="caption" tone="muted">

@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 
 import {
   computeTargets,
+  kcalShare,
   forAmount,
   mealForHour,
   mifflinStJeor,
@@ -77,7 +78,8 @@ describe('Zielberechnung', () => {
 describe('Nährwerte', () => {
   it('rechnet pro Menge und summiert', () => {
     const n = forAmount({ kcal: 110, protein: 23, carbs: 0, fat: 1.5 }, 250);
-    assert.deepEqual(n, { kcal: 275, proteinG: 57.5, carbsG: 0, fatG: 3.8 });
+    assert.deepEqual(n, { kcal: 275, proteinG: 57.5, carbsG: 0, fatG: 3.8, fiberG: 0 });
+    assert.equal(forAmount({ kcal: 350, protein: 12, carbs: 60, fat: 6, fiber: 10 }, 50).fiberG, 5);
     assert.deepEqual(sumNutrients([n, n]).kcal, 550);
   });
 
@@ -102,7 +104,7 @@ describe('Open Food Facts', () => {
       name: 'Skyr natur',
       brand: 'K Classic',
       barcode: '123',
-      per100: { kcal: 64, protein: 11, carbs: 4, fat: 0.2 },
+      per100: { kcal: 64, protein: 11, carbs: 4, fat: 0.2, fiber: null },
       portions: [{ label: '1 Portion (100 g)', grams: 100 }],
     });
   });
@@ -122,5 +124,30 @@ describe('Open Food Facts', () => {
   it('verwirft Produkte ohne Kalorien oder Namen', () => {
     assert.equal(parseOffProduct({ product_name: 'x', nutriments: {} }), null);
     assert.equal(parseOffProduct({ nutriments: { 'energy-kcal_100g': 100 } }), null);
+  });
+  it('Makroziele: manuelle Werte haben Vorrang, Abweichung wird gezeigt statt versteckt', () => {
+    const base = {
+      sex: 'male' as const,
+      birthYear: 1995,
+      heightCm: 180,
+      weightKg: 100,
+      goalWeightKg: 85,
+      activity: 'light' as const,
+      weeklyRateKg: -0.5,
+      kcalOverride: 2200,
+      proteinOverride: null,
+      year: 2026,
+    };
+    const auto = computeTargets(base);
+    assert.ok(auto.ok);
+    if (!auto.ok) return;
+    assert.ok(Math.abs(auto.targets.macroDiff) <= 20, `Diff ${auto.targets.macroDiff}`);
+    assert.equal(auto.targets.fiberG, 30);
+    const manual = computeTargets({ ...base, carbsOverride: 150, fatOverride: 60 });
+    assert.ok(manual.ok);
+    if (!manual.ok) return;
+    assert.deepEqual([manual.targets.carbsG, manual.targets.fatG, manual.targets.manualCarbs], [150, 60, true]);
+    assert.equal(manual.targets.macroDiff, manual.targets.proteinG * 4 + 150 * 4 + 60 * 9 - 2200);
+    assert.equal(kcalShare(170, 4, 2200), 31);
   });
 });

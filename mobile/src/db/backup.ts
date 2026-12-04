@@ -13,6 +13,7 @@ export const BACKUP_TABLES = [
   'body_measurements',
   'progress_photos',
   'exercises',
+  'training_plans',
   'workout_templates',
   'template_exercises',
   'workouts',

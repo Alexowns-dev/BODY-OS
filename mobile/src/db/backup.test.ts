@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { exerciseSlug } from '../domain/exercise-catalog.ts';
-import { backupFileName, createBackup, parseBackup, restoreBackup, summarizeBackup } from './backup.ts';
+import { BACKUP_TABLES, backupFileName, createBackup, parseBackup, restoreBackup, summarizeBackup } from './backup.ts';
 import { foodCsv, toCsv, trainingCsv, weightsCsv } from './csv-export.ts';
 import { addQuickEntry } from './food.ts';
-import { ensurePlan } from './plan.ts';
+import { adoptLibraryPlan } from './plan.ts';
 import { updateProfile } from './profile.ts';
 import { createTestDb } from './test-db.ts';
 import { addWeight } from './weights.ts';
@@ -16,7 +16,7 @@ import { addExercise, completeSet, finishWorkout, getWorkout, startWorkout } fro
 async function filledDb() {
   const db = await createTestDb();
   await updateProfile(db, { name: 'Test', trainingDays: 2 });
-  await ensurePlan(db, 2);
+  await adoptLibraryPlan(db, 'full2');
   await addWeight(db, 100.4, '2026-01-02T07:00:00.000Z');
   await addWeight(db, 99.8, '2026-01-03T07:00:00.000Z');
   await addQuickEntry(db, { name: 'Test; "Riegel"', kcal: 250, proteinG: 20, meal: 'snack', day: '2026-01-02' });
@@ -46,6 +46,14 @@ describe('Datensicherung', () => {
     }
     assert.deepEqual(again.tables.workout_sets, backup.tables.workout_sets);
     assert.equal(dst.raw.prepare('PRAGMA foreign_key_check').all().length, 0);
+  });
+
+  it('sichert jede Tabelle der Datenbank', async () => {
+    const db = await createTestDb();
+    const tables = (db.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[])
+      .map((t) => t.name)
+      .sort();
+    assert.deepEqual([...BACKUP_TABLES].sort(), tables);
   });
 
   it('lehnt fremde oder neuere Dateien verständlich ab', () => {

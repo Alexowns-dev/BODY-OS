@@ -288,7 +288,44 @@ ALTER TABLE workout_templates ADD COLUMN plan_slot INTEGER CHECK (plan_slot >= 0
 CREATE INDEX idx_templates_plan ON workout_templates (user_id, plan_key, plan_slot);
 `;
 
-export const migrations: readonly string[] = [v1, v2, v3, v4];
+/**
+ * v5: Makro- und Ballaststoffziele, Ballaststoffe pro Eintrag, Schlafziel,
+ * Trainingspläne als eigene Tabelle (eigene Pläne, Vorlagen, später Coach-Vorschläge).
+ */
+const v5 = `
+ALTER TABLE profile ADD COLUMN carbs_target_g REAL CHECK (carbs_target_g BETWEEN 0 AND 1000);
+ALTER TABLE profile ADD COLUMN fat_target_g REAL CHECK (fat_target_g BETWEEN 10 AND 400);
+ALTER TABLE profile ADD COLUMN fiber_target_g REAL CHECK (fiber_target_g BETWEEN 5 AND 100);
+ALTER TABLE profile ADD COLUMN sleep_goal_min INTEGER CHECK (sleep_goal_min BETWEEN 240 AND 720);
+ALTER TABLE food_entries ADD COLUMN fiber_g REAL CHECK (fiber_g >= 0);
+UPDATE food_entries SET fiber_g = (
+  SELECT ROUND(f.fiber_100 * food_entries.amount_g / 10.0) / 10.0 FROM foods f WHERE f.id = food_entries.food_id
+) WHERE food_id IS NOT NULL AND amount_g IS NOT NULL;
+
+CREATE TABLE training_plans (
+  ${SYNC_COLUMNS},
+  name TEXT NOT NULL,
+  days_per_week INTEGER NOT NULL CHECK (days_per_week BETWEEN 1 AND 7),
+  goal TEXT,
+  -- Vorlage, aus der der Plan stammt (null = selbst erstellt).
+  template_key TEXT,
+  active INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0, 1))
+);
+CREATE INDEX idx_training_plans_active ON training_plans (user_id, active);
+ALTER TABLE workout_templates ADD COLUMN plan_id TEXT REFERENCES training_plans (id);
+
+-- Bisherige automatische Pläne (v4) übernehmen.
+INSERT INTO training_plans (id, user_id, name, days_per_week, template_key, active)
+  SELECT 'plan_' || t.plan_key, t.user_id, COALESCE(MAX(t.notes), 'Mein Plan'),
+    MIN(7, MAX(1, COALESCE((SELECT p.training_days FROM profile p WHERE p.user_id = t.user_id AND p.deleted_at IS NULL), COUNT(*)))),
+    t.plan_key, 1
+  FROM workout_templates t WHERE t.plan_key IS NOT NULL AND t.deleted_at IS NULL
+  GROUP BY t.user_id, t.plan_key;
+UPDATE workout_templates SET plan_id = 'plan_' || plan_key
+  WHERE plan_key IS NOT NULL AND 'plan_' || plan_key IN (SELECT id FROM training_plans);
+`;
+
+export const migrations: readonly string[] = [v1, v2, v3, v4, v5];
 
 export const LATEST_VERSION = migrations.length;
 

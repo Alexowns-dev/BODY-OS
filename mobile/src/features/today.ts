@@ -1,6 +1,7 @@
 import type { Db } from '@/db';
 import { listEntries } from '@/db/food';
-import { ensurePlan, getPlan, type PlanSessionInfo } from '@/db/plan';
+import { getSleep } from '@/db/health';
+import { getPlan, type PlanSessionInfo } from '@/db/plan';
 import { listWeights, toDaily } from '@/db/weights';
 import { getActiveWorkoutId, listWorkouts, type WorkoutSummary } from '@/db/workouts';
 import { dailyBrief, type Brief } from '@/domain/brief';
@@ -28,19 +29,22 @@ export type TodayData = {
   comeback: Comeback | null;
   /** Nächste Einheit aus dem Plan (Rotation). */
   nextSession: PlanSessionInfo | null;
+  /** Schlaf letzte Nacht in Minuten (null = nicht eingetragen). */
+  sleepMinutes: number | null;
+  sleepGoalMinutes: number;
 };
 
 /** Alles, was „Heute“ braucht – in einem Rutsch, damit der Screen nicht stückweise aufploppt. */
 export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
   const today = toDayKey(now);
-  const [weights, entries, workouts, activeWorkoutId, t] = await Promise.all([
+  const [weights, entries, workouts, activeWorkoutId, t, sleepMinutes] = await Promise.all([
     listWeights(db),
     listEntries(db, today),
     listWorkouts(db, { limit: 400 }),
     getActiveWorkoutId(db),
     loadTargets(db),
+    getSleep(db, today),
   ]);
-  await ensurePlan(db, t.profile.trainingDays);
   const plan = await getPlan(db);
   const trainingDayKeys = workouts.map((w) => toDayKey(new Date(w.startedAt)));
   const monday = weekStart(today);
@@ -89,5 +93,7 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
     trainingDays: t.profile.trainingDays,
     comeback: comebackProgress(trainingDayKeys, today),
     nextSession: plan?.next ?? null,
+    sleepMinutes,
+    sleepGoalMinutes: t.profile.sleepGoalMin ?? 480,
   };
 }

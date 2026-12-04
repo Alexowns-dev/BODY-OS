@@ -1,5 +1,7 @@
 import { router, type Href } from 'expo-router';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { Rings } from '@/components/charts/Rings';
 import { Sparkline } from '@/components/charts/Sparkline';
@@ -8,19 +10,34 @@ import { useDb } from '@/db';
 import type { PlanSessionInfo } from '@/db/plan';
 import { startWorkout } from '@/db/workouts';
 import { COMEBACK_WEEKS } from '@/domain/comeback';
-import { formatKcal } from '@/domain/nutrition';
+import { ringView, type RingInput, type RingView } from '@/domain/rings';
 import { formatSigned, formatWeight } from '@/domain/weight';
 import type { BriefLine } from '@/domain/brief';
+import { RING_COLOR, useRingSettings } from '@/features/ring-settings';
 import { loadToday, type TodayData } from '@/features/today';
 import { formatDayLong, formatMonthYear, fromDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
-/** Ring-Farben: Kalorien (Essen-Gelb), Protein (Grün), Training (Orange). */
-const RING = { kcal: areas.food.color, protein: areas.today.color, training: areas.training.color } as const;
+/** Farbe je Kennzahl – gleiche Farbe in Ring, Legende und Essen-Tab. */
+const TONE: Record<RingView['tone'], string> = { ...RING_COLOR, over: colors.warn };
 
-/** Heute: deine Tagesringe, die Ansage vom Coach, dein Gewichtstrend. Details liegen in den Tabs. */
+const HREF: Record<RingView['metric'], Href> = {
+  kcal: '/essen',
+  protein: '/essen',
+  carbs: '/essen',
+  fat: '/essen',
+  fiber: '/essen',
+  training: '/training',
+  sleep: '/schlaf',
+};
+
+/** Dezentes, gestaffeltes Einblenden der Karten beim ersten Öffnen. */
+function Reveal({ i, children }: { i: number; children: ReactNode }) {
+  return <Animated.View entering={FadeInDown.duration(420).delay(80 + i * 60)}>{children}</Animated.View>;
+}
+
 export default function TodayScreen() {
   const db = useDb();
   const { data } = useLoad(() => loadToday(db));
@@ -30,14 +47,24 @@ export default function TodayScreen() {
       {data ? (
         <>
           <DayRings d={data} />
-          <BriefCard d={data} />
+          <Reveal i={1}>
+            <BriefCard d={data} />
+          </Reveal>
           {data.activeWorkoutId ? (
-            <ActiveWorkout id={data.activeWorkoutId} />
+            <Reveal i={2}>
+              <ActiveWorkout id={data.activeWorkoutId} />
+            </Reveal>
           ) : data.nextSession && !data.trainedToday ? (
-            <NextSession session={data.nextSession} />
+            <Reveal i={2}>
+              <NextSession session={data.nextSession} />
+            </Reveal>
           ) : null}
-          <WeightCard d={data} />
-          <ComebackCard d={data} />
+          <Reveal i={3}>
+            <WeightCard d={data} />
+          </Reveal>
+          <Reveal i={4}>
+            <ComebackCard d={data} />
+          </Reveal>
         </>
       ) : (
         <View style={{ height: 480 }} />
@@ -46,90 +73,61 @@ export default function TodayScreen() {
   );
 }
 
-/** Goldener Schnitt: Ring : Legende ≈ 1 : 1,618 der Kartenbreite. */
+/** Goldener Schnitt: Ring : Legende ≈ 1 : 1,618 der Breite. */
 const PHI_MINOR = 0.382;
 
+/** Die Ringe liegen direkt auf dem Hintergrund – das Erste, was du siehst. Auswahl im Profil. */
 function DayRings({ d }: { d: TodayData }) {
   const { width } = useWindowDimensions();
-  const inner = Math.min(width, 640) - space.lg * 4; // Bildschirmrand + Kartenpolster
-  const ringSize = Math.round(Math.max(108, Math.min(150, inner * PHI_MINOR)));
-  const t = d.targets;
-  const goal = d.trainingDays;
-  const kcalLeft = t ? t.kcal - d.food.kcal : null;
-  const over = kcalLeft !== null && kcalLeft < 0;
+  const metrics = useRingSettings();
+  const inner = Math.min(width, 640) - space.lg * 2;
+  const ringSize = Math.round(Math.max(112, Math.min(156, inner * PHI_MINOR)));
+  const input: RingInput = {
+    food: d.food,
+    targets: d.targets,
+    workoutsThisWeek: d.workoutsThisWeek,
+    trainingGoal: d.trainingDays,
+    trainedToday: d.trainedToday,
+    sleepMinutes: d.sleepMinutes,
+    sleepGoalMinutes: d.sleepGoalMinutes,
+  };
+  const views = metrics.map((m) => ringView(m, input));
+  const stroke = Math.round(ringSize * (views.length >= 4 ? 0.075 : views.length === 3 ? 0.095 : 0.11));
   return (
     <View style={styles.hero}>
-      <Rings
-        size={ringSize}
-        stroke={Math.round(ringSize * 0.095)}
-        gap={3}
-        rings={[
-          { progress: t ? d.food.kcal / t.kcal : 0, color: over ? colors.warn : RING.kcal },
-          { progress: t ? d.food.proteinG / t.proteinG : 0, color: RING.protein },
-          { progress: goal ? d.workoutsThisWeek / goal : d.trainedToday ? 1 : 0, color: RING.training },
-        ]}
-      />
-      <View style={styles.legend}>
-        <Legend
-          color={over ? colors.warn : RING.kcal}
-          label={over ? 'kcal drüber' : t ? 'kcal übrig' : 'kcal gegessen'}
-          value={kcalLeft !== null ? formatKcal(Math.abs(kcalLeft)) : formatKcal(d.food.kcal)}
-          href="/essen"
-        />
-        <Legend
-          color={RING.protein}
-          label="Protein"
-          value={t ? `${Math.round(d.food.proteinG)}` : `${Math.round(d.food.proteinG)} g`}
-          suffix={t ? `/ ${t.proteinG} g` : undefined}
-          href="/essen"
-        />
-        <Legend
-          color={RING.training}
-          label={d.trainedToday ? 'Training · heute ✓' : 'Training diese Woche'}
-          value={String(d.workoutsThisWeek)}
-          suffix={goal ? `/ ${goal}` : undefined}
-          href="/training"
-        />
+      <Rings size={ringSize} stroke={stroke} gap={3} rings={views.map((v) => ({ progress: v.progress, color: TONE[v.tone] }))} />
+      <View style={[styles.legend, views.length >= 4 && { gap: space.sm }]}>
+        {views.map((v) => (
+          <Legend key={v.metric} view={v} />
+        ))}
       </View>
     </View>
   );
 }
 
-function Legend({
-  color,
-  label,
-  value,
-  suffix,
-  href,
-}: {
-  color: string;
-  label: string;
-  value: string;
-  suffix?: string;
-  href: Href;
-}) {
+function Legend({ view }: { view: RingView }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${label}: ${value} ${suffix ?? ''}`}
+      accessibilityLabel={`${view.label}: ${view.value} ${view.suffix ?? ''}`}
       onPress={() => {
         haptic.select();
-        router.push(href);
+        router.push(HREF[view.metric]);
       }}
       style={({ pressed }) => [styles.legendRow, pressed && { opacity: 0.6 }]}>
-      <View style={[styles.legendBar, { backgroundColor: color }]} />
+      <View style={[styles.legendBar, { backgroundColor: TONE[view.tone] }, view.missing && { opacity: 0.35 }]} />
       <View style={{ flex: 1 }}>
-        <Text variant="metricSmall" numberOfLines={1}>
-          {value}
-          {suffix ? (
+        <Text variant="metricSmall" numberOfLines={1} tone={view.missing ? 'faint' : 'default'}>
+          {view.value}
+          {view.suffix ? (
             <Text variant="callout" tone="muted">
               {' '}
-              {suffix}
+              {view.suffix}
             </Text>
           ) : null}
         </Text>
         <Text variant="caption" tone="muted" numberOfLines={1}>
-          {label}
+          {view.label}
         </Text>
       </View>
     </Pressable>
@@ -137,15 +135,15 @@ function Legend({
 }
 
 const LINE_COLOR: Record<BriefLine['kind'], string> = {
-  training: RING.training,
-  food: RING.protein,
+  training: areas.training.color,
+  food: areas.today.color,
   weight: areas.progress.color,
 };
 
 function BriefCard({ d }: { d: TodayData }) {
   return (
     <Card label="Coach" icon="coach" area="coach" onPress={() => router.push('/coach')}>
-      <Text variant="title">{d.brief.greeting}</Text>
+      <Text variant="headline">{d.brief.greeting}</Text>
       <View style={styles.lines}>
         {d.brief.lines.map((l) => (
           <View key={l.kind} style={styles.line}>
@@ -279,16 +277,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xl,
-    padding: space.lg,
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    paddingTop: space.xs,
+    paddingBottom: space.md,
   },
   legend: { flex: 1, gap: space.md },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  legendBar: { width: 3, alignSelf: 'stretch', borderRadius: 2 },
+  legendBar: { width: 3, height: 32, borderRadius: 2 },
   lines: { gap: space.sm, marginTop: space.xs },
   line: { flexDirection: 'row', gap: space.md },
   // Punkt sitzt mittig auf der ersten Textzeile (Zeilenhöhe 20 → 7 px Abstand bei 6 px Punkt).

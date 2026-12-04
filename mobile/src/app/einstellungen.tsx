@@ -1,17 +1,18 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { useState } from 'react';
+
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { Group, Icon, ModalHeader, Row, Segmented, Text } from '@/components/ui';
+import { Group, Icon, ModalHeader, Row, Text } from '@/components/ui';
 import { LATEST_VERSION, useDb } from '@/db';
 import { ACTIVITY_LEVELS, formatKcal } from '@/domain/nutrition';
 import { formatWeight } from '@/domain/weight';
+import { RING_INFO, type RingMetric } from '@/domain/rings';
 import { getReminderSettings } from '@/features/reminders';
+import { useRingSettings } from '@/features/ring-settings';
 import { loadTargets } from '@/features/targets';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
-import { getThemePref, setThemePref, type ThemePref } from '@/theme/theme-setting';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
 /** Profil & Einstellungen: gruppierte Liste im iOS-Stil – jede Zeile tut etwas oder sagt ehrlich, wann sie kommt. */
@@ -19,7 +20,7 @@ export default function SettingsScreen() {
   const db = useDb();
   const { data } = useLoad(() => loadTargets(db));
   const p = data?.profile;
-  const [theme, setTheme] = useState<ThemePref>(getThemePref);
+  const rings = useRingSettings();
   const t = data?.result.ok ? data.result.targets : null;
   const open = (bereich: 'du' | 'ziel' | 'ernaehrung' | 'training') => router.push({ pathname: '/profil', params: { bereich } });
 
@@ -100,24 +101,9 @@ export default function SettingsScreen() {
         <Row icon="coach" area="coach" label="KI-Coach" value="Bald" />
       </Group>
 
-      <View style={styles.group}>
-        <Text variant="overline" tone="muted" style={styles.groupTitle}>
-          Darstellung
-        </Text>
-        <Segmented
-          options={[
-            { value: 'dark', label: 'Dunkel' },
-            { value: 'light', label: 'Hell' },
-            { value: 'system', label: 'Wie iPhone' },
-          ]}
-          value={theme}
-          onChange={(v) => {
-            setTheme(v);
-            setThemePref(v);
-          }}
-          accessibilityLabel="Design"
-        />
-      </View>
+      <Group title="Heute">
+        <Row icon="rings" area="today" label="Ringe anpassen" value={ringSummary(rings)} onPress={() => router.push('/ringe')} />
+      </Group>
 
       <Group title="App" footer="Alles liegt lokal auf diesem iPhone. Cloud-Sync kommt mit dem Login.">
         <Row
@@ -132,6 +118,10 @@ export default function SettingsScreen() {
       </Group>
     </ScrollView>
   );
+}
+
+function ringSummary(rings: RingMetric[]): string {
+  return rings.length > 2 ? `${rings.length} Ringe` : rings.map((r) => RING_INFO[r].label).join(' · ');
 }
 
 function reminderSummary(): string {
@@ -158,8 +148,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.card - 4,
     borderCurve: 'continuous',
   },
-  group: { gap: space.sm },
-  groupTitle: { marginLeft: space.md },
   avatar: {
     width: 48,
     height: 48,

@@ -1,14 +1,11 @@
-import { useColorScheme } from 'react-native';
+import type { Scheme } from './tokens';
 
-import { resolveColor, type Scheme } from './tokens';
-
-/** Aktuelles Design (Hell/Dunkel) – reagiert sofort auf den Umschalter im Profil. */
+/** BODY OS ist nur dunkel. */
 export function useScheme(): Scheme {
-  return useColorScheme() === 'light' ? 'light' : 'dark';
+  return 'dark';
 }
 
-/** Löst dynamische Farben für SVG, Symbole und Navigation in feste Werte auf. */
+/** Farben sind feste Werte – bleibt als Durchreiche für SVG, Symbole und Navigation. */
 export function useResolveColor(): (color: string) => string {
-  const scheme = useScheme();
-  return (color: string) => resolveColor(color, scheme);
+  return (color: string) => color;
 }

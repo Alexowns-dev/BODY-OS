@@ -55,7 +55,7 @@ export async function listTemplates(db: Db): Promise<TemplateSummary[]> {
      FROM workout_templates t
      LEFT JOIN template_exercises te ON te.template_id = t.id AND te.deleted_at IS NULL
      LEFT JOIN exercises e ON e.id = te.exercise_id
-     WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.plan_key IS NULL
+     WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.plan_key IS NULL AND t.plan_id IS NULL
      ORDER BY t.position, te.position`,
     [LOCAL_USER_ID],
   );

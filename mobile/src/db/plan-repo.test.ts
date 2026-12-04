@@ -2,54 +2,79 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { planFor } from '../domain/plan.ts';
-import { ensurePlan, getPlan } from './plan.ts';
+import { exerciseSlug } from '../domain/exercise-catalog.ts';
+import { adoptLibraryPlan, deletePlan, getPlan, getPlanDraft, savePlan } from './plan.ts';
+import { getProfile } from './profile.ts';
 import { listTemplates } from './templates.ts';
 import { createTestDb } from './test-db.ts';
-import { completeSet, discardWorkout, finishWorkout, getWorkout, startWorkout } from './workouts.ts';
+import { completeSet, finishWorkout, getWorkout, listWorkouts, startWorkout } from './workouts.ts';
 
-describe('Trainingsplan', () => {
-  it('legt den Plan an und rotiert nach beendeten Einheiten', async () => {
+async function train(db: Awaited<ReturnType<typeof createTestDb>>, templateId: string) {
+  const id = await startWorkout(db, { templateId });
+  const w = await getWorkout(db, id);
+  await completeSet(db, w!.exercises[0].sets[0].id, { weightKg: 50, reps: 10 });
+  await finishWorkout(db, id);
+  return w!;
+}
+
+describe('Trainingspläne', () => {
+  it('Vorlage übernehmen, rotieren, Wochenziel folgt dem Plan', async () => {
     const db = await createTestDb();
     assert.equal(await getPlan(db), null);
-    await ensurePlan(db, 3);
+    await adoptLibraryPlan(db, 'full3');
     let plan = await getPlan(db);
     assert.equal(plan?.sessions.length, 3);
     assert.equal(plan?.next.name, 'Ganzkörper A');
-    assert.ok(plan!.next.minutes > 0);
-    // Plan-Vorlagen erscheinen nicht bei den eigenen Vorlagen.
-    assert.equal((await listTemplates(db)).length, 0);
+    assert.equal((await getProfile(db)).trainingDays, 3);
+    assert.equal((await listTemplates(db)).length, 0, 'Plan-Einheiten sind keine eigenen Vorlagen');
 
-    const id = await startWorkout(db, { templateId: plan!.next.templateId });
-    const w = await getWorkout(db, id);
-    assert.equal(w?.exercises.length, planFor(3).sessions[0].exercises.length);
-    assert.equal(w?.exercises[0].repMin, 10);
-    assert.equal(w?.exercises[0].repMax, 15);
-    // Läuft noch → nächste Einheit bleibt A.
-    assert.equal((await getPlan(db))?.next.name, 'Ganzkörper A');
-    await completeSet(db, w!.exercises[0].sets[0].id, { weightKg: 80, reps: 12 });
-    await finishWorkout(db, id);
+    const w = await train(db, plan!.next.templateId);
+    assert.equal(w.exercises[0].repMin, 10);
     plan = await getPlan(db);
     assert.equal(plan?.next.name, 'Ganzkörper B');
-
-    // Verworfene Einheit zählt nicht.
-    const b = await startWorkout(db, { templateId: plan!.next.templateId });
-    await discardWorkout(db, b);
-    assert.equal((await getPlan(db))?.next.name, 'Ganzkörper B');
   });
 
-  it('wechselt den Plan, wenn sich die Trainingstage ändern', async () => {
+  it('eigenen Plan erstellen und bearbeiten – Rotation und Verlauf bleiben', async () => {
     const db = await createTestDb();
-    await ensurePlan(db, 2);
-    const first = await getPlan(db);
-    await ensurePlan(db, 2);
-    assert.equal((await getPlan(db))?.next.templateId, first?.next.templateId);
-    await ensurePlan(db, 4);
-    const plan = await getPlan(db);
-    assert.equal(plan?.key, 'ul4');
-    assert.deepEqual(
-      plan?.sessions.map((s) => s.name),
-      ['Oberkörper A', 'Unterkörper A', 'Oberkörper B', 'Unterkörper B'],
-    );
+    const bench = { exerciseId: exerciseSlug('Bankdrücken am Gerät Sitzend'), name: 'Bankdrücken am Gerät Sitzend', sets: 3, repMin: 8, repMax: 12 };
+    const legs = { exerciseId: exerciseSlug('Beinpressen'), name: 'Beinpressen', sets: 4, repMin: 10, repMax: 15 };
+    const id = await savePlan(db, {
+      name: 'Test-Plan',
+      daysPerWeek: 2,
+      goal: null,
+      templateKey: null,
+      sessions: [
+        { name: 'Oben', exercises: [bench] },
+        { name: 'Unten', exercises: [legs] },
+      ],
+    });
+    let plan = await getPlan(db);
+    await train(db, plan!.next.templateId); // „Oben“ erledigt
+    assert.equal((await getPlan(db))?.next.name, 'Unten');
+
+    const draft = (await getPlanDraft(db, id))!;
+    draft.name = 'Test-Plan 2';
+    draft.sessions[1].exercises[0].sets = 5;
+    draft.sessions.push({ name: 'Extra', exercises: [bench] });
+    await savePlan(db, draft, id);
+    plan = await getPlan(db);
+    assert.equal(plan?.name, 'Test-Plan 2');
+    assert.deepEqual(plan?.sessions.map((s) => s.name), ['Oben', 'Unten', 'Extra']);
+    assert.equal(plan?.sessions[1].exercises[0].sets, 5);
+    assert.equal(plan?.next.name, 'Unten', 'Rotation bleibt nach dem Bearbeiten erhalten');
+
+    // Neuer Plan ersetzt den aktiven, alte Trainings bleiben.
+    await adoptLibraryPlan(db, 'ul4');
+    assert.equal((await getPlan(db))?.name, 'Oberkörper / Unterkörper');
+    assert.equal((await listWorkouts(db)).length, 1);
+
+    await deletePlan(db, (await getPlan(db))!.id);
+    assert.equal(await getPlan(db), null);
+    assert.equal((await listWorkouts(db)).length, 1);
+  });
+
+  it('lehnt ungültige Pläne ab', async () => {
+    const db = await createTestDb();
+    await assert.rejects(savePlan(db, { name: '', daysPerWeek: 3, goal: null, templateKey: null, sessions: [] }), /Namen/);
   });
 });

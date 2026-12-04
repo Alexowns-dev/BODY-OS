@@ -28,7 +28,7 @@ export function Card({ children, label, icon, area, onPress, style }: Props) {
         <View style={styles.header}>
           {icon ? (
             <View style={[styles.badge, { backgroundColor: tint?.soft ?? colors.surface2 }]}>
-              <Icon name={icon} size={14} color={tint?.color ?? colors.textMuted} />
+              <Icon name={icon} size={13} color={tint?.color ?? colors.textMuted} />
             </View>
           ) : null}
           <Text variant="overline" style={[styles.label, { color: tint?.color ?? colors.textMuted }]}>
@@ -64,8 +64,9 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    padding: space.lg,
-    gap: space.sm,
+    paddingHorizontal: space.lg,
+    paddingVertical: 14,
+    gap: 6,
   },
   pressed: {
     backgroundColor: colors.surfacePressed,
@@ -74,12 +75,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    marginBottom: space.xs,
+    marginBottom: 2,
   },
   badge: {
-    width: 24,
-    height: 24,
-    borderRadius: 7,
+    width: 22,
+    height: 22,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },

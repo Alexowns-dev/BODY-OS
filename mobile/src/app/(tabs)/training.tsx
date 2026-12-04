@@ -4,8 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Button, Card, EmptyState, Icon, Screen, Sheet, Text } from '@/components/ui';
 import { useDb } from '@/db';
-import { ensurePlan, getPlan } from '@/db/plan';
-import { getProfile } from '@/db/profile';
+import { getPlan } from '@/db/plan';
 import { deleteTemplate, listTemplates, type TemplateSummary } from '@/db/templates';
 import { getActiveWorkoutId, getWorkout, listWorkouts, startWorkout } from '@/db/workouts';
 import { formatDuration, formatKg } from '@/domain/training';
@@ -18,8 +17,6 @@ export default function TrainingScreen() {
   const [templateSheet, setTemplateSheet] = useState<TemplateSummary | null>(null);
 
   const { data, reload } = useLoad(async () => {
-    const profile = await getProfile(db);
-    await ensurePlan(db, profile.trainingDays);
     const activeId = await getActiveWorkoutId(db);
     const [active, templates, history, plan] = await Promise.all([
       activeId ? getWorkout(db, activeId) : null,
@@ -50,7 +47,19 @@ export default function TrainingScreen() {
 
       {data?.plan ? (
         <>
-          <SectionTitle>{`Dein Plan · ${data.plan.name}`}</SectionTitle>
+          <View style={styles.planHead}>
+            <Text variant="overline" tone="muted" style={{ flex: 1 }} numberOfLines={1}>
+              Dein Plan · {data.plan.name}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => router.push({ pathname: '/plan-bearbeiten', params: { id: data.plan!.id } })}>
+              <Text variant="callout" tone="accent">
+                Bearbeiten
+              </Text>
+            </Pressable>
+          </View>
           {data.plan.sessions.map((p) => {
             const next = p.templateId === data.plan!.next.templateId;
             return (
@@ -87,17 +96,27 @@ export default function TrainingScreen() {
               </Pressable>
             );
           })}
+          <Pressable accessibilityRole="button" onPress={() => router.push('/plaene')} style={styles.switch} hitSlop={4}>
+            <Text variant="callout" tone="muted">
+              Anderen Plan wählen oder neu erstellen
+            </Text>
+            <Icon name="chevron" size={12} color={colors.textFaint} />
+          </Pressable>
         </>
-      ) : data && !data.active ? (
-        <Card
-          label="Trainingsplan"
-          icon="training"
-          area="training"
-          onPress={() => router.push({ pathname: '/profil', params: { bereich: 'training' } })}>
-          <Text variant="headline">Wie oft willst du trainieren?</Text>
+      ) : data ? (
+        <Card label="Trainingsplan" icon="plan" area="training">
+          <Text variant="headline">Mit Plan trainierst du gezielter</Text>
           <Text variant="callout" tone="muted">
-            Daraus entsteht dein Plan mit festen Übungen und Wiederholungszielen. Gewichte steigen automatisch mit.
+            Feste Übungen und Wiederholungsziele – die Gewichte steigen automatisch mit. Verpasste Tage verschieben einfach die Reihenfolge.
           </Text>
+          <View style={styles.choices}>
+            <View style={{ flex: 1 }}>
+              <Button title="Plan wählen" onPress={() => router.push('/plaene')} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title="Selbst erstellen" variant="secondary" onPress={() => router.push('/plan-bearbeiten')} />
+            </View>
+          </View>
         </Card>
       ) : null}
 
@@ -233,6 +252,9 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   nextPill: { paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: areas.training.soft },
   playQuiet: { backgroundColor: colors.surface2 },
+  planHead: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.md, marginHorizontal: space.xs },
+  choices: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
+  switch: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: space.sm },
   play: {
     width: 36,
     height: 36,

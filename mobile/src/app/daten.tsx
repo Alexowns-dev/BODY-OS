@@ -1,4 +1,3 @@
-import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
@@ -108,18 +107,6 @@ export default function DataScreen() {
           label="Essen"
           value={plural(counts?.foodEntries, 'Eintrag', 'Einträge')}
           onPress={() => csv('BODY-OS-Essen.csv', () => foodCsv(db))}
-        />
-      </Group>
-
-      <Group
-        title="Import"
-        footer="Deine alten Trainings aus GymBook – damit Bestwerte und Comeback-Vergleich echte Zahlen haben.">
-        <Row
-          icon="inbox"
-          area="training"
-          label="GymBook-Export"
-          value="CSV wählen"
-          onPress={() => router.push('/import-gymbook')}
         />
       </Group>
 

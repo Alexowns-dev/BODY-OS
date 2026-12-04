@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { getSleep, setSleep } from './health.ts';
 import { EMPTY_PROFILE, getProfile, updateProfile } from './profile.ts';
 import { createTestDb } from './test-db.ts';
 import { addWeight, dayToMeasuredAt, deleteWeight, importWeights, listWeights, toDaily } from './weights.ts';
@@ -70,5 +71,19 @@ describe('Profil', () => {
     assert.equal((await getProfile(db)).name, 'Test');
     await updateProfile(db, { name: ' ' });
     assert.equal((await getProfile(db)).name, null);
+  });
+});
+
+
+describe('Schlaf', () => {
+  it('speichert, ändert und löscht – ohne Wert bleibt null statt 0', async () => {
+    const db = await createTestDb();
+    assert.equal(await getSleep(db, '2026-12-04'), null);
+    await setSleep(db, '2026-12-04', 435);
+    await setSleep(db, '2026-12-04', 450);
+    assert.equal(await getSleep(db, '2026-12-04'), 450);
+    await setSleep(db, '2026-12-04', null);
+    assert.equal(await getSleep(db, '2026-12-04'), null);
+    await assert.rejects(setSleep(db, '2026-12-04', 2000), /Schlafdauer/);
   });
 });

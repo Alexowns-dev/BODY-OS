@@ -36,6 +36,7 @@ type FoodRow = {
   protein_100: number;
   carbs_100: number;
   fat_100: number;
+  fiber_100: number | null;
   portions: string;
   favorite: number;
   origin: string;
@@ -43,7 +44,7 @@ type FoodRow = {
   last_amount: number | null;
 };
 
-const FOOD_COLUMNS = `f.id, f.name, f.brand, f.barcode, f.kcal_100, f.protein_100, f.carbs_100, f.fat_100,
+const FOOD_COLUMNS = `f.id, f.name, f.brand, f.barcode, f.kcal_100, f.protein_100, f.carbs_100, f.fat_100, f.fiber_100,
   f.portions, f.favorite, f.origin, f.source,
   (SELECT e.amount_g FROM food_entries e WHERE e.food_id = f.id AND e.deleted_at IS NULL
    ORDER BY e.eaten_at DESC LIMIT 1) AS last_amount`;
@@ -60,7 +61,7 @@ function toFood(r: FoodRow): Food {
     name: r.name,
     brand: r.brand,
     barcode: r.barcode,
-    per100: { kcal: r.kcal_100, protein: r.protein_100, carbs: r.carbs_100, fat: r.fat_100 },
+    per100: { kcal: r.kcal_100, protein: r.protein_100, carbs: r.carbs_100, fat: r.fat_100, fiber: r.fiber_100 },
     portions,
     favorite: r.favorite === 1,
     kind: r.source === 'seed' ? 'basic' : r.origin === 'off' ? 'off' : 'custom',
@@ -130,6 +131,7 @@ export async function findFoodByBarcode(db: Db, barcode: string): Promise<Food |
 
 function validatePer100(p: Per100) {
   for (const [k, v] of Object.entries(p)) {
+    if (v === null || v === undefined) continue;
     if (!Number.isFinite(v) || v < 0 || (k === 'kcal' ? v > 950 : v > 100)) {
       throw new Error('Nährwerte pro 100 g sind unplausibel. Bitte prüfen.');
     }
@@ -147,8 +149,8 @@ export async function saveFood(db: Db, draft: FoodDraft, origin: 'off' | 'custom
   }
   const id = newId();
   await db.runAsync(
-    `INSERT INTO foods (id, user_id, name, brand, barcode, kcal_100, protein_100, carbs_100, fat_100, portions, origin)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO foods (id, user_id, name, brand, barcode, kcal_100, protein_100, carbs_100, fat_100, fiber_100, portions, origin)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       LOCAL_USER_ID,
@@ -159,6 +161,7 @@ export async function saveFood(db: Db, draft: FoodDraft, origin: 'off' | 'custom
       draft.per100.protein,
       draft.per100.carbs,
       draft.per100.fat,
+      draft.per100.fiber ?? null,
       JSON.stringify(draft.portions),
       origin,
     ],
@@ -188,6 +191,7 @@ type EntryRow = {
   protein_g: number;
   carbs_g: number;
   fat_g: number;
+  fiber_g: number | null;
   eaten_at: string;
 };
 
@@ -203,12 +207,13 @@ const toEntry = (r: EntryRow): FoodEntry => ({
   proteinG: r.protein_g,
   carbsG: r.carbs_g,
   fatG: r.fat_g,
+  fiberG: r.fiber_g ?? 0,
   eatenAt: r.eaten_at,
 });
 
 export async function listEntries(db: Db, day: string): Promise<FoodEntry[]> {
   const rows = await db.getAllAsync<EntryRow>(
-    `SELECT id, day, meal, food_id, name, amount_g, portion_label, kcal, protein_g, carbs_g, fat_g, eaten_at
+    `SELECT id, day, meal, food_id, name, amount_g, portion_label, kcal, protein_g, carbs_g, fat_g, fiber_g, eaten_at
      FROM food_entries WHERE user_id = ? AND day = ? AND deleted_at IS NULL ORDER BY eaten_at`,
     [LOCAL_USER_ID, day],
   );
@@ -230,8 +235,8 @@ export async function addFoodEntry(
   const n = forAmount(food.per100, opts.grams);
   const id = newId();
   await db.runAsync(
-    `INSERT INTO food_entries (id, user_id, eaten_at, day, meal, food_id, name, amount_g, portion_label, kcal, protein_g, carbs_g, fat_g)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO food_entries (id, user_id, eaten_at, day, meal, food_id, name, amount_g, portion_label, kcal, protein_g, carbs_g, fat_g, fiber_g)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       LOCAL_USER_ID,
@@ -246,6 +251,7 @@ export async function addFoodEntry(
       n.proteinG,
       n.carbsG,
       n.fatG,
+      food.per100.fiber == null ? null : n.fiberG,
     ],
   );
   return id;
@@ -277,8 +283,8 @@ export async function updateEntryAmount(db: Db, entryId: string, grams: number):
   const n = forAmount(food.per100, grams);
   await db.runAsync(
     `UPDATE food_entries SET amount_g = ?, portion_label = NULL, kcal = ?, protein_g = ?, carbs_g = ?, fat_g = ?,
-       updated_at = ?, dirty = 1 WHERE id = ?`,
-    [grams, n.kcal, n.proteinG, n.carbsG, n.fatG, nowIso(), entryId],
+       fiber_g = ?, updated_at = ?, dirty = 1 WHERE id = ?`,
+    [grams, n.kcal, n.proteinG, n.carbsG, n.fatG, food.per100.fiber == null ? null : n.fiberG, nowIso(), entryId],
   );
 }
 
@@ -310,10 +316,11 @@ export async function copyMeal(db: Db, fromDay: string, toDay: string, meal: Mea
         e.proteinG,
         e.carbsG,
         e.fatG,
+        e.fiberG,
       ];
       await db.runAsync(
-        `INSERT INTO food_entries (id, user_id, eaten_at, day, meal, food_id, name, amount_g, portion_label, kcal, protein_g, carbs_g, fat_g)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO food_entries (id, user_id, eaten_at, day, meal, food_id, name, amount_g, portion_label, kcal, protein_g, carbs_g, fat_g, fiber_g)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         params,
       );
     }

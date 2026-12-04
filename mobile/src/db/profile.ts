@@ -20,6 +20,11 @@ export type Profile = {
   /** Manuelle Vorgaben; null = automatisch berechnen. */
   kcalTarget: number | null;
   proteinTargetG: number | null;
+  carbsTargetG: number | null;
+  fatTargetG: number | null;
+  fiberTargetG: number | null;
+  /** Schlafziel in Minuten (Ring „Schlaf“). */
+  sleepGoalMin: number | null;
   /** Standard-Pause für Übungen ohne eigene Pausenzeit. */
   restSeconds: number | null;
 };
@@ -35,6 +40,10 @@ const COLUMNS: Record<keyof Profile, string> = {
   weeklyRateKg: 'weekly_rate_kg',
   kcalTarget: 'kcal_target',
   proteinTargetG: 'protein_target_g',
+  carbsTargetG: 'carbs_target_g',
+  fatTargetG: 'fat_target_g',
+  fiberTargetG: 'fiber_target_g',
+  sleepGoalMin: 'sleep_goal_min',
   restSeconds: 'rest_seconds',
 };
 
@@ -60,6 +69,10 @@ const RULES: Partial<Record<keyof Profile, Rule>> = {
   weeklyRateKg: { min: -1.5, max: 1, label: 'Tempo (kg/Woche)' },
   kcalTarget: { min: 800, max: 6000, label: 'Kalorienziel' },
   proteinTargetG: { min: 20, max: 400, label: 'Proteinziel (g)' },
+  carbsTargetG: { min: 0, max: 1000, label: 'Kohlenhydrate (g)' },
+  fatTargetG: { min: 10, max: 400, label: 'Fett (g)' },
+  fiberTargetG: { min: 5, max: 100, label: 'Ballaststoffe (g)' },
+  sleepGoalMin: { min: 240, max: 720, label: 'Schlafziel' },
   restSeconds: { min: 15, max: 600, label: 'Pause (Sekunden)' },
 };
 
