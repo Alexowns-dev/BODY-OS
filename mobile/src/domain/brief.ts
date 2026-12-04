@@ -67,9 +67,10 @@ function foodLine(i: BriefInput): string | null {
   if (leftKcal < -150) return `${formatKcal(-leftKcal)} kcal über dem Ziel. Kein Drama – morgen einfach wieder im Rahmen.`;
   if (leftProtein > 20) {
     const tip = hour >= 15 ? 'mach das Abendessen eiweißreich' : 'setz bei jeder Mahlzeit auf Eiweiß';
-    return `Noch ${formatKcal(Math.max(0, leftKcal))} kcal und ${leftProtein} g Protein offen – ${tip}.`;
+    if (leftKcal < leftProtein * 4) return `Noch ${leftProtein} g Protein, aber kaum Kalorien übrig – jetzt mageres Eiweiß wie Skyr oder Hähnchen.`;
+    return `Noch ${leftProtein} g Protein offen – ${tip}.`;
   }
-  return `Protein sitzt, noch ${formatKcal(Math.max(0, leftKcal))} kcal Spielraum. Sauber.`;
+  return 'Protein sitzt. Der Rest des Tages ist Spielraum – sauber.';
 }
 
 function weightLine(i: BriefInput): string | null {

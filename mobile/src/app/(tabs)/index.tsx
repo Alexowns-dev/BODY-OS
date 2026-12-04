@@ -1,19 +1,24 @@
 import { router, type Href } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
-import { Card, Icon, PressableScale, Screen, Text, type IconName } from '@/components/ui';
+import { Rings } from '@/components/charts/Rings';
+import { Sparkline } from '@/components/charts/Sparkline';
+import { Card, Icon, PressableScale, Screen, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { COMEBACK_WEEKS } from '@/domain/comeback';
 import { formatKcal } from '@/domain/nutrition';
 import { formatSigned, formatWeight } from '@/domain/weight';
 import { loadToday, type TodayData } from '@/features/today';
-import { formatDayLong } from '@/lib/date';
+import { formatDayLong, formatMonthYear, fromDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
-import { areas, colors, motion, radius, space, type Area } from '@/theme/tokens';
+import { areas, colors, radius, space } from '@/theme/tokens';
 
-/** Heute: kurze Ansage vom Coach, dann die drei Zahlen, die zählen. Details liegen in den Tabs. */
+/** Ring-Farben: Kalorien (Essen-Gelb), Protein (Grün), Training (Orange). */
+const RING = { kcal: areas.food.color, protein: areas.today.color, training: areas.training.color } as const;
+
+/** Heute: deine Tagesringe, die Ansage vom Coach, dein Gewichtstrend. Details liegen in den Tabs. */
 export default function TodayScreen() {
   const db = useDb();
   const { data } = useLoad(() => loadToday(db));
@@ -21,16 +26,86 @@ export default function TodayScreen() {
   return (
     <Screen title="Heute" area="today" eyebrow={formatDayLong(new Date())} showSettings>
       {data ? (
-        <Animated.View entering={FadeIn.duration(motion.normal)} style={styles.stack}>
+        <>
+          <DayRings d={data} />
           <BriefCard d={data} />
           {data.activeWorkoutId ? <ActiveWorkout id={data.activeWorkoutId} /> : null}
-          <Overview d={data} />
+          <WeightCard d={data} />
           <ComebackCard d={data} />
-        </Animated.View>
+        </>
       ) : (
-        <View style={{ height: 400 }} />
+        <View style={{ height: 480 }} />
       )}
     </Screen>
+  );
+}
+
+function DayRings({ d }: { d: TodayData }) {
+  const t = d.targets;
+  const goal = d.trainingDays;
+  const kcalLeft = t ? t.kcal - d.food.kcal : null;
+  const over = kcalLeft !== null && kcalLeft < 0;
+  return (
+    <View style={styles.hero}>
+      <Rings
+        rings={[
+          { progress: t ? d.food.kcal / t.kcal : 0, color: over ? colors.warn : RING.kcal },
+          { progress: t ? d.food.proteinG / t.proteinG : 0, color: RING.protein },
+          { progress: goal ? d.workoutsThisWeek / goal : d.trainedToday ? 1 : 0, color: RING.training },
+        ]}
+      />
+      <View style={styles.legend}>
+        <Legend
+          color={over ? colors.warn : RING.kcal}
+          label={over ? 'kcal drüber' : t ? 'kcal übrig' : 'kcal gegessen'}
+          value={kcalLeft !== null ? formatKcal(Math.abs(kcalLeft)) : formatKcal(d.food.kcal)}
+          href="/essen"
+        />
+        <Legend
+          color={RING.protein}
+          label="Protein"
+          value={t ? `${Math.round(d.food.proteinG)}` : `${Math.round(d.food.proteinG)} g`}
+          suffix={t ? `/ ${t.proteinG} g` : undefined}
+          href="/essen"
+        />
+        <Legend
+          color={RING.training}
+          label={d.trainedToday ? 'Training · heute ✓' : 'Training diese Woche'}
+          value={String(d.workoutsThisWeek)}
+          suffix={goal ? `/ ${goal}` : undefined}
+          href="/training"
+        />
+      </View>
+    </View>
+  );
+}
+
+function Legend({ color, label, value, suffix, href }: { color: string; label: string; value: string; suffix?: string; href: Href }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${value} ${suffix ?? ''}`}
+      onPress={() => {
+        haptic.select();
+        router.push(href);
+      }}
+      style={({ pressed }) => [styles.legendRow, pressed && { opacity: 0.6 }]}>
+      <View style={[styles.legendBar, { backgroundColor: color }]} />
+      <View style={{ flex: 1 }}>
+        <Text variant="metricSmall" numberOfLines={1}>
+          {value}
+          {suffix ? (
+            <Text variant="callout" tone="muted">
+              {' '}
+              {suffix}
+            </Text>
+          ) : null}
+        </Text>
+        <Text variant="caption" tone="muted" numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
+    </Pressable>
   );
 }
 
@@ -44,19 +119,27 @@ function BriefCard({ d }: { d: TodayData }) {
         router.push('/coach');
       }}
       style={styles.brief}
-      pressedStyle={{ backgroundColor: colors.surfacePressed }}>
+      pressedStyle={{ opacity: 0.9 }}>
+      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" pointerEvents="none">
+        <Defs>
+          <LinearGradient id="brief-bg" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0" stopColor={areas.coach.color} stopOpacity={0.2} />
+            <Stop offset="0.6" stopColor={areas.coach.color} stopOpacity={0.04} />
+            <Stop offset="1" stopColor={areas.coach.color} stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill="url(#brief-bg)" />
+      </Svg>
       <View style={styles.briefHead}>
-        <View style={[styles.badge, { backgroundColor: areas.coach.soft }]}>
-          <Icon name="coach" size={13} color={areas.coach.color} />
-        </View>
+        <Icon name="coach" size={14} color={areas.coach.color} />
         <Text variant="overline" style={{ color: areas.coach.color }}>
           Coach
         </Text>
       </View>
       <Text variant="title">{d.brief.greeting}</Text>
-      <View style={{ gap: space.sm }}>
+      <View style={{ gap: 6 }}>
         {d.brief.lines.map((l) => (
-          <Text key={l} variant="callout" style={{ color: colors.text, opacity: 0.86 }}>
+          <Text key={l} variant="callout" style={{ color: colors.text, opacity: 0.85 }}>
             {l}
           </Text>
         ))}
@@ -73,92 +156,61 @@ function ActiveWorkout({ id }: { id: string }) {
   );
 }
 
-function Overview({ d }: { d: TodayData }) {
-  const left = d.targets ? d.targets.kcal - d.food.kcal : null;
-  const goal = d.trainingDays;
-  return (
-    <View style={styles.overview}>
-      <Tile
-        area="food"
-        icon="flame"
-        label="Essen"
-        href="/essen"
-        value={left !== null ? formatKcal(Math.abs(left)) : formatKcal(d.food.kcal)}
-        caption={left === null ? 'kcal gegessen' : left < 0 ? 'kcal drüber' : 'kcal übrig'}
-        progress={d.targets ? d.food.kcal / d.targets.kcal : null}
-      />
-      <View style={styles.divider} />
-      <Tile
-        area="progress"
-        icon="scale"
-        label="Gewicht"
-        href={d.weight ? '/fortschritt' : '/gewicht'}
-        value={d.weight ? formatWeight(d.weight.trendKg) : '–'}
-        caption={d.weight ? (d.weight.perWeekKg !== null ? `kg · ${formatSigned(d.weight.perWeekKg)}/Wo.` : 'kg Trend') : 'eintragen'}
-      />
-      <View style={styles.divider} />
-      <Tile
-        area="training"
-        icon="training"
-        label="Training"
-        href="/training"
-        value={goal !== null ? `${d.workoutsThisWeek}/${goal}` : String(d.workoutsThisWeek)}
-        caption={d.trainedToday ? 'heute ✓' : 'diese Woche'}
-        progress={goal ? d.workoutsThisWeek / goal : null}
-      />
-    </View>
-  );
-}
-
-function Tile(props: {
-  area: Area;
-  icon: IconName;
-  label: string;
-  href: Href;
-  value: string;
-  caption: string;
-  progress?: number | null;
-}) {
-  const tint = areas[props.area];
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${props.label}: ${props.value} ${props.caption}`}
-      onPress={() => {
-        haptic.select();
-        router.push(props.href);
-      }}
-      style={({ pressed }) => [styles.tile, pressed && { opacity: 0.6 }]}>
-      <View style={styles.tileHead}>
-        <Icon name={props.icon} size={13} color={tint.color} />
-        <Text variant="caption" style={{ color: tint.color }} numberOfLines={1}>
-          {props.label}
+function WeightCard({ d }: { d: TodayData }) {
+  const w = d.weight;
+  const blue = areas.progress.color;
+  if (!w) {
+    return (
+      <Card label="Gewicht" icon="scale" area="progress" onPress={() => router.push('/gewicht')}>
+        <Text variant="headline">Erste Messung eintragen</Text>
+        <Text variant="callout" tone="muted">
+          Morgens nach dem Aufstehen – daraus entsteht dein Trend.
         </Text>
+      </Card>
+    );
+  }
+  const goalText =
+    d.goalWeightKg !== null
+      ? `Ziel ${formatWeight(d.goalWeightKg)} kg${d.goalEtaDay ? ` · ca. ${formatMonthYear(fromDayKey(d.goalEtaDay))}` : ''}`
+      : null;
+  return (
+    <Card label="Gewicht" icon="scale" area="progress" onPress={() => router.push('/fortschritt')}>
+      <View style={styles.weightRow}>
+        <Text variant="metricSmall">
+          {formatWeight(w.trendKg)}
+          <Text variant="callout" tone="muted">
+            {' '}
+            kg
+          </Text>
+        </Text>
+        {w.perWeekKg !== null ? (
+          <View style={[styles.pill, { backgroundColor: areas.progress.soft }]}>
+            <Text variant="caption" style={{ color: blue }}>
+              {formatSigned(w.perWeekKg)} kg/Woche
+            </Text>
+          </View>
+        ) : null}
       </View>
-      <Text variant="metricSmall" numberOfLines={1} adjustsFontSizeToFit>
-        {props.value}
-      </Text>
-      <Text variant="caption" tone="muted" numberOfLines={1}>
-        {props.caption}
-      </Text>
-      {props.progress != null ? (
-        <View style={styles.track}>
-          <View style={[styles.fill, { width: `${Math.min(100, props.progress * 100)}%`, backgroundColor: tint.color }]} />
-        </View>
+      {d.weightSeries.length >= 2 ? <Sparkline values={d.weightSeries} color={blue} /> : null}
+      {goalText ? (
+        <Text variant="caption" tone="muted">
+          {goalText}
+        </Text>
       ) : null}
-    </Pressable>
+    </Card>
   );
 }
 
 function ComebackCard({ d }: { d: TodayData }) {
   const c = d.comeback;
+  const active = c ? c.perWeek.filter((n) => n > 0).length : 0;
   return (
     <Card label="Comeback" icon="flag" area="today">
       <View style={styles.comebackHead}>
         <Text variant="headline">{c ? `Woche ${c.week} von ${COMEBACK_WEEKS}` : 'Startet mit dem ersten Training'}</Text>
         {c ? (
           <Text variant="caption" tone="muted">
-            {c.perWeek.filter((n) => n > 0).length} Wochen aktiv
+            {active} {active === 1 ? 'Woche' : 'Wochen'} aktiv
           </Text>
         ) : null}
       </View>
@@ -174,30 +226,29 @@ function ComebackCard({ d }: { d: TodayData }) {
 }
 
 const styles = StyleSheet.create({
-  stack: { gap: space.md },
+  hero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xl,
+    paddingVertical: space.sm,
+    marginTop: -space.sm,
+  },
+  legend: { flex: 1, gap: space.md },
+  legendRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  legendBar: { width: 4, height: 34, borderRadius: 2 },
   brief: {
     backgroundColor: colors.surface,
     borderRadius: radius.card,
     borderCurve: 'continuous',
     padding: space.lg,
     gap: space.sm,
-    borderWidth: 1,
-    borderColor: areas.coach.soft,
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(169, 145, 255, 0.35)',
   },
-  briefHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  badge: { width: 24, height: 24, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
-  overview: {
-    flexDirection: 'row',
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    borderCurve: 'continuous',
-    paddingVertical: space.md,
-  },
-  divider: { width: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginVertical: space.xs },
-  tile: { flex: 1, paddingHorizontal: space.md, gap: 2 },
-  tileHead: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 2 },
-  track: { height: 3, borderRadius: 2, backgroundColor: colors.surface2, marginTop: 6, overflow: 'hidden' },
-  fill: { height: 3, borderRadius: 2 },
+  briefHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  weightRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  pill: { paddingHorizontal: space.sm, paddingVertical: 4, borderRadius: radius.pill },
   comebackHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: space.sm },
   weeks: { flexDirection: 'row', gap: 4, marginTop: space.xs },
   week: { flex: 1, height: 6, borderRadius: radius.pill, backgroundColor: colors.border },

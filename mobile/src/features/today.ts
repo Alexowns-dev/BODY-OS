@@ -5,7 +5,7 @@ import { getActiveWorkoutId, listWorkouts, type WorkoutSummary } from '@/db/work
 import { dailyBrief, type Brief } from '@/domain/brief';
 import { comebackProgress, weekStart, type Comeback } from '@/domain/comeback';
 import { sumNutrients, type Nutrients, type Targets } from '@/domain/nutrition';
-import { daysBetween, weightStats } from '@/domain/weight';
+import { addDays, daysBetween, goalEta, smoothTrend, weightStats } from '@/domain/weight';
 import { toDayKey } from '@/lib/date';
 
 import { loadTargets } from './targets';
@@ -14,6 +14,10 @@ export type TodayData = {
   brief: Brief;
   activeWorkoutId: string | null;
   weight: ReturnType<typeof weightStats>;
+  /** Geglätteter Trend der letzten 6 Wochen (für die Mini-Kurve). */
+  weightSeries: number[];
+  goalWeightKg: number | null;
+  goalEtaDay: string | null;
   food: Nutrients;
   targets: Targets | null;
   lastWorkout: WorkoutSummary | null;
@@ -35,7 +39,13 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
   ]);
   const trainingDayKeys = workouts.map((w) => toDayKey(new Date(w.startedAt)));
   const monday = weekStart(today);
-  const weight = weightStats(toDaily(weights));
+  const daily = toDaily(weights);
+  const weight = weightStats(daily);
+  const trend = smoothTrend(daily);
+  const from = addDays(today, -42);
+  const weightSeries = trend.filter((_, i) => daily[i].day >= from);
+  const goalWeightKg = t.profile.goalWeightKg;
+  const eta = weight && goalWeightKg !== null ? goalEta(weight.trendKg, goalWeightKg, weight.perWeekKg, today) : null;
   const food = sumNutrients(entries);
   const targets = t.result.ok ? t.result.targets : null;
   const trainedToday = trainingDayKeys.includes(today);
@@ -62,6 +72,9 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
     brief,
     activeWorkoutId,
     weight,
+    weightSeries,
+    goalWeightKg,
+    goalEtaDay: eta && eta.weeks > 0 ? eta.day : null,
     food,
     targets,
     lastWorkout: workouts[0] ?? null,

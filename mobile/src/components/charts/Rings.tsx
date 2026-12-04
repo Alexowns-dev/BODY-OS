@@ -1,0 +1,136 @@
+import { useFocusEffect } from "expo-router";
+import { useCallback } from "react";
+import { Platform, View } from "react-native";
+import Animated, {
+  Easing,
+  useAnimatedProps,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withTiming,
+  type SharedValue,
+} from "react-native-reanimated";
+import Svg, { Circle } from "react-native-svg";
+
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+// Im Browser (Vorschau) laufen animierte SVG-Eigenschaften nicht zuverlässig → dort statisch.
+const ANIMATE = Platform.OS !== "web";
+
+export type Ring = { progress: number; color: string; track?: string };
+
+/**
+ * Konzentrische Fortschrittsringe (außen → innen). Zeichnen sich beim Öffnen
+ * des Tabs weich auf – auf dem UI-Thread, ohne Ruckeln.
+ */
+export function Rings({
+  rings,
+  size = 132,
+  stroke = 13,
+  gap = 4,
+}: {
+  rings: Ring[];
+  size?: number;
+  stroke?: number;
+  gap?: number;
+}) {
+  const reduced = useReducedMotion();
+  const still = reduced || !ANIMATE;
+  const t = useSharedValue(still ? 1 : 0);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (still) return;
+      t.set(0);
+      t.set(
+        withDelay(
+          120,
+          withTiming(1, { duration: 900, easing: Easing.out(Easing.cubic) }),
+        ),
+      );
+    }, [still, t]),
+  );
+
+  return (
+    <View style={{ width: size, height: size }}>
+      <Svg
+        width={size}
+        height={size}
+        style={{ transform: [{ rotate: "-90deg" }] }}
+      >
+        {rings.map((r, i) => {
+          const radius = size / 2 - stroke / 2 - i * (stroke + gap);
+          return (
+            <RingArc
+              key={i}
+              cx={size / 2}
+              radius={radius}
+              stroke={stroke}
+              ring={r}
+              t={t}
+            />
+          );
+        })}
+      </Svg>
+    </View>
+  );
+}
+
+function RingArc({
+  cx,
+  radius,
+  stroke,
+  ring,
+  t,
+}: {
+  cx: number;
+  radius: number;
+  stroke: number;
+  ring: Ring;
+  t: SharedValue<number>;
+}) {
+  const circumference = 2 * Math.PI * radius;
+  const target = Math.max(0, Math.min(1, ring.progress));
+  const props = useAnimatedProps(() => ({
+    strokeDashoffset: circumference * (1 - target * t.value),
+  }));
+  return (
+    <>
+      <Circle
+        cx={cx}
+        cy={cx}
+        r={radius}
+        stroke={ring.track ?? "rgba(255,255,255,0.07)"}
+        strokeWidth={stroke}
+        fill="none"
+      />
+      {ANIMATE ? (
+        <AnimatedCircle
+          cx={cx}
+          cy={cx}
+          r={radius}
+          stroke={ring.color}
+          strokeWidth={stroke}
+          fill="none"
+          strokeLinecap="round"
+          strokeDasharray={`${circumference} ${circumference}`}
+          animatedProps={props}
+          opacity={target > 0 ? 1 : 0}
+        />
+      ) : (
+        <Circle
+          cx={cx}
+          cy={cx}
+          r={radius}
+          stroke={ring.color}
+          strokeWidth={stroke}
+          fill="none"
+          strokeLinecap="round"
+          strokeDasharray={`${circumference} ${circumference}`}
+          strokeDashoffset={circumference * (1 - target)}
+          opacity={target > 0 ? 1 : 0}
+        />
+      )}
+    </>
+  );
+}

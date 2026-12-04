@@ -30,7 +30,7 @@ describe('Tagesbrief', () => {
     const b = dailyBrief(base);
     assert.equal(b.lines.length, 3);
     assert.match(b.lines[0], /Noch 2 Einheiten bis Sonntag/);
-    assert.match(b.lines[1], /1\.100 kcal und 110 g Protein offen – mach das Abendessen eiweißreich/);
+    assert.match(b.lines[1], /Noch 110 g Protein offen – mach das Abendessen eiweißreich/);
     assert.match(b.lines[2], /−0,6 kg\/Woche – im Plan\. Noch 15 kg bis zum Ziel \(95 kg\)/);
   });
 
@@ -46,6 +46,11 @@ describe('Tagesbrief', () => {
     assert.match(dailyBrief({ ...base, trainedToday: true }).lines[0], /erledigt/);
     const fast = dailyBrief({ ...base, weight: { trendKg: 110, perWeekKg: -1.3, daysSinceLast: 1 } });
     assert.match(fast.lines[2], /schneller als geplant/);
+  });
+
+  it('wenig Kalorien, viel Protein offen: mageres Eiweiß', () => {
+    const b = dailyBrief({ ...base, food: { kcal: 2100, proteinG: 100, entries: 4 } });
+    assert.match(b.lines[1], /kaum Kalorien übrig/);
   });
 
   it('ohne Training bisher: Einheit 1', () => {
