@@ -1,0 +1,37 @@
+import { SymbolView } from 'expo-symbols';
+import type { ComponentProps } from 'react';
+
+import { colors } from '@/theme/tokens';
+
+type SymbolName = ComponentProps<typeof SymbolView>['name'];
+
+/**
+ * Zentrale Icon-Liste: SF Symbols auf iOS, Material Symbols auf Android/Web.
+ * Neue Icons immer hier ergänzen, damit das Erscheinungsbild einheitlich bleibt.
+ */
+export const icons = {
+  today: { ios: 'sun.max.fill', android: 'wb_sunny', web: 'wb_sunny' },
+  training: { ios: 'dumbbell.fill', android: 'fitness_center', web: 'fitness_center' },
+  food: { ios: 'fork.knife', android: 'restaurant', web: 'restaurant' },
+  progress: { ios: 'chart.line.uptrend.xyaxis', android: 'trending_up', web: 'trending_up' },
+  coach: { ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' },
+  settings: { ios: 'person.crop.circle', android: 'account_circle', web: 'account_circle' },
+  scale: { ios: 'scalemass.fill', android: 'monitor_weight', web: 'monitor_weight' },
+  flame: { ios: 'flame.fill', android: 'local_fire_department', web: 'local_fire_department' },
+  flag: { ios: 'flag.checkered', android: 'flag', web: 'flag' },
+  close: { ios: 'xmark', android: 'close', web: 'close' },
+  chevron: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
+  database: { ios: 'internaldrive', android: 'storage', web: 'storage' },
+} as const satisfies Record<string, Exclude<SymbolName, string>>;
+
+export type IconName = keyof typeof icons;
+
+type Props = {
+  name: IconName;
+  size?: number;
+  color?: string;
+};
+
+export function Icon({ name, size = 22, color = colors.text }: Props) {
+  return <SymbolView name={icons[name]} size={size} tintColor={color} />;
+}

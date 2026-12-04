@@ -1,0 +1,5 @@
+# Persönliche Gesundheitsdaten – niemals einchecken
+daten/
+
+# Lokale Claude-/Editor-Dateien
+.claude/settings.local.json
