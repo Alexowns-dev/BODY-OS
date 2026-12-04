@@ -1,0 +1,74 @@
+/// <reference types="node" />
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { exerciseSlug } from '../domain/exercise-catalog.ts';
+import { backupFileName, createBackup, parseBackup, restoreBackup, summarizeBackup } from './backup.ts';
+import { foodCsv, toCsv, trainingCsv, weightsCsv } from './csv-export.ts';
+import { addQuickEntry } from './food.ts';
+import { ensurePlan } from './plan.ts';
+import { updateProfile } from './profile.ts';
+import { createTestDb } from './test-db.ts';
+import { addWeight } from './weights.ts';
+import { addExercise, completeSet, finishWorkout, getWorkout, startWorkout } from './workouts.ts';
+
+// Erfundene Testwerte – keine echten Messungen.
+async function filledDb() {
+  const db = await createTestDb();
+  await updateProfile(db, { name: 'Test', trainingDays: 2 });
+  await ensurePlan(db, 2);
+  await addWeight(db, 100.4, '2026-01-02T07:00:00.000Z');
+  await addWeight(db, 99.8, '2026-01-03T07:00:00.000Z');
+  await addQuickEntry(db, { name: 'Test; "Riegel"', kcal: 250, proteinG: 20, meal: 'snack', day: '2026-01-02' });
+  const w = await startWorkout(db, { startedAt: '2026-01-02T17:00:00.000Z' });
+  await addExercise(db, w, exerciseSlug('Beinpressen'));
+  const set = (await getWorkout(db, w))!.exercises[0].sets[0];
+  await completeSet(db, set.id, { weightKg: 82.5, reps: 12 });
+  await finishWorkout(db, w, '2026-01-02T18:00:00.000Z');
+  return db;
+}
+
+describe('Datensicherung', () => {
+  it('sichert und stellt alles wieder her', async () => {
+    const src = await filledDb();
+    const backup = await createBackup(src);
+    const text = JSON.stringify(backup);
+
+    const parsed = parseBackup(text);
+    assert.deepEqual({ ...summarizeBackup(parsed), exportedAt: '' }, { weights: 2, workouts: 1, foodEntries: 1, exportedAt: '' });
+
+    const dst = await createTestDb();
+    await addWeight(dst, 70, '2026-02-01T07:00:00.000Z'); // wird ersetzt
+    await restoreBackup(dst, parsed);
+    const again = await createBackup(dst);
+    for (const t of Object.keys(backup.tables) as (keyof typeof backup.tables)[]) {
+      assert.equal(again.tables[t]?.length, backup.tables[t]?.length, t);
+    }
+    assert.deepEqual(again.tables.workout_sets, backup.tables.workout_sets);
+    assert.equal(dst.raw.prepare('PRAGMA foreign_key_check').all().length, 0);
+  });
+
+  it('lehnt fremde oder neuere Dateien verständlich ab', () => {
+    assert.throws(() => parseBackup('kein json'), /keine BODY-OS-Sicherung/);
+    assert.throws(() => parseBackup('{"app":"X"}'), /keine BODY-OS-Sicherung/);
+    assert.throws(() => parseBackup('{"app":"BODY OS","format":1,"dbVersion":999,"tables":{}}'), /neueren App-Version/);
+    assert.throws(() => parseBackup('{"app":"BODY OS","format":1,"dbVersion":1,"tables":{"evil":[]}}'), /Unbekannter Inhalt/);
+  });
+
+  it('benennt die Datei nach dem Datum', () => {
+    assert.equal(backupFileName(new Date(2026, 11, 4)), 'BODY-OS-Sicherung-2026-12-04.json');
+  });
+});
+
+describe('CSV-Export', () => {
+  it('schreibt deutsches CSV mit Semikolon, Dezimalkomma und Escaping', async () => {
+    assert.equal(toCsv(['a', 'b'], [[1.5, 'x;y']]), '﻿a;b\r\n1,5;"x;y"\r\n');
+    const db = await filledDb();
+    const weights = (await weightsCsv(db)).split('\r\n');
+    assert.equal(weights.length, 4);
+    assert.match(weights[1], /;100,4;;$/);
+    const training = (await trainingCsv(db)).split('\r\n');
+    assert.match(training[1], /;Training;Beinpressen;1;Arbeitssatz;82,5;12;;;$/);
+    assert.match(await foodCsv(db), /2026-01-02;Snack;"Test; ""Riegel""";;250;20;0;0/);
+  });
+});

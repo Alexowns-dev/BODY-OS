@@ -1,12 +1,14 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider, type Href } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 
 import * as Crypto from 'expo-crypto';
 
-import { DB_NAME, migrate } from '@/db';
+import { DB_NAME, migrate, useDb } from '@/db';
+import { remindersSupported, syncReminders } from '@/features/reminders';
 import { setIdGenerator } from '@/lib/id';
 import { areas, colors } from '@/theme/tokens';
 import { getThemePref, applyThemePref } from '@/theme/theme-setting';
@@ -24,6 +26,33 @@ function HideSplash() {
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
   }, []);
+  return null;
+}
+
+/** Erinnerungen beim Öffnen und Verlassen der App neu planen (heute Erledigtes fällt weg); Tipp darauf öffnet den Bereich. */
+function ReminderSync() {
+  const db = useDb();
+  useEffect(() => {
+    if (!remindersSupported) return;
+    void syncReminders(db);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active' || s === 'background') void syncReminders(db);
+    });
+    let tap: { remove(): void } | null = null;
+    let cancelled = false;
+    void import('expo-notifications').then((N) => {
+      if (cancelled) return;
+      tap = N.addNotificationResponseReceivedListener((res) => {
+        const url = res.notification.request.content.data?.url;
+        if (typeof url === 'string' && url.startsWith('/')) router.push(url as Href);
+      });
+    });
+    return () => {
+      cancelled = true;
+      sub.remove();
+      tap?.remove();
+    };
+  }, [db]);
   return null;
 }
 
@@ -59,6 +88,7 @@ export default function RootLayout() {
           await migrate(db);
         }}>
         <HideSplash />
+        <ReminderSync />
         <Stack screenOptions={{ contentStyle: { backgroundColor: colors.bg } }}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen
@@ -75,6 +105,9 @@ export default function RootLayout() {
           <Stack.Screen name="einstellungen" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="gewicht" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="profil" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="daten" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="erinnerungen" options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="import-gymbook" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="essen-suche" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="essen-menge" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="essen-scan" options={{ headerShown: false, presentation: 'fullScreenModal' }} />

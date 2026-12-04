@@ -3,8 +3,10 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Rings } from '@/components/charts/Rings';
 import { Sparkline } from '@/components/charts/Sparkline';
-import { Card, Screen, Text } from '@/components/ui';
+import { Card, Icon, Screen, Text } from '@/components/ui';
 import { useDb } from '@/db';
+import type { PlanSessionInfo } from '@/db/plan';
+import { startWorkout } from '@/db/workouts';
 import { COMEBACK_WEEKS } from '@/domain/comeback';
 import { formatKcal } from '@/domain/nutrition';
 import { formatSigned, formatWeight } from '@/domain/weight';
@@ -29,7 +31,11 @@ export default function TodayScreen() {
         <>
           <DayRings d={data} />
           <BriefCard d={data} />
-          {data.activeWorkoutId ? <ActiveWorkout id={data.activeWorkoutId} /> : null}
+          {data.activeWorkoutId ? (
+            <ActiveWorkout id={data.activeWorkoutId} />
+          ) : data.nextSession && !data.trainedToday ? (
+            <NextSession session={data.nextSession} />
+          ) : null}
           <WeightCard d={data} />
           <ComebackCard d={data} />
         </>
@@ -89,7 +95,19 @@ function DayRings({ d }: { d: TodayData }) {
   );
 }
 
-function Legend({ color, label, value, suffix, href }: { color: string; label: string; value: string; suffix?: string; href: Href }) {
+function Legend({
+  color,
+  label,
+  value,
+  suffix,
+  href,
+}: {
+  color: string;
+  label: string;
+  value: string;
+  suffix?: string;
+  href: Href;
+}) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -144,8 +162,42 @@ function BriefCard({ d }: { d: TodayData }) {
 
 function ActiveWorkout({ id }: { id: string }) {
   return (
-    <Card label="Training läuft" icon="timer" area="training" onPress={() => router.push({ pathname: '/einheit/[id]', params: { id } })}>
+    <Card
+      label="Training läuft"
+      icon="timer"
+      area="training"
+      onPress={() => router.push({ pathname: '/einheit/[id]', params: { id } })}>
       <Text variant="headline">Weiter zu deinen Sätzen</Text>
+    </Card>
+  );
+}
+
+/** Nächste Einheit aus dem Plan – ein Tap startet sie. Kein „verpasst“: die Rotation wartet einfach. */
+function NextSession({ session }: { session: PlanSessionInfo }) {
+  const db = useDb();
+  const start = async () => {
+    haptic.impact();
+    const id = await startWorkout(db, { templateId: session.templateId });
+    router.push({ pathname: '/einheit/[id]', params: { id } });
+  };
+  return (
+    <Card label="Nächste Einheit" icon="training" area="training">
+      <View style={styles.sessionRow}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text variant="headline">{session.name}</Text>
+          <Text variant="caption" tone="muted" numberOfLines={1}>
+            {session.exerciseNames.length} Übungen · ca. {session.minutes} Min
+          </Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${session.name} starten`}
+          hitSlop={8}
+          onPress={start}
+          style={({ pressed }) => [styles.play, pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] }]}>
+          <Icon name="play" size={18} color={colors.onAccent} />
+        </Pressable>
+      </View>
     </Card>
   );
 }
@@ -208,7 +260,10 @@ function ComebackCard({ d }: { d: TodayData }) {
           </Text>
         ) : null}
       </View>
-      <View style={styles.weeks} accessible accessibilityLabel={c ? `Woche ${c.week} von ${COMEBACK_WEEKS}` : 'Noch nicht gestartet'}>
+      <View
+        style={styles.weeks}
+        accessible
+        accessibilityLabel={c ? `Woche ${c.week} von ${COMEBACK_WEEKS}` : 'Noch nicht gestartet'}>
         {Array.from({ length: COMEBACK_WEEKS }, (_, i) => {
           const trained = (c?.perWeek[i] ?? 0) > 0;
           const current = c ? i === c.week - 1 : false;
@@ -239,6 +294,15 @@ const styles = StyleSheet.create({
   // Punkt sitzt mittig auf der ersten Textzeile (Zeilenhöhe 20 → 7 px Abstand bei 6 px Punkt).
   dot: { width: 6, height: 6, borderRadius: 3, marginTop: 7 },
   lineText: { flex: 1, color: colors.textMuted, lineHeight: 21 },
+  sessionRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  play: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   weightRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   pill: { paddingHorizontal: space.sm, paddingVertical: 4, borderRadius: radius.pill },
   comebackHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: space.sm },

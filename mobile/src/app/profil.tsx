@@ -4,8 +4,10 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 
 import { Button, ModalHeader, Segmented, Text } from '@/components/ui';
 import { useDb } from '@/db';
+import { ensurePlan } from '@/db/plan';
 import { updateProfile, type Profile } from '@/db/profile';
 import { ACTIVITY_LEVELS, computeTargets, formatKcal, type ActivityLevel, type Sex } from '@/domain/nutrition';
+import { planFor } from '@/domain/plan';
 import { parseDecimal } from '@/domain/training';
 import { formatWeight } from '@/domain/weight';
 import { loadTargets } from '@/features/targets';
@@ -44,8 +46,7 @@ type Form = {
   rest: string;
 };
 
-const str = (n: number | null, digits = 0) =>
-  n === null ? '' : digits ? formatWeight(n) : String(Math.round(n));
+const str = (n: number | null, digits = 0) => (n === null ? '' : digits ? formatWeight(n) : String(Math.round(n)));
 
 function toForm(p: Profile): Form {
   return {
@@ -115,14 +116,24 @@ export default function ProfileScreen() {
       }
       const patch: Partial<Profile> = {};
       if (show('du')) {
-        Object.assign(patch, { name: f.name, sex: f.sex, birthYear: opt(f.birthYear), heightCm: opt(f.height), activity: f.activity });
+        Object.assign(patch, {
+          name: f.name,
+          sex: f.sex,
+          birthYear: opt(f.birthYear),
+          heightCm: opt(f.height),
+          activity: f.activity,
+        });
       }
       if (show('ziel')) Object.assign(patch, { goalWeightKg: opt(f.goal), weeklyRateKg: Number(f.rate) });
       if (show('ernaehrung')) Object.assign(patch, { kcalTarget: opt(f.kcal), proteinTargetG: opt(f.protein) });
       if (show('training')) {
-        Object.assign(patch, { trainingDays: f.trainingDays === null ? null : Number(f.trainingDays), restSeconds: Number(f.rest) });
+        Object.assign(patch, {
+          trainingDays: f.trainingDays === null ? null : Number(f.trainingDays),
+          restSeconds: Number(f.rest),
+        });
       }
       await updateProfile(db, patch);
+      if (patch.trainingDays) await ensurePlan(db, patch.trainingDays);
       haptic.success();
       closeModal();
     } catch (e) {
@@ -153,7 +164,12 @@ export default function ProfileScreen() {
 
       {show('du') ? (
         <Section title={only ? null : 'Über dich'}>
-          <TextField label="Wie soll der Coach dich nennen?" value={f.name} onChange={(name) => set({ name })} placeholder="Vorname" />
+          <TextField
+            label="Wie soll der Coach dich nennen?"
+            value={f.name}
+            onChange={(name) => set({ name })}
+            placeholder="Vorname"
+          />
           <Segmented
             options={[
               { value: 'male', label: 'Mann' },
@@ -164,11 +180,18 @@ export default function ProfileScreen() {
             accessibilityLabel="Geschlecht"
           />
           <View style={styles.row2}>
-            <NumberField label="Geburtsjahr" value={f.birthYear} onChange={(birthYear) => set({ birthYear })} placeholder="1995" />
+            <NumberField
+              label="Geburtsjahr"
+              value={f.birthYear}
+              onChange={(birthYear) => set({ birthYear })}
+              placeholder="1995"
+            />
             <NumberField label="Größe" unit="cm" value={f.height} onChange={(height) => set({ height })} placeholder="185" />
           </View>
           <Text variant="caption" tone="muted">
-            {data.weightKg ? `Gewicht: ${formatWeight(data.weightKg)} kg (aktueller Trend, kommt automatisch)` : 'Gewicht: trag es über „Wiegen“ ein.'}
+            {data.weightKg
+              ? `Gewicht: ${formatWeight(data.weightKg)} kg (aktueller Trend, kommt automatisch)`
+              : 'Gewicht: trag es über „Wiegen“ ein.'}
           </Text>
           <Text variant="overline" tone="muted" style={{ marginTop: space.sm }}>
             Dein Alltag (ohne Training)
@@ -210,7 +233,8 @@ export default function ProfileScreen() {
           </Text>
           {only === 'ziel' && preview.ok ? (
             <Text variant="callout" tone="muted">
-              Daraus ergibt sich: <Text variant="callout" style={{ color: areas.food.color, fontWeight: '600' }}>
+              Daraus ergibt sich:{' '}
+              <Text variant="callout" style={{ color: areas.food.color, fontWeight: '600' }}>
                 {formatKcal(preview.targets.kcal)} kcal · {preview.targets.proteinG} g Protein
               </Text>{' '}
               pro Tag.
@@ -228,8 +252,8 @@ export default function ProfileScreen() {
               {preview.targets.adjustment !== 0
                 ? `, ${preview.targets.adjustment > 0 ? '+' : '−'}${formatKcal(Math.abs(preview.targets.adjustment))} kcal fürs Tempo`
                 : ''}
-              {preview.targets.capped ? ' – begrenzt, damit du Muskeln und Energie behältst' : ''}. Protein: 2 g pro kg Zielgewicht.
-              Passt sich automatisch an, wenn sich dein Gewicht ändert.
+              {preview.targets.capped ? ' – begrenzt, damit du Muskeln und Energie behältst' : ''}. Protein: 2 g pro kg
+              Zielgewicht. Passt sich automatisch an, wenn sich dein Gewicht ändert.
             </Text>
           ) : null}
           <Text variant="overline" tone="muted" style={{ marginTop: space.sm }}>
@@ -237,7 +261,13 @@ export default function ProfileScreen() {
           </Text>
           <View style={styles.row2}>
             <NumberField label="Kalorien" value={f.kcal} onChange={(kcal) => set({ kcal })} placeholder="automatisch" />
-            <NumberField label="Protein" unit="g" value={f.protein} onChange={(protein) => set({ protein })} placeholder="automatisch" />
+            <NumberField
+              label="Protein"
+              unit="g"
+              value={f.protein}
+              onChange={(protein) => set({ protein })}
+              placeholder="automatisch"
+            />
           </View>
         </Section>
       ) : null}
@@ -254,7 +284,9 @@ export default function ProfileScreen() {
             color={areas.training.color}
           />
           <Text variant="caption" tone="muted">
-            Danach richtet der Coach deine Woche aus – und weiß, wann ein Ruhetag dran ist.
+            {f.trainingDays
+              ? `Dein Plan: ${planFor(Number(f.trainingDays)).name}. Verpasst du einen Tag, kommt einfach beim nächsten Mal die nächste Einheit.`
+              : 'Daraus entsteht dein Trainingsplan – ohne feste Wochentage.'}
           </Text>
           <Text variant="overline" tone="muted" style={{ marginTop: space.sm }}>
             Standard-Pause zwischen Sätzen

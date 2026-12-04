@@ -48,7 +48,11 @@ export function ExerciseBlock({
   );
 
   return (
-    <Animated.View entering={FadeIn.duration(motion.normal)} exiting={FadeOut.duration(motion.fast)} layout={layout} style={styles.card}>
+    <Animated.View
+      entering={FadeIn.duration(motion.normal)}
+      exiting={FadeOut.duration(motion.fast)}
+      layout={layout}
+      style={styles.card}>
       <View style={styles.header}>
         <Pressable
           accessibilityRole="link"
@@ -61,6 +65,10 @@ export function ExerciseBlock({
             <Text variant="caption" tone="accent">
               {progression.reason}
             </Text>
+          ) : !readOnly && exercise.repMin !== null && exercise.repMax !== null ? (
+            <Text variant="caption" tone="muted">
+              Ziel {exercise.repMin}–{exercise.repMax} Wdh. · 1–2 in Reserve lassen
+            </Text>
           ) : null}
         </Pressable>
         {onOptions ? (
@@ -71,7 +79,8 @@ export function ExerciseBlock({
       </View>
 
       <View style={styles.columns}>
-        <Text variant="overline" tone="faint" style={{ width: SET_ROW_COLUMNS.badge, textAlign: 'center' }}>
+        {/* Etwas breiter als die Spalte (negativer Rand), damit „SATZ“ nicht umbricht. */}
+        <Text variant="overline" tone="faint" numberOfLines={1} style={styles.setLabel}>
           Satz
         </Text>
         {showPrevious ? (
@@ -141,6 +150,7 @@ export function ExerciseBlock({
 }
 
 const styles = StyleSheet.create({
+  setLabel: { width: SET_ROW_COLUMNS.badge + 12, marginHorizontal: -6, textAlign: 'center', letterSpacing: 0.4 },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.card,

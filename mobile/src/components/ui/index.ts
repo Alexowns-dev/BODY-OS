@@ -8,3 +8,4 @@ export { Text } from './Text';
 export { ModalHeader } from './ModalHeader';
 export { PressableScale } from './PressableScale';
 export { Segmented } from './Segmented';
+export { Group, Row } from './List';

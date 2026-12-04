@@ -39,6 +39,9 @@ export type WorkoutExercise = {
   tracking: Tracking;
   stepKg: number;
   restSeconds: number | null;
+  /** Wiederholungsbereich aus der Vorlage (Plan) – für doppelte Progression. */
+  repMin: number | null;
+  repMax: number | null;
   sets: WorkoutSet[];
 };
 
@@ -139,9 +142,7 @@ export async function startWorkout(
   await db.withTransactionAsync(async () => {
     let title = opts.title ?? 'Training';
     if (opts.templateId) {
-      const t = await db.getFirstAsync<{ name: string }>('SELECT name FROM workout_templates WHERE id = ?', [
-        opts.templateId,
-      ]);
+      const t = await db.getFirstAsync<{ name: string }>('SELECT name FROM workout_templates WHERE id = ?', [opts.templateId]);
       if (!t) throw new Error('Vorlage nicht gefunden.');
       title = opts.title ?? t.name;
     }
@@ -186,6 +187,15 @@ export async function getWorkout(db: Db, id: string): Promise<Workout | null> {
     [id],
   );
 
+  const ranges = new Map<string, { rep_min: number | null; rep_max: number | null }>();
+  if (w.template_id) {
+    const tpl = await db.getAllAsync<{ exercise_id: string; rep_min: number | null; rep_max: number | null }>(
+      'SELECT exercise_id, rep_min, rep_max FROM template_exercises WHERE template_id = ? AND deleted_at IS NULL',
+      [w.template_id],
+    );
+    for (const t of tpl) ranges.set(t.exercise_id, t);
+  }
+
   const exercises: WorkoutExercise[] = [];
   for (const r of rows) {
     let ex = exercises[exercises.length - 1];
@@ -197,6 +207,8 @@ export async function getWorkout(db: Db, id: string): Promise<Workout | null> {
         tracking: r.tracking,
         stepKg: r.weight_step_kg,
         restSeconds: r.rest_seconds,
+        repMin: ranges.get(r.exercise_id)?.rep_min ?? null,
+        repMax: ranges.get(r.exercise_id)?.rep_max ?? null,
         sets: [],
       };
       exercises.push(ex);

@@ -235,7 +235,18 @@ ALTER TABLE exercises ADD COLUMN rest_seconds INTEGER CHECK (rest_seconds > 0);
 ${EXERCISE_CATALOG.map(
   (e) =>
     `INSERT INTO exercises (id, user_id, source, name, area, primary_muscles, secondary_muscles, equipment, tracking, weight_step_kg)
-     VALUES (${[e.id, LOCAL_USER_ID, 'seed', e.name, e.area, JSON.stringify(e.primary), JSON.stringify(e.secondary), e.equipment, e.tracking, e.stepKg]
+     VALUES (${[
+       e.id,
+       LOCAL_USER_ID,
+       'seed',
+       e.name,
+       e.area,
+       JSON.stringify(e.primary),
+       JSON.stringify(e.secondary),
+       e.equipment,
+       e.tracking,
+       e.stepKg,
+     ]
        .map(sql)
        .join(', ')});`,
 ).join('\n')}
@@ -253,13 +264,31 @@ CREATE INDEX idx_food_entries_food ON food_entries (user_id, food_id, eaten_at);
 ${BASIC_FOODS.map(
   (b) =>
     `INSERT INTO foods (id, user_id, source, name, kcal_100, protein_100, carbs_100, fat_100, portions, origin)
-     VALUES (${[`basic_${exerciseSlug(b.name).slice(3)}`, LOCAL_USER_ID, 'seed', b.name, b.kcal, b.protein, b.carbs, b.fat, JSON.stringify(b.portions), 'custom']
+     VALUES (${[
+       `basic_${exerciseSlug(b.name).slice(3)}`,
+       LOCAL_USER_ID,
+       'seed',
+       b.name,
+       b.kcal,
+       b.protein,
+       b.carbs,
+       b.fat,
+       JSON.stringify(b.portions),
+       'custom',
+     ]
        .map(sql)
        .join(', ')});`,
 ).join('\n')}
 `;
 
-export const migrations: readonly string[] = [v1, v2, v3];
+/** v4: Trainingsplan – Vorlagen mit Plan-Kennung und Platz in der Rotation. */
+const v4 = `
+ALTER TABLE workout_templates ADD COLUMN plan_key TEXT;
+ALTER TABLE workout_templates ADD COLUMN plan_slot INTEGER CHECK (plan_slot >= 0);
+CREATE INDEX idx_templates_plan ON workout_templates (user_id, plan_key, plan_slot);
+`;
+
+export const migrations: readonly string[] = [v1, v2, v3, v4];
 
 export const LATEST_VERSION = migrations.length;
 
@@ -279,19 +308,15 @@ export async function migrate(db: MigratableDb): Promise<number> {
   let version = row?.user_version ?? 0;
 
   if (version > LATEST_VERSION) {
-    throw new Error(
-      `Datenbank-Version ${version} ist neuer als diese App (${LATEST_VERSION}). Bitte App aktualisieren.`,
-    );
+    throw new Error(`Datenbank-Version ${version} ist neuer als diese App (${LATEST_VERSION}). Bitte App aktualisieren.`);
   }
 
   while (version < LATEST_VERSION) {
     const next = version + 1;
-    await db.execAsync(`BEGIN; ${migrations[version]} PRAGMA user_version = ${next}; COMMIT;`).catch(
-      async (error: unknown) => {
-        await db.execAsync('ROLLBACK;').catch(() => {});
-        throw error;
-      },
-    );
+    await db.execAsync(`BEGIN; ${migrations[version]} PRAGMA user_version = ${next}; COMMIT;`).catch(async (error: unknown) => {
+      await db.execAsync('ROLLBACK;').catch(() => {});
+      throw error;
+    });
     version = next;
   }
   return version;

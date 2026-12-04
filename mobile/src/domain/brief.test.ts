@@ -29,7 +29,10 @@ describe('Tagesbrief', () => {
   it('fasst Training, Essen und Gewicht in höchstens drei Sätzen zusammen', () => {
     const b = dailyBrief(base);
     assert.equal(b.lines.length, 3);
-    assert.deepEqual(b.lines.map((l) => l.kind), ['training', 'food', 'weight']);
+    assert.deepEqual(
+      b.lines.map((l) => l.kind),
+      ['training', 'food', 'weight'],
+    );
     assert.match(b.lines[0].text, /Noch 2 Einheiten bis Sonntag/);
     assert.match(b.lines[1].text, /Noch 110 g Protein offen – mach das Abendessen eiweißreich/);
     assert.match(b.lines[2].text, /−0,6 kg\/Woche – im Plan\. Noch 15 kg bis zum Ziel \(95 kg\)/);
@@ -56,5 +59,11 @@ describe('Tagesbrief', () => {
 
   it('ohne Training bisher: Einheit 1', () => {
     assert.match(dailyBrief({ ...base, daysSinceWorkout: null, workoutsThisWeek: 0 }).lines[0].text, /Einheit 1/);
+  });
+  it('nennt die nächste Plan-Einheit', () => {
+    const b = dailyBrief({ ...base, nextSession: 'Ganzkörper B' });
+    assert.match(b.lines[0].text, /Ganzkörper B heute hält die Woche im Plan/);
+    const late = dailyBrief({ ...base, weekday: 1, daysSinceWorkout: 4, nextSession: 'Ganzkörper B' });
+    assert.match(late.lines[0].text, /vor 4 Tagen\. Heute wäre Ganzkörper B dran\./);
   });
 });

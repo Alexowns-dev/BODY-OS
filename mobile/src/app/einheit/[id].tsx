@@ -136,7 +136,12 @@ export default function WorkoutScreen() {
                 key={`${ex.position}-${ex.exerciseId}`}
                 exercise={ex}
                 previous={prev}
-                progression={suggestNext(prev.map(toLogged))}
+                progression={suggestNext(
+                  prev.map(toLogged),
+                  ex.repMin !== null && ex.repMax !== null
+                    ? { repMin: ex.repMin, repMax: ex.repMax, stepKg: ex.stepKg }
+                    : undefined,
+                )}
                 onChangeSet={(set, patch) => act(() => updateSet(db, set.id, patch))}
                 onToggleSet={(set, values) =>
                   act(async () => {

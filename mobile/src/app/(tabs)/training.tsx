@@ -4,25 +4,30 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Button, Card, EmptyState, Icon, Screen, Sheet, Text } from '@/components/ui';
 import { useDb } from '@/db';
+import { ensurePlan, getPlan } from '@/db/plan';
+import { getProfile } from '@/db/profile';
 import { deleteTemplate, listTemplates, type TemplateSummary } from '@/db/templates';
 import { getActiveWorkoutId, getWorkout, listWorkouts, startWorkout } from '@/db/workouts';
 import { formatDuration, formatKg } from '@/domain/training';
 import { formatDayShort, formatTime } from '@/lib/date';
 import { useLoad } from '@/lib/use-load';
-import { colors, radius, space } from '@/theme/tokens';
+import { areas, colors, radius, space } from '@/theme/tokens';
 
 export default function TrainingScreen() {
   const db = useDb();
   const [templateSheet, setTemplateSheet] = useState<TemplateSummary | null>(null);
 
   const { data, reload } = useLoad(async () => {
+    const profile = await getProfile(db);
+    await ensurePlan(db, profile.trainingDays);
     const activeId = await getActiveWorkoutId(db);
-    const [active, templates, history] = await Promise.all([
+    const [active, templates, history, plan] = await Promise.all([
       activeId ? getWorkout(db, activeId) : null,
       listTemplates(db),
       listWorkouts(db, { limit: 20 }),
+      getPlan(db),
     ]);
-    return { active, templates, history };
+    return { active, templates, history, plan };
   });
 
   const open = (id: string) => router.push({ pathname: '/einheit/[id]', params: { id } });
@@ -41,13 +46,73 @@ export default function TrainingScreen() {
             <Button title="Weiter trainieren" icon="play" onPress={() => open(data.active!.id)} />
           </View>
         </Card>
-      ) : (
-        <Button title="Leeres Training starten" icon="play" onPress={() => start()} />
-      )}
+      ) : null}
+
+      {data?.plan ? (
+        <>
+          <SectionTitle>{`Dein Plan · ${data.plan.name}`}</SectionTitle>
+          {data.plan.sessions.map((p) => {
+            const next = p.templateId === data.plan!.next.templateId;
+            return (
+              <Pressable
+                key={p.templateId}
+                accessibilityRole="button"
+                accessibilityLabel={`${p.name} starten`}
+                disabled={!!data.active}
+                onPress={() => start(p.templateId)}
+                style={({ pressed }) => [
+                  styles.template,
+                  next && styles.next,
+                  data.active && { opacity: 0.5 },
+                  pressed && styles.pressed,
+                ]}>
+                <View style={styles.templateMain}>
+                  <View style={styles.titleRow}>
+                    <Text variant="headline">{p.name}</Text>
+                    {next ? (
+                      <View style={styles.nextPill}>
+                        <Text variant="caption" style={{ color: areas.training.color }}>
+                          Als Nächstes
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text variant="caption" tone="muted" numberOfLines={2}>
+                    {p.exerciseNames.join(' · ')}
+                  </Text>
+                </View>
+                <View style={[styles.play, !next && styles.playQuiet]}>
+                  <Icon name="play" size={16} color={next ? colors.onAccent : colors.textMuted} />
+                </View>
+              </Pressable>
+            );
+          })}
+        </>
+      ) : data && !data.active ? (
+        <Card
+          label="Trainingsplan"
+          icon="training"
+          area="training"
+          onPress={() => router.push({ pathname: '/profil', params: { bereich: 'training' } })}>
+          <Text variant="headline">Wie oft willst du trainieren?</Text>
+          <Text variant="callout" tone="muted">
+            Daraus entsteht dein Plan mit festen Übungen und Wiederholungszielen. Gewichte steigen automatisch mit.
+          </Text>
+        </Card>
+      ) : null}
+
+      {data && !data.active ? (
+        <Button
+          title={data.plan ? 'Freies Training' : 'Leeres Training starten'}
+          variant={data.plan ? 'secondary' : 'primary'}
+          icon={data.plan ? 'plus' : 'play'}
+          onPress={() => start()}
+        />
+      ) : null}
 
       {data?.templates.length ? (
         <>
-          <SectionTitle>Vorlagen</SectionTitle>
+          <SectionTitle>Eigene Vorlagen</SectionTitle>
           {data.templates.map((t) => (
             // Geschwister statt verschachtelter Buttons (im Web ungültiges HTML).
             <View key={t.id} style={[styles.template, data.active && { opacity: 0.5 }]}>
@@ -164,6 +229,10 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   templateMain: { flex: 1, gap: 2, padding: space.lg, paddingRight: 0 },
+  next: { borderColor: areas.training.color },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  nextPill: { paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: areas.training.soft },
+  playQuiet: { backgroundColor: colors.surface2 },
   play: {
     width: 36,
     height: 36,

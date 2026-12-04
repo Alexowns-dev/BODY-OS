@@ -24,6 +24,8 @@ export type BriefInput = {
   trainingDays: number | null;
   /** Tage seit dem letzten Training, null = noch nie. */
   daysSinceWorkout: number | null;
+  /** Nächste Einheit aus dem Plan, z. B. „Ganzkörper B“. */
+  nextSession?: string | null;
 };
 
 export type BriefLine = { kind: 'training' | 'food' | 'weight'; text: string };
@@ -36,7 +38,11 @@ function greeting(hour: number, name: string | null): string {
 
 function trainingLine(i: BriefInput): string | null {
   if (i.trainedToday) return 'Training ist erledigt – genau so baut man ein Comeback.';
-  if (i.daysSinceWorkout === null) return 'Heute ist ein guter Tag für Einheit 1. Leicht anfangen ist völlig okay – Hauptsache, du fängst an.';
+  const next = i.nextSession ?? null;
+  if (i.daysSinceWorkout === null) {
+    return `Heute ist ein guter Tag für ${next ?? 'Einheit 1'}. Leicht anfangen ist völlig okay – Hauptsache, du fängst an.`;
+  }
+  const due = next ? `Heute wäre ${next} dran.` : 'Heute wäre ein guter Tag.';
   const goal = i.trainingDays;
   if (goal !== null) {
     if (i.workoutsThisWeek >= goal) return `Wochenziel erreicht (${i.workoutsThisWeek}/${goal}). Heute zählt Erholung genauso.`;
@@ -45,13 +51,13 @@ function trainingLine(i: BriefInput): string | null {
     // Mit einem Ruhetag zwischen den Einheiten wird es knapp → heute trainieren.
     if (remaining * 2 - 1 >= daysLeft) {
       return remaining === 1
-        ? 'Eine Einheit fehlt noch diese Woche – heute trainieren hält den Plan.'
-        : `Noch ${remaining} Einheiten bis Sonntag – heute trainieren hält die Woche im Plan.`;
+        ? `Eine Einheit fehlt noch diese Woche – ${next ? `${next} heute` : 'heute trainieren'} hält den Plan.`
+        : `Noch ${remaining} Einheiten bis Sonntag – ${next ? `${next} heute` : 'heute trainieren'} hält die Woche im Plan.`;
     }
-    if (i.daysSinceWorkout >= 3) return `Letztes Training vor ${i.daysSinceWorkout} Tagen. Heute wäre ein guter Tag.`;
+    if (i.daysSinceWorkout >= 3) return `Letztes Training vor ${i.daysSinceWorkout} Tagen. ${due}`;
     return `${i.workoutsThisWeek} von ${goal} Einheiten diese Woche – du liegst im Plan.`;
   }
-  if (i.daysSinceWorkout >= 3) return `Letztes Training vor ${i.daysSinceWorkout} Tagen. Heute wäre ein guter Tag.`;
+  if (i.daysSinceWorkout >= 3) return `Letztes Training vor ${i.daysSinceWorkout} Tagen. ${due}`;
   return null;
 }
 
@@ -59,7 +65,8 @@ function foodLine(i: BriefInput): string | null {
   const { food, targets, hour } = i;
   if (food.entries === 0) {
     if (hour < 11) return null;
-    if (hour >= 20) return 'Heute ist beim Essen nichts eingetragen. Kein Problem – grob nachtragen, was du noch weißt, reicht völlig.';
+    if (hour >= 20)
+      return 'Heute ist beim Essen nichts eingetragen. Kein Problem – grob nachtragen, was du noch weißt, reicht völlig.';
     return 'Beim Essen ist heute noch nichts eingetragen. Schätzen reicht – Hauptsache, der Tag ist nicht leer.';
   }
   if (!targets) return `Bisher ${formatKcal(food.kcal)} kcal und ${Math.round(food.proteinG)} g Protein.`;
@@ -68,7 +75,8 @@ function foodLine(i: BriefInput): string | null {
   if (leftKcal < -150) return `${formatKcal(-leftKcal)} kcal über dem Ziel. Kein Drama – morgen einfach wieder im Rahmen.`;
   if (leftProtein > 20) {
     const tip = hour >= 15 ? 'mach das Abendessen eiweißreich' : 'setz bei jeder Mahlzeit auf Eiweiß';
-    if (leftKcal < leftProtein * 4) return `Noch ${leftProtein} g Protein, aber kaum Kalorien übrig – jetzt mageres Eiweiß wie Skyr oder Hähnchen.`;
+    if (leftKcal < leftProtein * 4)
+      return `Noch ${leftProtein} g Protein, aber kaum Kalorien übrig – jetzt mageres Eiweiß wie Skyr oder Hähnchen.`;
     return `Noch ${leftProtein} g Protein offen – ${tip}.`;
   }
   return 'Protein sitzt. Der Rest des Tages ist Spielraum – sauber.';
@@ -79,7 +87,8 @@ function weightLine(i: BriefInput): string | null {
   if (!w) return 'Wieg dich morgen früh – nach ein paar Messungen siehst du deinen echten Trend.';
   if (w.daysSinceLast >= 4) return `Letzte Messung vor ${w.daysSinceLast} Tagen. Morgen früh kurz wiegen hält den Trend genau.`;
   const toGo = i.goalWeightKg !== null ? w.trendKg - i.goalWeightKg : null;
-  const rest = toGo !== null && Math.abs(toGo) >= 0.5 ? ` Noch ${kg(Math.abs(toGo))} kg bis zum Ziel (${kg(i.goalWeightKg!)} kg).` : '';
+  const rest =
+    toGo !== null && Math.abs(toGo) >= 0.5 ? ` Noch ${kg(Math.abs(toGo))} kg bis zum Ziel (${kg(i.goalWeightKg!)} kg).` : '';
   const target = i.targetRateKg;
   if (w.perWeekKg === null || target === null || target >= 0) {
     return toGo !== null && Math.abs(toGo) < 0.5 ? 'Du bist am Zielgewicht. Jetzt geht es ums Halten.' : rest.trim() || null;
