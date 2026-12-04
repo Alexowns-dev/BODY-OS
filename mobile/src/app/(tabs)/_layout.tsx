@@ -2,11 +2,13 @@ import { NativeTabs } from 'expo-router/native-tabs';
 
 import { icons } from '@/components/ui/Icon';
 import { colors } from '@/theme/tokens';
+import { useResolveColor } from '@/theme/use-color';
 
 /** Native iOS-Tableiste. Web-Vorschau: siehe _layout.web.tsx. */
 export default function TabsLayout() {
+  const r = useResolveColor();
   return (
-    <NativeTabs tintColor={colors.accent} labelStyle={{ color: colors.textMuted }}>
+    <NativeTabs tintColor={r(colors.accent)} labelStyle={{ color: r(colors.textMuted) }}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Heute</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={icons.today.ios} md={icons.today.android} />

@@ -180,6 +180,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     borderRadius: radius.card,
     backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
   pressed: { backgroundColor: colors.surfacePressed },
 });

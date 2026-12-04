@@ -1,15 +1,17 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { Icon, ModalHeader, Text, type IconName } from '@/components/ui';
+import { Icon, ModalHeader, Segmented, Text, type IconName } from '@/components/ui';
 import { LATEST_VERSION, useDb } from '@/db';
 import { ACTIVITY_LEVELS, formatKcal } from '@/domain/nutrition';
 import { formatWeight } from '@/domain/weight';
 import { loadTargets } from '@/features/targets';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
+import { getThemePref, setThemePref, type ThemePref } from '@/theme/theme-setting';
 import { areas, colors, radius, space, type Area } from '@/theme/tokens';
 
 /** Profil & Einstellungen: gruppierte Liste im iOS-Stil – jede Zeile tut etwas oder sagt ehrlich, wann sie kommt. */
@@ -17,6 +19,7 @@ export default function SettingsScreen() {
   const db = useDb();
   const { data } = useLoad(() => loadTargets(db));
   const p = data?.profile;
+  const [theme, setTheme] = useState<ThemePref>(getThemePref);
   const t = data?.result.ok ? data.result.targets : null;
   const open = (bereich: 'du' | 'ziel' | 'ernaehrung' | 'training') =>
     router.push({ pathname: '/profil', params: { bereich } });
@@ -97,6 +100,25 @@ export default function SettingsScreen() {
         <Row icon="today" area="today" label="Apple Health & Watch" value="Bald" />
         <Row icon="coach" area="coach" label="KI-Coach" value="Bald" />
       </Group>
+
+      <View style={styles.group}>
+        <Text variant="overline" tone="muted" style={styles.groupTitle}>
+          Darstellung
+        </Text>
+        <Segmented
+          options={[
+            { value: 'dark', label: 'Dunkel' },
+            { value: 'light', label: 'Hell' },
+            { value: 'system', label: 'Wie iPhone' },
+          ]}
+          value={theme}
+          onChange={(v) => {
+            setTheme(v);
+            setThemePref(v);
+          }}
+          accessibilityLabel="Design"
+        />
+      </View>
 
       <Group title="App" footer="Alles liegt lokal auf diesem iPhone. Cloud-Sync kommt mit dem Login.">
         <Row icon="database" label="Daten" value="Nur dieses Gerät" />

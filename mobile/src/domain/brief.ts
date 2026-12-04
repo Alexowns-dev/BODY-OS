@@ -26,7 +26,8 @@ export type BriefInput = {
   daysSinceWorkout: number | null;
 };
 
-export type Brief = { greeting: string; lines: string[] };
+export type BriefLine = { kind: 'training' | 'food' | 'weight'; text: string };
+export type Brief = { greeting: string; lines: BriefLine[] };
 
 function greeting(hour: number, name: string | null): string {
   const base = hour < 5 ? 'Späte Runde' : hour < 11 ? 'Guten Morgen' : hour < 17 ? 'Hallo' : 'Guten Abend';
@@ -95,6 +96,12 @@ export function dailyBrief(i: BriefInput): Brief {
   const t = trainingLine(i);
   const f = foodLine(i);
   const w = weightLine(i);
-  const ordered = i.hour < 11 ? [w, t, f] : [t, f, w];
-  return { greeting: greeting(i.hour, i.name), lines: ordered.filter((l): l is string => l !== null).slice(0, 3) };
+  const all: (BriefLine | null)[] = [
+    t ? { kind: 'training', text: t } : null,
+    f ? { kind: 'food', text: f } : null,
+    w ? { kind: 'weight', text: w } : null,
+  ];
+  const [tl, fl, wl] = all;
+  const ordered = i.hour < 11 ? [wl, tl, fl] : [tl, fl, wl];
+  return { greeting: greeting(i.hour, i.name), lines: ordered.filter((l): l is BriefLine => l !== null).slice(0, 3) };
 }

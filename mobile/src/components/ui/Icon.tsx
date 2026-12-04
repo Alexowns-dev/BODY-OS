@@ -2,6 +2,7 @@ import { SymbolView } from 'expo-symbols';
 import type { ComponentProps } from 'react';
 
 import { colors } from '@/theme/tokens';
+import { useResolveColor } from '@/theme/use-color';
 
 type SymbolName = ComponentProps<typeof SymbolView>['name'];
 
@@ -53,5 +54,6 @@ type Props = {
 };
 
 export function Icon({ name, size = 22, color = colors.text }: Props) {
-  return <SymbolView name={icons[name]} size={size} tintColor={color} />;
+  const r = useResolveColor();
+  return <SymbolView name={icons[name]} size={size} tintColor={r(color)} />;
 }

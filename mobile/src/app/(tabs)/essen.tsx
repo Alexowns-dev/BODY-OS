@@ -419,6 +419,8 @@ const styles = StyleSheet.create({
   },
   meal: {
     backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
     borderRadius: radius.card,
     borderCurve: 'continuous',
     paddingVertical: space.sm,

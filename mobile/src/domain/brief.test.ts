@@ -29,31 +29,32 @@ describe('Tagesbrief', () => {
   it('fasst Training, Essen und Gewicht in höchstens drei Sätzen zusammen', () => {
     const b = dailyBrief(base);
     assert.equal(b.lines.length, 3);
-    assert.match(b.lines[0], /Noch 2 Einheiten bis Sonntag/);
-    assert.match(b.lines[1], /Noch 110 g Protein offen – mach das Abendessen eiweißreich/);
-    assert.match(b.lines[2], /−0,6 kg\/Woche – im Plan\. Noch 15 kg bis zum Ziel \(95 kg\)/);
+    assert.deepEqual(b.lines.map((l) => l.kind), ['training', 'food', 'weight']);
+    assert.match(b.lines[0].text, /Noch 2 Einheiten bis Sonntag/);
+    assert.match(b.lines[1].text, /Noch 110 g Protein offen – mach das Abendessen eiweißreich/);
+    assert.match(b.lines[2].text, /−0,6 kg\/Woche – im Plan\. Noch 15 kg bis zum Ziel \(95 kg\)/);
   });
 
   it('bleibt fair, wenn Einträge fehlen', () => {
     const b = dailyBrief({ ...base, food: { kcal: 0, proteinG: 0, entries: 0 }, weight: { ...base.weight!, daysSinceLast: 6 } });
-    assert.ok(b.lines.some((l) => /nichts eingetragen\. Schätzen reicht/.test(l)));
-    assert.ok(b.lines.some((l) => /Letzte Messung vor 6 Tagen/.test(l)));
-    assert.ok(b.lines.every((l) => !/vergessen|schlecht/.test(l)));
+    assert.ok(b.lines.some(({ text: l }) => /nichts eingetragen\. Schätzen reicht/.test(l)));
+    assert.ok(b.lines.some(({ text: l }) => /Letzte Messung vor 6 Tagen/.test(l)));
+    assert.ok(b.lines.every(({ text: l }) => !/vergessen|schlecht/.test(l)));
   });
 
   it('erkennt Wochenziel, erledigtes Training und zu schnelles Abnehmen', () => {
-    assert.match(dailyBrief({ ...base, workoutsThisWeek: 3 }).lines[0], /Wochenziel erreicht \(3\/3\)/);
-    assert.match(dailyBrief({ ...base, trainedToday: true }).lines[0], /erledigt/);
+    assert.match(dailyBrief({ ...base, workoutsThisWeek: 3 }).lines[0].text, /Wochenziel erreicht \(3\/3\)/);
+    assert.match(dailyBrief({ ...base, trainedToday: true }).lines[0].text, /erledigt/);
     const fast = dailyBrief({ ...base, weight: { trendKg: 110, perWeekKg: -1.3, daysSinceLast: 1 } });
-    assert.match(fast.lines[2], /schneller als geplant/);
+    assert.match(fast.lines[2].text, /schneller als geplant/);
   });
 
   it('wenig Kalorien, viel Protein offen: mageres Eiweiß', () => {
     const b = dailyBrief({ ...base, food: { kcal: 2100, proteinG: 100, entries: 4 } });
-    assert.match(b.lines[1], /kaum Kalorien übrig/);
+    assert.match(b.lines[1].text, /kaum Kalorien übrig/);
   });
 
   it('ohne Training bisher: Einheit 1', () => {
-    assert.match(dailyBrief({ ...base, daysSinceWorkout: null, workoutsThisWeek: 0 }).lines[0], /Einheit 1/);
+    assert.match(dailyBrief({ ...base, daysSinceWorkout: null, workoutsThisWeek: 0 }).lines[0].text, /Einheit 1/);
   });
 });

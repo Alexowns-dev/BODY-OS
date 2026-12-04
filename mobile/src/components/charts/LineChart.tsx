@@ -5,6 +5,7 @@ import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-nativ
 
 import { Text } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
+import { useResolveColor } from '@/theme/use-color';
 import { colors, motion, space } from '@/theme/tokens';
 
 export type ChartPoint = { t: number; y: number };
@@ -36,7 +37,11 @@ function niceStep(range: number, ticks: number): number {
 }
 
 /** Schlankes Liniendiagramm mit Antippen/Ziehen zum Ablesen einzelner Werte. */
-export function LineChart({ points, line, color, goal, height = 200, formatY, formatT, animationKey }: Props) {
+export function LineChart({ points, line, color: colorProp, goal, height = 200, formatY, formatT, animationKey }: Props) {
+  // SVG braucht feste Farbwerte (Hell/Dunkel wird hier aufgelöst).
+  const r = useResolveColor();
+  const color = r(colorProp);
+  const svg = { border: r(colors.border), text: r(colors.text), textMuted: r(colors.textMuted), bg: r(colors.bg) };
   const [width, setWidth] = useState(0);
   const [active, setActive] = useState<number | null>(null);
   const series = line ?? points;
@@ -135,7 +140,7 @@ export function LineChart({ points, line, color, goal, height = 200, formatY, fo
                 x2={PAD.left + innerW}
                 y1={y(v)}
                 y2={y(v)}
-                stroke={colors.border}
+                stroke={svg.border}
                 strokeWidth={1}
               />
             ))}
@@ -146,7 +151,7 @@ export function LineChart({ points, line, color, goal, height = 200, formatY, fo
                 x2={PAD.left + innerW}
                 y1={y(goal)}
                 y2={y(goal)}
-                stroke={colors.text}
+                stroke={svg.text}
                 strokeOpacity={0.5}
                 strokeDasharray="5 5"
                 strokeWidth={1.25}
@@ -157,7 +162,7 @@ export function LineChart({ points, line, color, goal, height = 200, formatY, fo
 
             {line
               ? points.map((p) => (
-                  <Circle key={p.t} cx={x(p.t)} cy={y(p.y)} r={2.2} fill={colors.textMuted} fillOpacity={0.55} />
+                  <Circle key={p.t} cx={x(p.t)} cy={y(p.y)} r={2.2} fill={svg.textMuted} fillOpacity={0.55} />
                 ))
               : null}
 
@@ -170,15 +175,15 @@ export function LineChart({ points, line, color, goal, height = 200, formatY, fo
                   x2={x(shown.t)}
                   y1={PAD.top}
                   y2={PAD.top + innerH}
-                  stroke={colors.textMuted}
+                  stroke={svg.textMuted}
                   strokeWidth={1}
                 />
-                <Circle cx={x(shown.t)} cy={y(shown.y)} r={5} fill={color} stroke={colors.bg} strokeWidth={2} />
+                <Circle cx={x(shown.t)} cy={y(shown.y)} r={5} fill={color} stroke={svg.bg} strokeWidth={2} />
               </>
             ) : (
               <>
                 <Circle cx={x(last.t)} cy={y(last.y)} r={9} fill={color} fillOpacity={0.2} />
-                <Circle cx={x(last.t)} cy={y(last.y)} r={4.5} fill={color} stroke={colors.bg} strokeWidth={2} />
+                <Circle cx={x(last.t)} cy={y(last.y)} r={4.5} fill={color} stroke={svg.bg} strokeWidth={2} />
               </>
             )}
           </Svg>

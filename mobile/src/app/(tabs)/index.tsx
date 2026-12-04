@@ -1,14 +1,14 @@
 import { router, type Href } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Rings } from '@/components/charts/Rings';
 import { Sparkline } from '@/components/charts/Sparkline';
-import { Card, Icon, PressableScale, Screen, Text } from '@/components/ui';
+import { Card, Screen, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { COMEBACK_WEEKS } from '@/domain/comeback';
 import { formatKcal } from '@/domain/nutrition';
 import { formatSigned, formatWeight } from '@/domain/weight';
+import type { BriefLine } from '@/domain/brief';
 import { loadToday, type TodayData } from '@/features/today';
 import { formatDayLong, formatMonthYear, fromDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
@@ -40,7 +40,13 @@ export default function TodayScreen() {
   );
 }
 
+/** Goldener Schnitt: Ring : Legende ≈ 1 : 1,618 der Kartenbreite. */
+const PHI_MINOR = 0.382;
+
 function DayRings({ d }: { d: TodayData }) {
+  const { width } = useWindowDimensions();
+  const inner = Math.min(width, 640) - space.lg * 4; // Bildschirmrand + Kartenpolster
+  const ringSize = Math.round(Math.max(108, Math.min(150, inner * PHI_MINOR)));
   const t = d.targets;
   const goal = d.trainingDays;
   const kcalLeft = t ? t.kcal - d.food.kcal : null;
@@ -48,6 +54,9 @@ function DayRings({ d }: { d: TodayData }) {
   return (
     <View style={styles.hero}>
       <Rings
+        size={ringSize}
+        stroke={Math.round(ringSize * 0.095)}
+        gap={3}
         rings={[
           { progress: t ? d.food.kcal / t.kcal : 0, color: over ? colors.warn : RING.kcal },
           { progress: t ? d.food.proteinG / t.proteinG : 0, color: RING.protein },
@@ -109,42 +118,27 @@ function Legend({ color, label, value, suffix, href }: { color: string; label: s
   );
 }
 
+const LINE_COLOR: Record<BriefLine['kind'], string> = {
+  training: RING.training,
+  food: RING.protein,
+  weight: areas.progress.color,
+};
+
 function BriefCard({ d }: { d: TodayData }) {
   return (
-    <PressableScale
-      accessibilityRole="button"
-      accessibilityHint="Öffnet den Coach"
-      onPress={() => {
-        haptic.select();
-        router.push('/coach');
-      }}
-      style={styles.brief}
-      pressedStyle={{ opacity: 0.9 }}>
-      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" pointerEvents="none">
-        <Defs>
-          <LinearGradient id="brief-bg" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0" stopColor={areas.coach.color} stopOpacity={0.2} />
-            <Stop offset="0.6" stopColor={areas.coach.color} stopOpacity={0.04} />
-            <Stop offset="1" stopColor={areas.coach.color} stopOpacity={0} />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill="url(#brief-bg)" />
-      </Svg>
-      <View style={styles.briefHead}>
-        <Icon name="coach" size={14} color={areas.coach.color} />
-        <Text variant="overline" style={{ color: areas.coach.color }}>
-          Coach
-        </Text>
-      </View>
+    <Card label="Coach" icon="coach" area="coach" onPress={() => router.push('/coach')}>
       <Text variant="title">{d.brief.greeting}</Text>
-      <View style={{ gap: 6 }}>
+      <View style={styles.lines}>
         {d.brief.lines.map((l) => (
-          <Text key={l} variant="callout" style={{ color: colors.text, opacity: 0.85 }}>
-            {l}
-          </Text>
+          <View key={l.kind} style={styles.line}>
+            <View style={[styles.dot, { backgroundColor: LINE_COLOR[l.kind] }]} />
+            <Text variant="callout" style={styles.lineText}>
+              {l.text}
+            </Text>
+          </View>
         ))}
       </View>
-    </PressableScale>
+    </Card>
   );
 }
 
@@ -230,23 +224,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xl,
-    paddingVertical: space.sm,
-    marginTop: -space.sm,
-  },
-  legend: { flex: 1, gap: space.md },
-  legendRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  legendBar: { width: 4, height: 34, borderRadius: 2 },
-  brief: {
+    padding: space.lg,
     backgroundColor: colors.surface,
     borderRadius: radius.card,
     borderCurve: 'continuous',
-    padding: space.lg,
-    gap: space.sm,
-    overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(169, 145, 255, 0.35)',
+    borderColor: colors.border,
   },
-  briefHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  legend: { flex: 1, gap: space.md },
+  legendRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  legendBar: { width: 3, alignSelf: 'stretch', borderRadius: 2 },
+  lines: { gap: space.sm, marginTop: space.xs },
+  line: { flexDirection: 'row', gap: space.md },
+  // Punkt sitzt mittig auf der ersten Textzeile (Zeilenhöhe 20 → 7 px Abstand bei 6 px Punkt).
+  dot: { width: 6, height: 6, borderRadius: 3, marginTop: 7 },
+  lineText: { flex: 1, color: colors.textMuted, lineHeight: 21 },
   weightRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   pill: { paddingHorizontal: space.sm, paddingVertical: 4, borderRadius: radius.pill },
   comebackHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: space.sm },

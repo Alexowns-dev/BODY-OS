@@ -1,6 +1,6 @@
-import { useFocusEffect } from "expo-router";
-import { useCallback } from "react";
-import { Platform, View } from "react-native";
+import { useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
+import { Platform, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedProps,
@@ -9,13 +9,16 @@ import Animated, {
   withDelay,
   withTiming,
   type SharedValue,
-} from "react-native-reanimated";
-import Svg, { Circle } from "react-native-svg";
+} from 'react-native-reanimated';
+import Svg, { Circle } from 'react-native-svg';
+
+import { colors } from '@/theme/tokens';
+import { useResolveColor } from '@/theme/use-color';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 // Im Browser (Vorschau) laufen animierte SVG-Eigenschaften nicht zuverlässig → dort statisch.
-const ANIMATE = Platform.OS !== "web";
+const ANIMATE = Platform.OS !== 'web';
 
 export type Ring = { progress: number; color: string; track?: string };
 
@@ -42,34 +45,16 @@ export function Rings({
     useCallback(() => {
       if (still) return;
       t.set(0);
-      t.set(
-        withDelay(
-          120,
-          withTiming(1, { duration: 900, easing: Easing.out(Easing.cubic) }),
-        ),
-      );
+      t.set(withDelay(120, withTiming(1, { duration: 900, easing: Easing.out(Easing.cubic) })));
     }, [still, t]),
   );
 
   return (
     <View style={{ width: size, height: size }}>
-      <Svg
-        width={size}
-        height={size}
-        style={{ transform: [{ rotate: "-90deg" }] }}
-      >
+      <Svg width={size} height={size} style={{ transform: [{ rotate: '-90deg' }] }}>
         {rings.map((r, i) => {
           const radius = size / 2 - stroke / 2 - i * (stroke + gap);
-          return (
-            <RingArc
-              key={i}
-              cx={size / 2}
-              radius={radius}
-              stroke={stroke}
-              ring={r}
-              t={t}
-            />
-          );
+          return <RingArc key={i} cx={size / 2} radius={radius} stroke={stroke} ring={r} t={t} />;
         })}
       </Svg>
     </View>
@@ -80,7 +65,7 @@ function RingArc({
   cx,
   radius,
   stroke,
-  ring,
+  ring: raw,
   t,
 }: {
   cx: number;
@@ -89,6 +74,8 @@ function RingArc({
   ring: Ring;
   t: SharedValue<number>;
 }) {
+  const r = useResolveColor();
+  const ring = { ...raw, color: r(raw.color), track: r(raw.track ?? colors.track) };
   const circumference = 2 * Math.PI * radius;
   const target = Math.max(0, Math.min(1, ring.progress));
   const props = useAnimatedProps(() => ({
@@ -96,14 +83,7 @@ function RingArc({
   }));
   return (
     <>
-      <Circle
-        cx={cx}
-        cy={cx}
-        r={radius}
-        stroke={ring.track ?? "rgba(255,255,255,0.07)"}
-        strokeWidth={stroke}
-        fill="none"
-      />
+      <Circle cx={cx} cy={cx} r={radius} stroke={ring.track} strokeWidth={stroke} fill="none" />
       {ANIMATE ? (
         <AnimatedCircle
           cx={cx}

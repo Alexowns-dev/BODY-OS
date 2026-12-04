@@ -2,8 +2,11 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Stop, Circle } from 'react-native-svg';
 
+import { useResolveColor } from '@/theme/use-color';
+
 /** Kleine Verlaufslinie ohne Achsen – zeigt nur die Richtung. */
-export function Sparkline({ values, color, height = 52 }: { values: number[]; color: string; height?: number }) {
+export function Sparkline({ values, color: colorProp, height = 52 }: { values: number[]; color: string; height?: number }) {
+  const color = useResolveColor()(colorProp);
   const [width, setWidth] = useState(0);
   const pad = 4;
   let line = '';

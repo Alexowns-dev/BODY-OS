@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
     right: space.lg,
     bottom: space.lg,
     flexDirection: 'row',
-    backgroundColor: 'rgba(28, 33, 31, 0.92)',
+    backgroundColor: colors.tabBar,
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
