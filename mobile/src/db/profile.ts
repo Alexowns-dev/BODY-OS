@@ -7,6 +7,8 @@ import type { Db, SqlParam } from './types.ts';
 const PROFILE_ID = `profile-${LOCAL_USER_ID}`;
 
 export type Profile = {
+  /** Wie der Coach dich anspricht. */
+  name: string | null;
   sex: Sex | null;
   birthYear: number | null;
   heightCm: number | null;
@@ -23,6 +25,7 @@ export type Profile = {
 };
 
 const COLUMNS: Record<keyof Profile, string> = {
+  name: 'display_name',
   sex: 'sex',
   birthYear: 'birth_year',
   heightCm: 'height_cm',
@@ -62,6 +65,11 @@ const RULES: Partial<Record<keyof Profile, Rule>> = {
 
 /** Ändert nur die übergebenen Felder; null löscht einen Wert. */
 export async function updateProfile(db: Db, patch: Partial<Profile>): Promise<void> {
+  if (typeof patch.name === 'string') {
+    const name = patch.name.trim();
+    if (name.length > 30) throw new Error('Name: bitte höchstens 30 Zeichen.');
+    patch = { ...patch, name: name || null };
+  }
   const keys = KEYS.filter((k) => k in patch);
   for (const k of keys) {
     const v = patch[k];

@@ -4,10 +4,9 @@ import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Icon, ModalHeader, Text, type IconName } from '@/components/ui';
-import { DEFAULT_REST_SECONDS, LATEST_VERSION, useDb } from '@/db';
+import { LATEST_VERSION, useDb } from '@/db';
 import { ACTIVITY_LEVELS, formatKcal } from '@/domain/nutrition';
-import { formatClock } from '@/domain/training';
-import { formatSigned, formatWeight } from '@/domain/weight';
+import { formatWeight } from '@/domain/weight';
 import { loadTargets } from '@/features/targets';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
@@ -19,31 +18,42 @@ export default function SettingsScreen() {
   const { data } = useLoad(() => loadTargets(db));
   const p = data?.profile;
   const t = data?.result.ok ? data.result.targets : null;
-  const edit = () => router.push('/profil');
+  const open = (bereich: 'du' | 'ziel' | 'ernaehrung' | 'training') =>
+    router.push({ pathname: '/profil', params: { bereich } });
 
+  const age = p?.birthYear ? `${new Date().getFullYear() - p.birthYear} J.` : null;
   const summary = p
-    ? [
-        p.sex === 'male' ? 'Mann' : p.sex === 'female' ? 'Frau' : null,
-        p.birthYear ? `${new Date().getFullYear() - p.birthYear} Jahre` : null,
-        p.heightCm ? `${Math.round(p.heightCm)} cm` : null,
-        data?.weightKg ? `${formatWeight(data.weightKg)} kg` : null,
-      ]
+    ? [p.sex === 'male' ? 'Mann' : p.sex === 'female' ? 'Frau' : null, age, p.heightCm ? `${Math.round(p.heightCm)} cm` : null]
         .filter(Boolean)
         .join(' · ')
     : '';
+  const activity = ACTIVITY_LEVELS.find((a) => a.value === p?.activity)?.label;
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
       <ModalHeader title="Profil" />
 
-      <Pressable accessibilityRole="button" onPress={edit} style={({ pressed }) => [styles.profile, pressed && { opacity: 0.7 }]}>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          haptic.select();
+          open('du');
+        }}
+        style={({ pressed }) => [styles.profile, pressed && { backgroundColor: colors.surfacePressed }]}>
         <View style={styles.avatar}>
-          <Icon name="settings" size={30} color={areas.today.color} />
+          {p?.name ? (
+            <Text variant="title" style={{ color: areas.today.color }}>
+              {p.name.charAt(0).toUpperCase()}
+            </Text>
+          ) : (
+            <Icon name="settings" size={24} color={areas.today.color} />
+          )}
         </View>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text variant="headline">Dein Comeback</Text>
-          <Text variant="callout" tone="muted">
-            {summary || 'Profil vervollständigen – daraus berechnet die App deine Ziele.'}
+          <Text variant="headline">{p?.name ?? 'Über dich'}</Text>
+          <Text variant="caption" tone="muted" numberOfLines={1}>
+            {[summary, activity ? `Alltag ${activity.toLowerCase()}` : null].filter(Boolean).join(' · ') ||
+              'Name, Körper und Alltag eintragen'}
           </Text>
         </View>
         <Icon name="chevron" size={13} color={colors.textFaint} />
@@ -53,52 +63,53 @@ export default function SettingsScreen() {
         <Row
           icon="flag"
           area="progress"
-          label="Zielgewicht"
-          value={p?.goalWeightKg != null ? `${formatWeight(p.goalWeightKg)} kg` : 'Festlegen'}
-          onPress={edit}
-        />
-        <Row
-          icon="progress"
-          area="progress"
-          label="Tempo"
-          value={p?.weeklyRateKg != null ? `${formatSigned(p.weeklyRateKg)} kg/Woche` : '−0,5 kg/Woche'}
-          onPress={edit}
+          label="Gewichtsziel"
+          value={
+            p?.goalWeightKg != null
+              ? `${formatWeight(p.goalWeightKg)} kg · ${formatRate(p.weeklyRateKg ?? -0.5)}/Wo.`
+              : 'Festlegen'
+          }
+          onPress={() => open('ziel')}
         />
         <Row
           icon="flame"
           area="food"
-          label="Kalorien / Protein"
+          label="Ernährung"
           value={t ? `${formatKcal(t.kcal)} kcal · ${t.proteinG} g` : 'Profil fehlt'}
-          onPress={edit}
+          onPress={() => open(t ? 'ernaehrung' : 'du')}
         />
       </Group>
 
       <Group title="Training">
         <Row
-          icon="today"
+          icon="training"
           area="training"
-          label="Alltag"
-          value={ACTIVITY_LEVELS.find((a) => a.value === p?.activity)?.label ?? 'Festlegen'}
-          onPress={edit}
+          label="Trainingswoche"
+          value={p?.trainingDays ? `${p.trainingDays}× pro Woche` : 'Festlegen'}
+          onPress={() => open('training')}
         />
-        <Row icon="training" area="training" label="Trainingstage" value={p?.trainingDays ? `${p.trainingDays}× pro Woche` : 'Festlegen'} onPress={edit} />
-        <Row icon="timer" area="training" label="Standard-Pause" value={formatClock(p?.restSeconds ?? DEFAULT_REST_SECONDS)} onPress={edit} />
         <Row icon="list" area="training" label="Übungen" value="Katalog" onPress={() => router.push('/uebungen')} />
       </Group>
 
       <Group
         title="Verbindungen"
-        footer="Apple Health braucht eine eigene App-Version statt Expo Go (Apple-Entwicklerkonto). Der Coach braucht einen KI-Zugang über einen sicheren Server.">
-        <Row icon="flame" area="today" label="Apple Health & Watch" value="Schritt 8" />
-        <Row icon="coach" area="coach" label="KI-Coach" value="Schritt 4 + 6" />
+        footer="Beides kommt als Nächstes. Apple Health braucht eine eigene App-Version (Apple-Entwicklerkonto), der Coach einen sicheren Server mit KI-Zugang.">
+        <Row icon="today" area="today" label="Apple Health & Watch" value="Bald" />
+        <Row icon="coach" area="coach" label="KI-Coach" value="Bald" />
       </Group>
 
-      <Group title="Daten" footer="Alles liegt lokal auf diesem iPhone. Cloud-Sync kommt mit dem Login.">
-        <Row icon="database" label="Speicherort" value="Nur dieses Gerät" />
+      <Group title="App" footer="Alles liegt lokal auf diesem iPhone. Cloud-Sync kommt mit dem Login.">
+        <Row icon="database" label="Daten" value="Nur dieses Gerät" />
         <Row icon="database" label="Version" value={`${Constants.expoConfig?.version ?? '–'} · DB ${LATEST_VERSION}`} />
       </Group>
     </ScrollView>
   );
+}
+
+/** −0.75 → „−0,75“ (Tempo-Stufen haben zwei Nachkommastellen). */
+function formatRate(rate: number): string {
+  if (rate === 0) return '±0';
+  return `${rate < 0 ? '−' : '+'}${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(Math.abs(rate))}`;
 }
 
 function Group({ title, footer, children }: { title: string; footer?: string; children: ReactNode }) {
@@ -165,11 +176,19 @@ function Row({
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.lg, paddingBottom: 64, gap: space.xl },
-  profile: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  profile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    padding: space.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.card - 4,
+    borderCurve: 'continuous',
+  },
   avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: areas.today.soft,
     alignItems: 'center',
     justifyContent: 'center',

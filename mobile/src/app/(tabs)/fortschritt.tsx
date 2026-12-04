@@ -79,7 +79,7 @@ export default function ProgressScreen() {
             label="BMI"
             value={height ? formatWeight(bmi(stats.trendKg, height)) : '–'}
             hint={height ? 'vom Trend' : 'Größe fehlt'}
-            onPress={height ? undefined : () => router.push('/profil')}
+            onPress={height ? undefined : () => router.push({ pathname: '/profil', params: { bereich: 'du' } })}
           />
         </View>
       ) : null}
@@ -256,7 +256,7 @@ function GoalTile({
   today: string;
 }) {
   if (goal === null) {
-    return <Tile label="Ziel" value="Festlegen" hint="für Prognose" onPress={() => router.push('/profil')} accent />;
+    return <Tile label="Ziel" value="Festlegen" hint="für Prognose" onPress={() => router.push({ pathname: '/profil', params: { bereich: 'ziel' } })} accent />;
   }
   const eta = goalEta(trendKg, goal, perWeekKg, today);
   const left = Math.abs(trendKg - goal);
@@ -265,7 +265,7 @@ function GoalTile({
       label={`Ziel ${formatWeight(goal)}`}
       value={eta?.weeks === 0 ? 'Erreicht' : `${formatWeight(left)} kg`}
       hint={eta ? (eta.weeks === 0 ? 'Stark.' : `≈ ${formatMonthYear(fromDayKey(eta.day))}`) : 'Tempo fehlt'}
-      onPress={() => router.push('/profil')}
+      onPress={() => router.push({ pathname: '/profil', params: { bereich: 'ziel' } })}
     />
   );
 }

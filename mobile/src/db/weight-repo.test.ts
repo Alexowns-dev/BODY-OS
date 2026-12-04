@@ -66,5 +66,9 @@ describe('Profil', () => {
     assert.equal(p.heightCm, 185);
     await assert.rejects(updateProfile(db, { goalWeightKg: 10 }), /Zielgewicht/);
     await assert.rejects(updateProfile(db, { restSeconds: 5 }), /Pause/);
+    await updateProfile(db, { name: '  Test  ' });
+    assert.equal((await getProfile(db)).name, 'Test');
+    await updateProfile(db, { name: ' ' });
+    assert.equal((await getProfile(db)).name, null);
   });
 });

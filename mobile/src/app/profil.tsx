@@ -1,3 +1,4 @@
+import { useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
@@ -30,6 +31,7 @@ const RESTS = [
 ] as const;
 
 type Form = {
+  name: string;
   sex: Sex | null;
   birthYear: string;
   height: string;
@@ -47,6 +49,7 @@ const str = (n: number | null, digits = 0) =>
 
 function toForm(p: Profile): Form {
   return {
+    name: p.name ?? '',
     sex: p.sex,
     birthYear: str(p.birthYear),
     height: str(p.heightCm),
@@ -60,11 +63,26 @@ function toForm(p: Profile): Form {
   };
 }
 
+export type Bereich = 'du' | 'ziel' | 'ernaehrung' | 'training';
+const TITLES: Record<Bereich, string> = {
+  du: 'Über dich',
+  ziel: 'Gewichtsziel',
+  ernaehrung: 'Ernährung',
+  training: 'Training',
+};
+const isBereich = (v: unknown): v is Bereich => typeof v === 'string' && v in TITLES;
+
 const opt = (s: string) => (s.trim() === '' ? null : parseDecimal(s));
 
-/** Körper, Ziel, Ernährung, Training – alles, woraus die App deine Ziele berechnet. */
+/**
+ * Profil-Bereiche: `?bereich=du|ziel|ernaehrung|training` zeigt genau einen Bereich.
+ * Ohne Parameter: alles auf einer Seite (Einrichtung, z. B. „Ziele berechnen“).
+ */
 export default function ProfileScreen() {
   const db = useDb();
+  const params = useLocalSearchParams<{ bereich?: string }>();
+  const only = isBereich(params.bereich) ? params.bereich : null;
+  const show = (b: Bereich) => only === null || only === b;
   const { data } = useLoad(() => loadTargets(db));
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -91,22 +109,20 @@ export default function ProfileScreen() {
 
   const save = async () => {
     try {
-      const numbers = { birthYear: f.birthYear, height: f.height, goal: f.goal, kcal: f.kcal, protein: f.protein };
+      const numbers = { Geburtsjahr: f.birthYear, Größe: f.height, Zielgewicht: f.goal, Kalorien: f.kcal, Protein: f.protein };
       for (const [k, v] of Object.entries(numbers)) {
         if (v.trim() !== '' && opt(v) === null) throw new Error(`Ungültige Zahl bei „${k}“.`);
       }
-      await updateProfile(db, {
-        sex: f.sex,
-        birthYear: opt(f.birthYear),
-        heightCm: opt(f.height),
-        goalWeightKg: opt(f.goal),
-        activity: f.activity,
-        trainingDays: f.trainingDays === null ? null : Number(f.trainingDays),
-        weeklyRateKg: Number(f.rate),
-        kcalTarget: opt(f.kcal),
-        proteinTargetG: opt(f.protein),
-        restSeconds: Number(f.rest),
-      });
+      const patch: Partial<Profile> = {};
+      if (show('du')) {
+        Object.assign(patch, { name: f.name, sex: f.sex, birthYear: opt(f.birthYear), heightCm: opt(f.height), activity: f.activity });
+      }
+      if (show('ziel')) Object.assign(patch, { goalWeightKg: opt(f.goal), weeklyRateKg: Number(f.rate) });
+      if (show('ernaehrung')) Object.assign(patch, { kcalTarget: opt(f.kcal), proteinTargetG: opt(f.protein) });
+      if (show('training')) {
+        Object.assign(patch, { trainingDays: f.trainingDays === null ? null : Number(f.trainingDays), restSeconds: Number(f.rest) });
+      }
+      await updateProfile(db, patch);
       haptic.success();
       closeModal();
     } catch (e) {
@@ -115,111 +131,142 @@ export default function ProfileScreen() {
     }
   };
 
+  const targetsSummary = preview.ok ? (
+    <View style={styles.targets}>
+      <Target label="Kalorien" value={`${formatKcal(preview.targets.kcal)} kcal`} color={areas.food.color} />
+      <Target label="Protein" value={`${preview.targets.proteinG} g`} color={areas.food.color} />
+      <Target label="KH / Fett" value={`${preview.targets.carbsG} / ${preview.targets.fatG} g`} />
+    </View>
+  ) : (
+    <Text variant="callout" tone="muted">
+      Für deine Ziele fehlt noch: {preview.missing.join(', ')}.
+    </Text>
+  );
+
   return (
     <ScrollView
       style={styles.root}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets>
-      <ModalHeader title="Körper & Ziele" />
+      <ModalHeader title={only ? TITLES[only] : 'Einrichtung'} />
 
-      <Section title="Körper">
-        <Segmented
-          options={[
-            { value: 'male', label: 'Mann' },
-            { value: 'female', label: 'Frau' },
-          ]}
-          value={f.sex ?? ('' as Sex)}
-          onChange={(sex) => set({ sex })}
-          accessibilityLabel="Geschlecht"
-        />
-        <View style={styles.row2}>
-          <NumberField label="Geburtsjahr" value={f.birthYear} onChange={(birthYear) => set({ birthYear })} placeholder="1995" />
-          <NumberField label="Größe" unit="cm" value={f.height} onChange={(height) => set({ height })} placeholder="185" />
-        </View>
-        <Text variant="caption" tone="muted">
-          {data.weightKg ? `Gewicht: ${formatWeight(data.weightKg)} kg (aktueller Trend)` : 'Gewicht: trag es im Fortschritt-Tab ein.'}
-        </Text>
-      </Section>
-
-      <Section title="Alltag & Training">
-        {ACTIVITY_LEVELS.map((a) => {
-          const selected = f.activity === a.value;
-          return (
-            <Pressable
-              key={a.value}
-              accessibilityRole="radio"
-              accessibilityState={{ selected }}
-              onPress={() => {
-                haptic.select();
-                set({ activity: a.value });
-              }}
-              style={[styles.choice, selected && styles.choiceSelected]}>
-              <View style={{ flex: 1 }}>
-                <Text variant="headline">{a.label}</Text>
-                <Text variant="caption" tone="muted">
-                  {a.hint}
-                </Text>
-              </View>
-              <View style={[styles.radio, selected && styles.radioOn]} />
-            </Pressable>
-          );
-        })}
-        <Text variant="overline" tone="muted" style={{ marginTop: space.sm }}>
-          Trainingstage pro Woche
-        </Text>
-        <Segmented
-          options={DAYS.map((d) => ({ value: d, label: d }))}
-          value={f.trainingDays ?? ''}
-          onChange={(trainingDays) => set({ trainingDays })}
-          color={areas.training.color}
-        />
-        <Text variant="overline" tone="muted" style={{ marginTop: space.sm }}>
-          Standard-Pause zwischen Sätzen
-        </Text>
-        <Segmented
-          options={RESTS.map((r) => ({ value: r.value, label: r.label }))}
-          value={f.rest}
-          onChange={(rest) => set({ rest })}
-          color={areas.training.color}
-        />
-      </Section>
-
-      <Section title="Ziel">
-        <NumberField label="Zielgewicht" unit="kg" value={f.goal} onChange={(goal) => set({ goal })} placeholder="z. B. 95" />
-        <Text variant="overline" tone="muted" style={{ marginTop: space.sm }}>
-          Tempo in kg pro Woche
-        </Text>
-        <Segmented options={RATES} value={f.rate} onChange={(rate) => set({ rate })} color={areas.progress.color} />
-        <Text variant="caption" tone="muted">
-          −0,5 kg/Woche ist für die meisten der beste Mix aus Tempo und Durchhalten.
-        </Text>
-      </Section>
-
-      <Section title="Ernährungsziele">
-        {preview.ok ? (
-          <View style={styles.targets}>
-            <Target label="Kalorien" value={`${formatKcal(preview.targets.kcal)} kcal`} color={areas.food.color} />
-            <Target label="Protein" value={`${preview.targets.proteinG} g`} color={areas.food.color} />
-            <Target label="KH / Fett" value={`${preview.targets.carbsG} / ${preview.targets.fatG} g`} />
+      {show('du') ? (
+        <Section title={only ? null : 'Über dich'}>
+          <TextField label="Wie soll der Coach dich nennen?" value={f.name} onChange={(name) => set({ name })} placeholder="Vorname" />
+          <Segmented
+            options={[
+              { value: 'male', label: 'Mann' },
+              { value: 'female', label: 'Frau' },
+            ]}
+            value={f.sex ?? ('' as Sex)}
+            onChange={(sex) => set({ sex })}
+            accessibilityLabel="Geschlecht"
+          />
+          <View style={styles.row2}>
+            <NumberField label="Geburtsjahr" value={f.birthYear} onChange={(birthYear) => set({ birthYear })} placeholder="1995" />
+            <NumberField label="Größe" unit="cm" value={f.height} onChange={(height) => set({ height })} placeholder="185" />
           </View>
-        ) : (
-          <Text variant="callout" tone="muted">
-            Für deine Ziele fehlt noch: {preview.missing.join(', ')}.
-          </Text>
-        )}
-        {preview.ok ? (
           <Text variant="caption" tone="muted">
-            Bedarf ca. {formatKcal(preview.targets.tdee)} kcal (Grundumsatz {formatKcal(preview.targets.bmr)} × Aktivität)
-            {preview.targets.adjustment !== 0 ? `, ${preview.targets.adjustment > 0 ? '+' : '−'}${formatKcal(Math.abs(preview.targets.adjustment))} kcal fürs Tempo` : ''}
-            {preview.targets.capped ? ' – begrenzt, damit du Muskeln und Energie behältst' : ''}. Protein: 2 g pro kg Zielgewicht.
+            {data.weightKg ? `Gewicht: ${formatWeight(data.weightKg)} kg (aktueller Trend, kommt automatisch)` : 'Gewicht: trag es über „Wiegen“ ein.'}
           </Text>
-        ) : null}
-        <View style={styles.row2}>
-          <NumberField label="Eigene kcal" value={f.kcal} onChange={(kcal) => set({ kcal })} placeholder="automatisch" />
-          <NumberField label="Eigenes Protein" unit="g" value={f.protein} onChange={(protein) => set({ protein })} placeholder="automatisch" />
-        </View>
-      </Section>
+          <Text variant="overline" tone="muted" style={{ marginTop: space.sm }}>
+            Dein Alltag (ohne Training)
+          </Text>
+          {ACTIVITY_LEVELS.map((a) => {
+            const selected = f.activity === a.value;
+            return (
+              <Pressable
+                key={a.value}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  haptic.select();
+                  set({ activity: a.value });
+                }}
+                style={[styles.choice, selected && styles.choiceSelected]}>
+                <View style={{ flex: 1 }}>
+                  <Text variant="headline">{a.label}</Text>
+                  <Text variant="caption" tone="muted">
+                    {a.hint}
+                  </Text>
+                </View>
+                <View style={[styles.radio, selected && styles.radioOn]} />
+              </Pressable>
+            );
+          })}
+        </Section>
+      ) : null}
+
+      {show('ziel') ? (
+        <Section title={only ? null : 'Gewichtsziel'}>
+          <NumberField label="Zielgewicht" unit="kg" value={f.goal} onChange={(goal) => set({ goal })} placeholder="z. B. 95" />
+          <Text variant="overline" tone="muted" style={{ marginTop: space.sm }}>
+            Tempo in kg pro Woche
+          </Text>
+          <Segmented options={RATES} value={f.rate} onChange={(rate) => set({ rate })} color={areas.progress.color} />
+          <Text variant="caption" tone="muted">
+            −0,5 kg/Woche ist für die meisten der beste Mix aus Tempo und Durchhalten.
+          </Text>
+          {only === 'ziel' && preview.ok ? (
+            <Text variant="callout" tone="muted">
+              Daraus ergibt sich: <Text variant="callout" style={{ color: areas.food.color, fontWeight: '600' }}>
+                {formatKcal(preview.targets.kcal)} kcal · {preview.targets.proteinG} g Protein
+              </Text>{' '}
+              pro Tag.
+            </Text>
+          ) : null}
+        </Section>
+      ) : null}
+
+      {show('ernaehrung') ? (
+        <Section title={only ? null : 'Ernährung'}>
+          {targetsSummary}
+          {preview.ok ? (
+            <Text variant="caption" tone="muted">
+              Bedarf ca. {formatKcal(preview.targets.tdee)} kcal (Grundumsatz {formatKcal(preview.targets.bmr)} × Alltag)
+              {preview.targets.adjustment !== 0
+                ? `, ${preview.targets.adjustment > 0 ? '+' : '−'}${formatKcal(Math.abs(preview.targets.adjustment))} kcal fürs Tempo`
+                : ''}
+              {preview.targets.capped ? ' – begrenzt, damit du Muskeln und Energie behältst' : ''}. Protein: 2 g pro kg Zielgewicht.
+              Passt sich automatisch an, wenn sich dein Gewicht ändert.
+            </Text>
+          ) : null}
+          <Text variant="overline" tone="muted" style={{ marginTop: space.sm }}>
+            Selbst festlegen (optional)
+          </Text>
+          <View style={styles.row2}>
+            <NumberField label="Kalorien" value={f.kcal} onChange={(kcal) => set({ kcal })} placeholder="automatisch" />
+            <NumberField label="Protein" unit="g" value={f.protein} onChange={(protein) => set({ protein })} placeholder="automatisch" />
+          </View>
+        </Section>
+      ) : null}
+
+      {show('training') ? (
+        <Section title={only ? null : 'Training'}>
+          <Text variant="overline" tone="muted">
+            Trainingstage pro Woche
+          </Text>
+          <Segmented
+            options={DAYS.map((d) => ({ value: d, label: d }))}
+            value={f.trainingDays ?? ''}
+            onChange={(trainingDays) => set({ trainingDays })}
+            color={areas.training.color}
+          />
+          <Text variant="caption" tone="muted">
+            Danach richtet der Coach deine Woche aus – und weiß, wann ein Ruhetag dran ist.
+          </Text>
+          <Text variant="overline" tone="muted" style={{ marginTop: space.sm }}>
+            Standard-Pause zwischen Sätzen
+          </Text>
+          <Segmented
+            options={RESTS.map((r) => ({ value: r.value, label: r.label }))}
+            value={f.rest}
+            onChange={(rest) => set({ rest })}
+            color={areas.training.color}
+          />
+        </Section>
+      ) : null}
 
       {error ? (
         <Text variant="callout" tone="danger">
@@ -231,12 +278,14 @@ export default function ProfileScreen() {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children }: { title: string | null; children: ReactNode }) {
   return (
     <View style={styles.section}>
-      <Text variant="overline" tone="muted">
-        {title}
-      </Text>
+      {title ? (
+        <Text variant="overline" tone="muted">
+          {title}
+        </Text>
+      ) : null}
       {children}
     </View>
   );
@@ -251,6 +300,29 @@ function Target({ label, value, color }: { label: string; value: string; color?:
       <Text variant="caption" tone="muted">
         {label}
       </Text>
+    </View>
+  );
+}
+
+function TextField(props: { label: string; value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <View style={styles.field}>
+      <Text variant="caption" tone="muted">
+        {props.label}
+      </Text>
+      <View style={styles.inputRow}>
+        <TextInput
+          value={props.value}
+          onChangeText={props.onChange}
+          placeholder={props.placeholder}
+          placeholderTextColor={colors.textFaint}
+          autoCapitalize="words"
+          autoCorrect={false}
+          maxLength={30}
+          accessibilityLabel={props.label}
+          style={styles.input}
+        />
+      </View>
     </View>
   );
 }
