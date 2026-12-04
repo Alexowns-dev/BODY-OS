@@ -55,6 +55,7 @@ export const icons = {
   table: { ios: 'tablecells', android: 'table_chart', web: 'table_chart' },
   bell: { ios: 'bell.fill', android: 'notifications', web: 'notifications' },
   shield: { ios: 'lock.shield', android: 'shield', web: 'shield' },
+  alert: { ios: 'exclamationmark.circle', android: 'error', web: 'error' },
 } as const satisfies Record<string, Exclude<SymbolName, string>>;
 
 export type IconName = keyof typeof icons;
