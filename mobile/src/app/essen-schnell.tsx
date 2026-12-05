@@ -70,7 +70,7 @@ export default function QuickAdd() {
       haptic.success();
       router.replace({ pathname: '/essen-menge', params: { foodId, meal, day } });
     } catch (e) {
-      haptic.impact();
+      haptic.error();
       setError(e instanceof Error ? e.message : String(e));
     }
   };

@@ -2,19 +2,23 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Button, Card, EmptyState, Icon, Screen, Sheet, Text } from '@/components/ui';
+import { Button, Card, EmptyState, Group, Icon, Row, Screen, Sheet, SkeletonList, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { getPlan } from '@/db/plan';
 import { deleteTemplate, listTemplates, type TemplateSummary } from '@/db/templates';
 import { getActiveWorkoutId, getWorkout, listWorkouts, startWorkout } from '@/db/workouts';
-import { formatDuration, formatKg } from '@/domain/training';
 import { formatDayShort, formatTime } from '@/lib/date';
+import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
-import { areas, colors, radius, space } from '@/theme/tokens';
+import { colors, space } from '@/theme/tokens';
+
+/** So viele Einheiten zeigt der Verlauf, bevor „Alle anzeigen“ kommt. */
+const HISTORY_PREVIEW = 3;
 
 export default function TrainingScreen() {
   const db = useDb();
   const [templateSheet, setTemplateSheet] = useState<TemplateSummary | null>(null);
+  const [allHistory, setAllHistory] = useState(false);
 
   const { data, reload } = useLoad(async () => {
     const activeId = await getActiveWorkoutId(db);
@@ -30,8 +34,16 @@ export default function TrainingScreen() {
   const open = (id: string) => router.push({ pathname: '/einheit/[id]', params: { id } });
   const start = async (templateId?: string) => open(await startWorkout(db, { templateId }));
 
+  const busy = !!data?.active;
+  const plan = data?.plan ?? null;
+  const next = plan?.next ?? null;
+  const others = plan ? plan.sessions.filter((s) => s.templateId !== next?.templateId) : [];
+  const history = data ? (allHistory ? data.history : data.history.slice(0, HISTORY_PREVIEW)) : [];
+
   return (
     <Screen title="Training" area="training">
+      {!data ? <SkeletonList heights={[170, 150, 110]} /> : null}
+
       {data?.active ? (
         <Card label="Läuft gerade" icon="timer" area="training">
           <Text variant="title">{data.active.title}</Text>
@@ -39,75 +51,49 @@ export default function TrainingScreen() {
             Gestartet {formatTime(new Date(data.active.startedAt))} Uhr ·{' '}
             {data.active.exercises.flatMap((e) => e.sets).filter((s) => s.completed).length} Sätze erledigt
           </Text>
-          <View style={{ marginTop: space.sm }}>
+          <View style={styles.action}>
             <Button title="Weiter trainieren" icon="play" onPress={() => open(data.active!.id)} />
           </View>
         </Card>
       ) : null}
 
-      {data?.plan ? (
+      {plan && next ? (
         <>
-          <View style={styles.planHead}>
-            <Text variant="overline" tone="muted" style={{ flex: 1 }} numberOfLines={1}>
-              Dein Plan · {data.plan.name}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={8}
-              onPress={() => router.push({ pathname: '/plan-bearbeiten', params: { id: data.plan!.id } })}>
-              <Text variant="callout" tone="accent">
-                Bearbeiten
-              </Text>
-            </Pressable>
-          </View>
-          {data.plan.sessions.map((p) => {
-            const next = p.templateId === data.plan!.next.templateId;
-            return (
-              <Pressable
-                key={p.templateId}
-                accessibilityRole="button"
-                accessibilityLabel={`${p.name} starten`}
-                disabled={!!data.active}
-                onPress={() => start(p.templateId)}
-                style={({ pressed }) => [
-                  styles.template,
-                  next && styles.next,
-                  data.active && { opacity: 0.5 },
-                  pressed && styles.pressed,
-                ]}>
-                <View style={styles.templateMain}>
-                  <View style={styles.titleRow}>
-                    <Text variant="headline">{p.name}</Text>
-                    {next ? (
-                      <View style={styles.nextPill}>
-                        <Text variant="caption" style={{ color: areas.training.color }}>
-                          Als Nächstes
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text variant="caption" tone="muted" numberOfLines={2}>
-                    {p.exerciseNames.join(' · ')}
-                  </Text>
-                </View>
-                <View style={[styles.play, !next && styles.playQuiet]}>
-                  <Icon name="play" size={16} color={next ? colors.onAccent : colors.textMuted} />
-                </View>
-              </Pressable>
-            );
-          })}
-          <Pressable accessibilityRole="button" onPress={() => router.push('/plaene')} style={styles.switch} hitSlop={4}>
+          {/* Die nächste Einheit ist die eine Entscheidung auf diesem Screen – groß, ruhig, ein Knopf. */}
+          <Card label="Als Nächstes" icon="training" area="training" style={busy && styles.dimmed}>
+            <Text variant="title">{next.name}</Text>
             <Text variant="callout" tone="muted">
-              Anderen Plan wählen oder neu erstellen
+              {sessionMeta(next.exerciseNames.length, next.minutes)}
             </Text>
-            <Icon name="chevron" size={12} color={colors.textFaint} />
-          </Pressable>
+            <View style={styles.action}>
+              <Button title="Starten" icon="play" disabled={busy} onPress={() => start(next.templateId)} />
+            </View>
+          </Card>
+
+          <Group
+            title={plan.name}
+            action={{
+              label: 'Bearbeiten',
+              onPress: () => router.push({ pathname: '/plan-bearbeiten', params: { id: plan.id } }),
+            }}>
+            {others.map((s) => (
+              <ItemRow
+                key={s.templateId}
+                title={s.name}
+                meta={`${s.minutes} Min`}
+                accessibilityLabel={`${s.name} starten`}
+                disabled={busy}
+                trailing="play"
+                onPress={() => start(s.templateId)}
+              />
+            ))}
+          </Group>
         </>
-      ) : data ? (
+      ) : data && !busy ? (
         <Card label="Trainingsplan" icon="plan" area="training">
           <Text variant="headline">Mit Plan trainierst du gezielter</Text>
           <Text variant="callout" tone="muted">
-            Feste Übungen und Wiederholungsziele – die Gewichte steigen automatisch mit. Verpasste Tage verschieben einfach die Reihenfolge.
+            Feste Übungen, die Gewichte steigen automatisch mit. Verpasste Tage verschieben nur die Reihenfolge.
           </Text>
           <View style={styles.choices}>
             <View style={{ flex: 1 }}>
@@ -120,92 +106,61 @@ export default function TrainingScreen() {
         </Card>
       ) : null}
 
-      {data && !data.active ? (
-        <Button
-          title={data.plan ? 'Freies Training' : 'Leeres Training starten'}
-          variant={data.plan ? 'secondary' : 'primary'}
-          icon={data.plan ? 'plus' : 'play'}
-          onPress={() => start()}
-        />
+      {data ? (
+        <Group>
+          {!busy ? <Row icon="plus" area="training" label="Freies Training" value="" onPress={() => start()} /> : null}
+          <Row icon="list" label="Alle Übungen" value="" onPress={() => router.push('/uebungen')} />
+          {plan ? <Row icon="plan" label="Plan wechseln" value="" onPress={() => router.push('/plaene')} /> : null}
+        </Group>
       ) : null}
 
       {data?.templates.length ? (
-        <>
-          <SectionTitle>Eigene Vorlagen</SectionTitle>
+        <Group title="Eigene Vorlagen">
           {data.templates.map((t) => (
-            // Geschwister statt verschachtelter Buttons (im Web ungültiges HTML).
-            <View key={t.id} style={[styles.template, data.active && { opacity: 0.5 }]}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityHint="Startet ein Training mit dieser Vorlage"
-                disabled={!!data.active}
-                onPress={() => start(t.id)}
-                onLongPress={() => setTemplateSheet(t)}
-                style={({ pressed }) => [styles.templateMain, pressed && { opacity: 0.7 }]}>
-                <Text variant="headline">{t.name}</Text>
-                <Text variant="caption" tone="muted" numberOfLines={2}>
-                  {t.exerciseNames.join(' · ')}
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Optionen für ${t.name}`}
-                hitSlop={10}
-                onPress={() => setTemplateSheet(t)}>
-                <Icon name="more" size={20} color={colors.textMuted} />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${t.name} starten`}
-                disabled={!!data.active}
-                hitSlop={8}
-                onPress={() => start(t.id)}
-                style={({ pressed }) => [styles.play, pressed && { opacity: 0.7 }]}>
-                <Icon name="play" size={16} color={colors.onAccent} />
-              </Pressable>
-            </View>
+            <ItemRow
+              key={t.id}
+              title={t.name}
+              meta={`${t.exerciseNames.length} ${t.exerciseNames.length === 1 ? 'Übung' : 'Übungen'}`}
+              accessibilityLabel={`${t.name} starten`}
+              accessibilityHint="Startet ein Training mit dieser Vorlage. Lange drücken für Optionen."
+              disabled={busy}
+              trailing="play"
+              onPress={() => start(t.id)}
+              onLongPress={() => setTemplateSheet(t)}
+            />
           ))}
-        </>
+        </Group>
       ) : null}
 
-      <SectionTitle>Verlauf</SectionTitle>
       {data && data.history.length === 0 ? (
-        <Card>
+        <Card label="Verlauf" icon="history" area="training">
           <EmptyState
             area="training"
             icon="history"
             title="Noch keine Einheit"
-            message="Nach deinem ersten Training findest du hier jede Einheit. Speichere sie als Vorlage, um sie mit einem Tap zu wiederholen."
+            message="Nach deinem ersten Training steht hier jede Einheit."
           />
         </Card>
       ) : null}
-      {data?.history.map((w) => (
-        <Pressable
-          key={w.id}
-          accessibilityRole="button"
-          onPress={() => router.push({ pathname: '/verlauf/[id]', params: { id: w.id } })}
-          style={({ pressed }) => [styles.historyRow, pressed && styles.pressed]}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text variant="headline">{w.title}</Text>
-            <Text variant="caption" tone="muted">
-              {formatDayShort(new Date(w.startedAt))} · {formatDuration(w.durationS)} · {w.setCount} Sätze
-              {w.volumeKg > 0 ? ` · ${formatKg(Math.round(w.volumeKg))} kg` : ''}
-            </Text>
-          </View>
-          <Icon name="chevron" size={14} color={colors.textFaint} />
-        </Pressable>
-      ))}
-
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => router.push('/uebungen')}
-        style={({ pressed }) => [styles.historyRow, pressed && styles.pressed]}>
-        <Icon name="list" size={18} color={colors.textMuted} />
-        <Text variant="body" style={{ flex: 1 }}>
-          Alle Übungen
-        </Text>
-        <Icon name="chevron" size={14} color={colors.textFaint} />
-      </Pressable>
+      {history.length > 0 ? (
+        <Group
+          title="Verlauf"
+          action={
+            data && data.history.length > HISTORY_PREVIEW
+              ? { label: allHistory ? 'Weniger' : 'Alle anzeigen', onPress: () => setAllHistory((v) => !v) }
+              : undefined
+          }>
+          {history.map((w) => (
+            <ItemRow
+              key={w.id}
+              title={w.title}
+              meta={formatDayShort(new Date(w.startedAt))}
+              trailing="chevron"
+              onPress={() => router.push({ pathname: '/verlauf/[id]', params: { id: w.id } })}
+            />
+          ))}
+        </Group>
+      ) : null}
 
       <Sheet
         visible={!!templateSheet}
@@ -227,52 +182,72 @@ export default function TrainingScreen() {
   );
 }
 
-function SectionTitle({ children }: { children: string }) {
+function sessionMeta(exercises: number, minutes: number) {
+  return `${exercises} ${exercises === 1 ? 'Übung' : 'Übungen'} · ca. ${minutes} Min`;
+}
+
+/** Listenzeile: Titel links, eine knappe Angabe rechts, dahinter ein leises Symbol. */
+function ItemRow({
+  title,
+  meta,
+  trailing,
+  onPress,
+  onLongPress,
+  disabled,
+  accessibilityLabel,
+  accessibilityHint,
+}: {
+  title: string;
+  meta: string;
+  trailing: 'play' | 'chevron';
+  onPress: () => void;
+  onLongPress?: () => void;
+  disabled?: boolean;
+  accessibilityLabel?: string;
+  accessibilityHint?: string;
+}) {
   return (
-    <Text variant="overline" tone="muted" style={styles.section}>
-      {children}
-    </Text>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
+      disabled={disabled}
+      onPress={() => {
+        haptic.select();
+        onPress();
+      }}
+      onLongPress={onLongPress}
+      style={({ pressed }) => [styles.row, disabled && styles.dimmed, pressed && styles.pressed]}>
+      <Text variant="body" numberOfLines={1} style={styles.rowTitle}>
+        {title}
+      </Text>
+      <Text variant="callout" tone="muted" numberOfLines={1}>
+        {meta}
+      </Text>
+      {trailing === 'play' ? (
+        <View style={styles.play}>
+          <Icon name="play" size={12} color={colors.textMuted} />
+        </View>
+      ) : (
+        <Icon name="chevron" size={13} color={colors.textFaint} />
+      )}
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  section: { marginTop: space.md, marginLeft: space.xs },
-  template: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingRight: space.lg,
-    borderRadius: radius.card,
-    backgroundColor: colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  templateMain: { flex: 1, gap: 2, padding: space.lg, paddingRight: 0 },
-  next: { borderColor: areas.training.color },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  nextPill: { paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: areas.training.soft },
-  playQuiet: { backgroundColor: colors.surface2 },
-  planHead: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.md, marginHorizontal: space.xs },
+  action: { marginTop: space.sm },
   choices: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
-  switch: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: space.sm },
+  dimmed: { opacity: 0.5 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingHorizontal: space.lg },
+  rowTitle: { flex: 1 },
+  pressed: { backgroundColor: colors.surfacePressed },
   play: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.pill,
-    backgroundColor: colors.accent,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.surface2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  historyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.md,
-    paddingHorizontal: space.lg,
-    borderRadius: radius.card,
-    backgroundColor: colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  pressed: { backgroundColor: colors.surfacePressed },
 });

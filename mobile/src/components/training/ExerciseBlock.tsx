@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 
 import { Icon, Text } from '@/components/ui';
-import type { Progression } from '@/domain/training';
+import { formatKg, type Progression } from '@/domain/training';
 import type { SetPatch, WorkoutExercise, WorkoutSet } from '@/db/workouts';
 import { haptic } from '@/lib/haptics';
 import { areas, colors, motion, radius, space } from '@/theme/tokens';
@@ -24,6 +24,9 @@ type Props = {
   onSetOptions?: (set: WorkoutSet) => void;
   onAddSet?: () => void;
   onOptions?: () => void;
+  /** Vorgeschlagene Aufwärmsätze (leer = keine nötig). */
+  warmups?: { weightKg: number; reps: number }[];
+  onAddWarmups?: () => void;
 };
 
 export function ExerciseBlock({
@@ -37,6 +40,8 @@ export function ExerciseBlock({
   onSetOptions,
   onAddSet,
   onOptions,
+  warmups = [],
+  onAddWarmups,
 }: Props) {
   const [labelA, labelB] = COLUMN_LABELS[exercise.tracking];
   const prevWork = previous.filter((s) => s.setType === 'work');
@@ -46,6 +51,10 @@ export function ExerciseBlock({
     (acc, s) => [...acc, (acc[acc.length - 1] ?? 0) + (s.setType === 'work' ? 1 : 0)],
     [],
   );
+
+  // Nur anbieten, solange noch nichts erledigt und kein Aufwärmsatz da ist.
+  const offerWarmup =
+    !readOnly && !!onAddWarmups && warmups.length > 0 && !exercise.sets.some((s) => s.completed || s.setType === 'warmup');
 
   return (
     <Animated.View
@@ -77,6 +86,25 @@ export function ExerciseBlock({
           </Pressable>
         ) : null}
       </View>
+
+      {offerWarmup ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Aufwärmsätze hinzufügen: ${warmups.map((w) => `${formatKg(w.weightKg)} Kilo mal ${w.reps}`).join(', ')}`}
+          onPress={() => {
+            haptic.select();
+            onAddWarmups?.();
+          }}
+          style={({ pressed }) => [styles.warmup, pressed && { opacity: 0.7 }]}>
+          <Icon name="flame" size={13} color={colors.warn} />
+          <Text variant="caption" tone="muted" numberOfLines={1} style={{ flex: 1 }}>
+            Aufwärmen: {warmups.map((w) => `${formatKg(w.weightKg)} × ${w.reps}`).join(' · ')}
+          </Text>
+          <Text variant="caption" tone="accent" style={{ fontWeight: '600' }}>
+            Hinzufügen
+          </Text>
+        </Pressable>
+      ) : null}
 
       <View style={styles.columns}>
         {/* Etwas breiter als die Spalte (negativer Rand), damit „SATZ“ nicht umbricht. */}
@@ -150,9 +178,18 @@ export function ExerciseBlock({
 }
 
 const styles = StyleSheet.create({
+  warmup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingVertical: space.sm,
+    paddingHorizontal: space.md,
+    borderRadius: radius.field,
+    backgroundColor: colors.warnSoft,
+  },
   setLabel: { width: SET_ROW_COLUMNS.badge + 12, marginHorizontal: -6, textAlign: 'center', letterSpacing: 0.4 },
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glass,
     borderRadius: radius.card,
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,

@@ -27,7 +27,7 @@ export function Segmented<T extends string>({ options, value, onChange, color = 
             accessibilityState={{ selected }}
             onPress={() => {
               if (selected) return;
-              haptic.select();
+              haptic.tick();
               onChange(o.value);
             }}
             style={[styles.item, selected && { backgroundColor: colors.surfacePressed }]}>

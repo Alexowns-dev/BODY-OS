@@ -325,7 +325,15 @@ UPDATE workout_templates SET plan_id = 'plan_' || plan_key
   WHERE plan_key IS NOT NULL AND 'plan_' || plan_key IN (SELECT id FROM training_plans);
 `;
 
-export const migrations: readonly string[] = [v1, v2, v3, v4, v5];
+// Indizes für Abfragen, die mit den Jahren wachsen: „letztes Mal“, Bestwerte und Übungsverlauf
+// suchen nach Übung, Portionen und Vorschläge nach Lebensmittel – ohne diese Indizes wird jedes Mal
+// die ganze Tabelle durchlaufen.
+const v6 = `
+CREATE INDEX idx_workout_sets_by_exercise ON workout_sets (exercise_id, completed);
+CREATE INDEX idx_food_entries_by_food ON food_entries (food_id, eaten_at);
+`;
+
+export const migrations: readonly string[] = [v1, v2, v3, v4, v5, v6];
 
 export const LATEST_VERSION = migrations.length;
 

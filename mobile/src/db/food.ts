@@ -1,4 +1,5 @@
-import { forAmount, sumNutrients, type FoodDraft, type Meal, type Nutrients, type Per100 } from '../domain/nutrition.ts';
+import type { DayNutrition } from '../domain/insight.ts';
+import { forAmount, mealScore, pickUsualCombo, sumNutrients, type FoodDraft, type Meal, type Nutrients, type Per100 } from '../domain/nutrition.ts';
 import { newId, nowIso } from '../lib/id.ts';
 import { LOCAL_USER_ID } from './constants.ts';
 import type { Db, SqlParam } from './types.ts';
@@ -14,7 +15,12 @@ export type Food = {
   /** 'seed' = Grundnahrungsmittel, 'off' = Open Food Facts, sonst eigenes. */
   kind: 'basic' | 'off' | 'custom';
   lastAmountG: number | null;
+  /** Gemerkte Portion für die gewählte Mahlzeit (nur aus `foodsForMeal`). */
+  usual?: Portion;
 };
+
+/** Eine gemerkte Menge, z. B. 150 g als „1 Apfel“. */
+export type Portion = { grams: number; label: string | null };
 
 export type FoodEntry = Nutrients & {
   id: string;
@@ -93,6 +99,64 @@ export async function searchFoods(db: Db, query: string, limit = 30): Promise<Fo
     .sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name, 'de'))
     .slice(0, limit)
     .map((x) => toFood(x.r));
+}
+
+/**
+ * Vorschläge für eine Mahlzeit (letzte 90 Tage): was du zu dieser Mahlzeit oft isst, zuerst –
+ * jeweils mit der Menge, die du dabei zuletzt genommen hast.
+ */
+export async function foodsForMeal(db: Db, meal: Meal, today: string, limit = 12): Promise<Food[]> {
+  const since = new Date(Date.parse(`${today}T12:00:00Z`) - 90 * 86_400_000).toISOString().slice(0, 10);
+  const rows = await db.getAllAsync<
+    FoodRow & { uses_meal: number; uses_all: number; last_day: string; meal_amount: number | null; meal_label: string | null }
+  >(
+    `SELECT ${FOOD_COLUMNS}, s.uses_meal, s.uses_all, s.last_day,
+       (SELECT e.amount_g FROM food_entries e WHERE e.food_id = f.id AND e.deleted_at IS NULL AND e.meal = ?
+        ORDER BY e.eaten_at DESC LIMIT 1) AS meal_amount,
+       (SELECT e.portion_label FROM food_entries e WHERE e.food_id = f.id AND e.deleted_at IS NULL AND e.meal = ?
+        ORDER BY e.eaten_at DESC LIMIT 1) AS meal_label
+     FROM foods f
+     JOIN (SELECT food_id, SUM(CASE WHEN meal = ? THEN 1 ELSE 0 END) AS uses_meal, COUNT(*) AS uses_all, MAX(day) AS last_day
+           FROM food_entries WHERE user_id = ? AND deleted_at IS NULL AND food_id IS NOT NULL AND day >= ?
+           GROUP BY food_id) s ON s.food_id = f.id
+     WHERE f.deleted_at IS NULL`,
+    [meal, meal, meal, LOCAL_USER_ID, since],
+  );
+  const dayMs = (d: string) => Date.parse(`${d}T12:00:00Z`);
+  return rows
+    .map((r) => ({
+      r,
+      score: mealScore({
+        usesMeal: r.uses_meal,
+        usesAll: r.uses_all,
+        daysSinceLast: Math.round((dayMs(today) - dayMs(r.last_day)) / 86_400_000),
+      }),
+    }))
+    .sort((a, b) => b.score - a.score || b.r.last_day.localeCompare(a.r.last_day) || a.r.name.localeCompare(b.r.name, 'de'))
+    .slice(0, limit)
+    .map(({ r }) => {
+      const food = toFood(r);
+      if (r.meal_amount != null) food.usual = { grams: r.meal_amount, label: r.meal_label };
+      else if (r.last_amount != null) food.usual = { grams: r.last_amount, label: null };
+      return food;
+    });
+}
+
+/**
+ * Zuletzt genommene Menge je Mahlzeit und insgesamt – damit die Mengenauswahl gleich richtig vorbelegt ist.
+ */
+export async function lastPortions(db: Db, foodId: string): Promise<{ byMeal: Partial<Record<Meal, Portion>>; last: Portion | null }> {
+  const rows = await db.getAllAsync<{ meal: Meal; amount_g: number | null; portion_label: string | null }>(
+    `SELECT meal, amount_g, portion_label FROM food_entries
+     WHERE food_id = ? AND deleted_at IS NULL AND amount_g IS NOT NULL ORDER BY eaten_at DESC LIMIT 60`,
+    [foodId],
+  );
+  const byMeal: Partial<Record<Meal, Portion>> = {};
+  for (const r of rows) {
+    if (r.amount_g != null && !byMeal[r.meal]) byMeal[r.meal] = { grams: r.amount_g, label: r.portion_label };
+  }
+  const first = rows[0];
+  return { byMeal, last: first?.amount_g != null ? { grams: first.amount_g, label: first.portion_label } : null };
 }
 
 /** Zuletzt gegessene Lebensmittel (ohne Doppelungen), neueste zuerst. */
@@ -257,6 +321,43 @@ export async function addFoodEntry(
   return id;
 }
 
+export type UsualMeal = {
+  items: { foodId: string; name: string; grams: number; portionLabel: string | null; kcal: number }[];
+  kcal: number;
+  /** An so vielen Tagen der letzten 30 gegessen. */
+  days: number;
+};
+
+/** Die übliche Kombination für eine Mahlzeit (letzte 30 Tage), jeweils mit der zuletzt gegessenen Menge. */
+export async function usualMeal(db: Db, meal: Meal, today: string): Promise<UsualMeal | null> {
+  const since = new Date(Date.parse(`${today}T12:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10);
+  const rows = await db.getAllAsync<{ day: string; food_id: string; name: string; amount_g: number; portion_label: string | null; kcal: number }>(
+    `SELECT day, food_id, name, amount_g, portion_label, kcal FROM food_entries
+     WHERE user_id = ? AND meal = ? AND deleted_at IS NULL AND food_id IS NOT NULL AND amount_g IS NOT NULL
+       AND day >= ? AND day < ?
+     ORDER BY eaten_at DESC`,
+    [LOCAL_USER_ID, meal, since, today],
+  );
+  const byDay = new Map<string, string[]>();
+  for (const r of rows) byDay.set(r.day, [...(byDay.get(r.day) ?? []), r.food_id]);
+  const combo = pickUsualCombo([...byDay].map(([day, foodIds]) => ({ day, foodIds })));
+  if (!combo) return null;
+  // Neueste Zeile je Lebensmittel = zuletzt gegessene Menge.
+  const items = combo.foodIds.map((id) => {
+    const r = rows.find((x) => x.food_id === id)!;
+    return { foodId: id, name: r.name, grams: r.amount_g, portionLabel: r.portion_label, kcal: r.kcal };
+  });
+  return { items, kcal: items.reduce((n, x) => n + x.kcal, 0), days: combo.days };
+}
+
+/** Übliche Mahlzeit in einem Rutsch eintragen. */
+export async function addUsualMeal(db: Db, usual: UsualMeal, day: string, meal: Meal): Promise<number> {
+  await db.withTransactionAsync(async () => {
+    for (const x of usual.items) await addFoodEntry(db, { foodId: x.foodId, grams: x.grams, meal, day, portionLabel: x.portionLabel });
+  });
+  return usual.items.length;
+}
+
 /** Schnelleintrag nur mit Kalorien (und optional Protein) – wenn es schnell gehen muss. */
 export async function addQuickEntry(
   db: Db,
@@ -335,4 +436,22 @@ export async function loggedDays(db: Db, fromDay: string): Promise<Set<string>> 
     [LOCAL_USER_ID, fromDay],
   );
   return new Set(rows.map((r) => r.day));
+}
+
+/** Tagessummen je Mahlzeit im Zeitraum [fromDay, toDay) – Grundlage für die Wochenanalyse des Coaches. */
+export async function nutritionByDay(db: Db, fromDay: string, toDay: string): Promise<DayNutrition[]> {
+  const rows = await db.getAllAsync<{ day: string; meal: Meal; kcal: number; protein_g: number }>(
+    `SELECT day, meal, SUM(kcal) AS kcal, SUM(protein_g) AS protein_g FROM food_entries
+     WHERE user_id = ? AND day >= ? AND day < ? AND deleted_at IS NULL GROUP BY day, meal ORDER BY day`,
+    [LOCAL_USER_ID, fromDay, toDay],
+  );
+  const days = new Map<string, DayNutrition>();
+  for (const r of rows) {
+    const d = days.get(r.day) ?? { day: r.day, kcal: 0, proteinG: 0, meals: {} };
+    d.kcal += r.kcal;
+    d.proteinG += r.protein_g;
+    d.meals[r.meal] = { kcal: r.kcal, proteinG: r.protein_g };
+    days.set(r.day, d);
+  }
+  return [...days.values()];
 }

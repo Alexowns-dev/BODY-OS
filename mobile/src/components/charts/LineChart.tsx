@@ -86,7 +86,7 @@ export function LineChart({ points, line, color: colorProp, goal, height = 200, 
     for (let i = 1; i < series.length; i++) {
       if (Math.abs(x(series[i].t) - px) < Math.abs(x(series[best].t) - px)) best = i;
     }
-    if (best !== active) haptic.select();
+    if (best !== active) haptic.tick();
     setActive(best);
   };
 
@@ -108,7 +108,8 @@ export function LineChart({ points, line, color: colorProp, goal, height = 200, 
           </>
         ) : (
           <Text variant="caption" tone="faint">
-            Antippen oder ziehen zum Ablesen
+            {/* Ruhiger Zeitraum statt Bedienhinweis – Ablesen per Antippen/Ziehen findet man von selbst. */}
+            {formatT(t0)} – {formatT(t1)}
           </Text>
         )}
       </View>

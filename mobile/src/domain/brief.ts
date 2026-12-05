@@ -31,7 +31,7 @@ export type BriefInput = {
 export type BriefLine = { kind: 'training' | 'food' | 'weight'; text: string };
 export type Brief = { greeting: string; lines: BriefLine[] };
 
-function greeting(hour: number, name: string | null): string {
+export function greeting(hour: number, name: string | null): string {
   const base = hour < 5 ? 'Späte Runde' : hour < 11 ? 'Guten Morgen' : hour < 17 ? 'Hallo' : 'Guten Abend';
   return name ? `${base}, ${name}.` : `${base}.`;
 }

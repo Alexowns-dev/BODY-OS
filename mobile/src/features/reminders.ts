@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 
 import type { Db } from '@/db';
 import { listEntries } from '@/db/food';
-import { listWeights } from '@/db/weights';
+import { latestWeight } from '@/db/weights';
 import { sumNutrients } from '@/domain/nutrition';
 import { DEFAULT_REMINDERS, foodLoggedEnough, planReminders, type ReminderSettings } from '@/domain/reminders';
 import { toDayKey } from '@/lib/date';
@@ -65,10 +65,10 @@ async function doSync(db: Db, now: Date) {
   if (!(await N.getPermissionsAsync()).granted) return;
 
   const today = toDayKey(now);
-  const [weights, entries, t] = await Promise.all([listWeights(db), listEntries(db, today), loadTargets(db)]);
+  const [latest, entries, t] = await Promise.all([latestWeight(db), listEntries(db, today), loadTargets(db)]);
   const food = sumNutrients(entries);
   const plan = planReminders(settings, now, {
-    weighedToday: weights.some((w) => w.day === today),
+    weighedToday: latest?.day === today,
     foodLoggedEnough: foodLoggedEnough(entries.length, food.kcal, t.result.ok ? t.result.targets.kcal : null),
   });
   for (const r of plan) {

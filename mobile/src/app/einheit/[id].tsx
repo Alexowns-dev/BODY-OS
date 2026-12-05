@@ -11,6 +11,7 @@ import { DEFAULT_REST_SECONDS, useDb } from '@/db';
 import { getProfile } from '@/db/profile';
 import {
   addSet,
+  addWarmups,
   completeSet,
   deleteSet,
   discardWorkout,
@@ -24,7 +25,7 @@ import {
   type WorkoutExercise,
   type WorkoutSet,
 } from '@/db/workouts';
-import { formatClock, suggestNext, type PersonalRecord, type SetType } from '@/domain/training';
+import { formatClock, suggestNext, warmupPlan, type PersonalRecord, type SetType } from '@/domain/training';
 import { restTimer } from '@/features/rest-timer';
 import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space, touch } from '@/theme/tokens';
@@ -131,17 +132,25 @@ export default function WorkoutScreen() {
 
           {workout.exercises.map((ex) => {
             const prev = previous?.[ex.exerciseId] ?? [];
+            const progression = suggestNext(
+              prev.map(toLogged),
+              ex.repMin !== null && ex.repMax !== null ? { repMin: ex.repMin, repMax: ex.repMax, stepKg: ex.stepKg } : undefined,
+            );
+            // Aufwärmen nach dem geplanten Arbeitsgewicht: Vorschlag > eingetragener Wert > letztes Mal.
+            const workKg =
+              progression.sets[0]?.weightKg ??
+              ex.sets.find((s) => s.setType === 'work')?.weightKg ??
+              prev.find((s) => s.setType === 'work')?.weightKg ??
+              null;
+            const warmups = ex.tracking === 'weight_reps' && workKg ? warmupPlan(workKg, ex.stepKg) : [];
             return (
               <ExerciseBlock
                 key={`${ex.position}-${ex.exerciseId}`}
                 exercise={ex}
                 previous={prev}
-                progression={suggestNext(
-                  prev.map(toLogged),
-                  ex.repMin !== null && ex.repMax !== null
-                    ? { repMin: ex.repMin, repMax: ex.repMax, stepKg: ex.stepKg }
-                    : undefined,
-                )}
+                progression={progression}
+                warmups={warmups}
+                onAddWarmups={() => act(() => addWarmups(db, workout.id, ex.position, warmups))}
                 onChangeSet={(set, patch) => act(() => updateSet(db, set.id, patch))}
                 onToggleSet={(set, values) =>
                   act(async () => {

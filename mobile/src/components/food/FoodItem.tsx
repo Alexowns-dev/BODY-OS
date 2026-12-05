@@ -24,6 +24,8 @@ export function FoodItem({
   kcalHint = 'kcal/100 g',
   favorite,
   onPress,
+  onQuickAdd,
+  added,
 }: {
   name: string;
   sub?: string | null;
@@ -31,8 +33,12 @@ export function FoodItem({
   kcalHint?: string;
   favorite?: boolean;
   onPress: () => void;
+  /** „+“ rechts: trägt sofort mit der gemerkten Menge ein, ohne Mengen-Bildschirm. */
+  onQuickAdd?: () => void;
+  /** Gerade hinzugefügt – zeigt kurz ein Häkchen. */
+  added?: boolean;
 }) {
-  return (
+  const main = (
     <PressableScale
       accessibilityRole="button"
       accessibilityLabel={`${name}, ${formatKcal(kcal)} ${kcalHint}`}
@@ -60,11 +66,28 @@ export function FoodItem({
         <Text variant="headline" style={{ fontVariant: ['tabular-nums'] }}>
           {formatKcal(kcal)}
         </Text>
-        <Text variant="caption" tone="faint">
+        <Text variant="caption" tone="faint" numberOfLines={1}>
           {kcalHint}
         </Text>
       </View>
     </PressableScale>
+  );
+  if (!onQuickAdd) return main;
+  // Geschwister statt verschachtelter Buttons (im Web ungültiges HTML).
+  return (
+    <View style={styles.wrap}>
+      <View style={{ flex: 1 }}>{main}</View>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={`${name} direkt eintragen`}
+        scaleTo={0.88}
+        hitSlop={6}
+        disabled={added}
+        onPress={onQuickAdd}
+        style={[styles.quick, added && styles.quickDone]}>
+        <Icon name={added ? 'check' : 'plus'} size={16} color={added ? colors.onAccent : areas.food.color} />
+      </PressableScale>
+    </View>
   );
 }
 
@@ -79,5 +102,15 @@ const styles = StyleSheet.create({
   },
   pressed: { backgroundColor: colors.surfacePressed },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  kcal: { alignItems: 'flex-end' },
+  kcal: { alignItems: 'flex-end', maxWidth: 120 },
+  wrap: { flexDirection: 'row', alignItems: 'center', paddingRight: space.md },
+  quick: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: areas.food.soft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickDone: { backgroundColor: colors.accent },
 });

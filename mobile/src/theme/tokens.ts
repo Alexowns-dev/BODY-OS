@@ -19,7 +19,15 @@ export const colors = {
   surface: '#161A18',
   surface2: '#212624',
   surfacePressed: '#262C29',
+  /** Glas-Karten: halbtransparent, damit der Farbschimmer des Bereichs durchscheint. */
+  glass: 'rgba(255, 255, 255, 0.05)',
+  glassPressed: 'rgba(255, 255, 255, 0.085)',
+  glassBorder: 'rgba(255, 255, 255, 0.08)',
+  /** Oberkante etwas heller – wirkt wie Lichtkante bei Glas. */
+  glassEdge: 'rgba(255, 255, 255, 0.14)',
   border: 'rgba(255, 255, 255, 0.07)',
+  /** Trennlinien in Listen und Karten – etwas deutlicher als Ränder. */
+  separator: 'rgba(255, 255, 255, 0.11)',
   text: '#F2F5F3',
   textMuted: '#959E99',
   textFaint: '#626A65',

@@ -16,8 +16,6 @@ type Props = {
   targets: Targets;
   values: GoalValues;
   onChange: (patch: Partial<GoalValues>) => void;
-  /** Während ein Regler gezogen wird (Scrollen anhalten). */
-  onDragChange?: (dragging: boolean) => void;
 };
 
 const r5 = (n: number) => Math.round(n / 5) * 5;
@@ -29,7 +27,7 @@ const r50 = (n: number) => Math.round(n / 50) * 50;
  * mit Haken (passt) oder Hinweis (passt nicht, mit Vorschlag zum Angleichen). 3. Ballaststoffe.
  * Eigene Werte haben Vorrang; die App ändert nichts heimlich.
  */
-export function GoalEditor({ targets: t, values, onChange, onDragChange }: Props) {
+export function GoalEditor({ targets: t, values, onChange }: Props) {
   const s = t.suggested;
   // Bezugsgewicht steckt im Protein-Vorschlag (2 g pro kg).
   const ref = s.proteinG / 2;
@@ -37,7 +35,7 @@ export function GoalEditor({ targets: t, values, onChange, onDragChange }: Props
   const fit = suggestMacros(t.kcal, ref, t.proteinG);
   const fiberMark = suggestFiber(t.kcal);
   const manual = (Object.keys(values) as GoalField[]).some((k) => values[k].trim() !== '');
-  const row = { onChange, onDragChange };
+  const row = { onChange };
 
   return (
     <View style={styles.root}>
@@ -234,7 +232,6 @@ function GoalRow(props: {
   hint: string;
   manual: boolean;
   onChange: Props['onChange'];
-  onDragChange?: Props['onDragChange'];
 }) {
   const [focused, setFocused] = useState(false);
   const shown = props.manual || focused ? props.text : String(props.value);
@@ -297,7 +294,6 @@ function GoalRow(props: {
         accessibilityLabel={props.label}
         format={(v) => `${v} ${props.unit}`}
         onChange={(v) => props.onChange({ [props.field]: String(v) })}
-        onDragChange={props.onDragChange}
       />
     </View>
   );
@@ -324,10 +320,12 @@ const styles = StyleSheet.create({
   group: { gap: space.sm },
   groupTitle: { marginLeft: space.xs },
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glass,
     borderRadius: radius.card,
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassEdge,
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
   },

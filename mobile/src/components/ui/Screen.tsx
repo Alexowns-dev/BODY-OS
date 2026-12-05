@@ -1,9 +1,10 @@
 import { router, useFocusEffect, useNavigation } from 'expo-router';
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useEffect, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   interpolate,
+  useAnimatedRef,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useReducedMotion,
@@ -31,6 +32,8 @@ type Props = {
 };
 
 const COMPACT_HEADER = 44;
+const GLOW_HEIGHT = 340;
+const GLOW_BLEED = 300;
 
 /**
  * Einheitlicher Tab-Bildschirm: großer Titel mit Bereichsfarbe, Coach-Button oben rechts.
@@ -74,6 +77,19 @@ export function Screen({ title, area, eyebrow, children, showSettings }: Props) 
     transform: [{ translateY: interpolate(enter.value, [0, 1], [10, 0]) }],
   }));
 
+  // Tab erneut antippen → sanft nach oben (wie überall in iOS). Die native Tableiste macht das selbst,
+  // sobald die ScrollView das erste Element der Seite ist; der Listener deckt die übrigen Fälle ab.
+  const scrollRef = useAnimatedRef<Animated.ScrollView>();
+  useEffect(() => {
+    const nav = navigation as unknown as {
+      addListener: (type: 'tabPress', cb: () => void) => () => void;
+      isFocused: () => boolean;
+    };
+    return nav.addListener('tabPress', () => {
+      if (nav.isFocused()) scrollRef.current?.scrollTo({ y: 0, animated: true });
+    });
+  }, [navigation, scrollRef]);
+
   const onScroll = useAnimatedScrollHandler((e) => {
     scrollY.value = e.contentOffset.y;
   });
@@ -92,19 +108,9 @@ export function Screen({ title, area, eyebrow, children, showSettings }: Props) 
   return (
     <View style={styles.root}>
       <Animated.View style={[styles.page, enterStyle]}>
-        <Animated.View pointerEvents="none" style={[styles.glow, glowStyle]}>
-          <Svg width="100%" height="100%">
-            <Defs>
-              <RadialGradient id={`glow-${area}`} cx="15%" cy="0%" rx="90%" ry="100%">
-                <Stop offset="0" stopColor={r(tint.color)} stopOpacity={0.22} />
-                <Stop offset="1" stopColor={r(tint.color)} stopOpacity={0} />
-              </RadialGradient>
-            </Defs>
-            <Rect width="100%" height="100%" fill={`url(#glow-${area})`} />
-          </Svg>
-        </Animated.View>
-
+        {/* Die ScrollView muss das erste Element sein – daran erkennt die iOS-Tableiste, was sie nach oben scrollt. */}
         <Animated.ScrollView
+          ref={scrollRef}
           onScroll={onScroll}
           scrollEventThrottle={16}
           contentInsetAdjustmentBehavior="never"
@@ -116,13 +122,25 @@ export function Screen({ title, area, eyebrow, children, showSettings }: Props) 
               paddingBottom: insets.bottom + 120,
             },
           ]}>
+          {/* Farbschimmer oben: liegt im Inhalt (nicht davor), wandert beim Scrollen mit und blendet aus. */}
+          <Animated.View pointerEvents="none" style={[styles.glow, glowStyle]}>
+            <Svg width="100%" height="100%">
+              <Defs>
+                <RadialGradient id={`glow-${area}`} cx="15%" cy={`${GLOW_BLEED / (GLOW_BLEED + GLOW_HEIGHT) * 100}%`} rx="90%" ry={`${GLOW_HEIGHT / (GLOW_BLEED + GLOW_HEIGHT) * 100}%`}>
+                  <Stop offset="0" stopColor={r(tint.color)} stopOpacity={0.22} />
+                  <Stop offset="1" stopColor={r(tint.color)} stopOpacity={0} />
+                </RadialGradient>
+              </Defs>
+              <Rect width="100%" height="100%" fill={`url(#glow-${area})`} />
+            </Svg>
+          </Animated.View>
           <View style={styles.header}>
             <View style={styles.titleBlock}>
-              {eyebrow ? (
-                <Text variant="caption" style={{ color: tint.color }}>
-                  {eyebrow}
-                </Text>
-              ) : null}
+              {/* Die Zeile ist immer da (notfalls leer): so stehen Titel und Coach-Knopf auf jedem Tab
+                  exakt gleich hoch und nichts springt beim schnellen Wechseln. */}
+              <Text variant="caption" style={{ color: tint.color }} numberOfLines={1}>
+                {eyebrow ?? ' '}
+              </Text>
               <Text variant="largeTitle" accessibilityRole="header" numberOfLines={1}>
                 {title}
               </Text>
@@ -157,12 +175,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
   },
   page: { flex: 1 },
+  // Reicht über den oberen Rand hinaus: beim Gummiband-Ziehen gibt es keine harte Kante.
   glow: {
     position: 'absolute',
-    top: 0,
+    top: -GLOW_BLEED,
     left: 0,
     right: 0,
-    height: 340,
+    height: GLOW_BLEED + GLOW_HEIGHT,
   },
   content: {
     paddingHorizontal: space.lg,

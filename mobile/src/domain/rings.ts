@@ -116,3 +116,88 @@ export function ringView(metric: RingMetric, i: RingInput): RingView {
       };
   }
 }
+
+/** Ringe, bei denen „voll“ ein Erfolg ist. Kalorien, KH und Fett sind Obergrenzen – dort wird nicht gefeiert. */
+const CELEBRATE: readonly RingMetric[] = ['protein', 'fiber', 'training', 'sleep'];
+
+export type RingDetail = {
+  metric: RingMetric;
+  title: string;
+  /** Stand in einem Satz, z. B. „120 von 180 g“. */
+  amount: string;
+  /** Was noch fehlt oder was geschafft ist. */
+  status: string;
+  /** 0–100 (gerundet), null ohne Ziel/Daten. */
+  percent: number | null;
+  /** Ziel erreicht und es ist ein Erfolgs-Ring (für das kurze Aufleuchten). */
+  achieved: boolean;
+};
+
+/** Ausführliche Zeile für die aufgeklappten Ringe auf „Heute“. */
+export function ringDetail(metric: RingMetric, i: RingInput): RingDetail {
+  const view = ringView(metric, i);
+  const title = RING_INFO[metric].label;
+  const pct = (p: number) => Math.round(Math.max(0, p) * 100);
+  const achieved = CELEBRATE.includes(metric) && !view.missing && view.progress >= 1;
+  const t = i.targets;
+  const macro = (have: number, goal: number | undefined): RingDetail =>
+    goal
+      ? {
+          metric,
+          title,
+          amount: `${de(have)} von ${de(goal)} g`,
+          status: have >= goal ? 'Ziel erreicht' : `Noch ${de(goal - have)} g`,
+          percent: pct(have / goal),
+          achieved,
+        }
+      : { metric, title, amount: `${de(have)} g`, status: 'Kein Ziel festgelegt', percent: null, achieved: false };
+
+  switch (metric) {
+    case 'kcal': {
+      if (!t) return { metric, title, amount: `${de(i.food.kcal)} kcal gegessen`, status: 'Kein Ziel festgelegt', percent: null, achieved: false };
+      const left = t.kcal - i.food.kcal;
+      return {
+        metric,
+        title,
+        amount: `${de(i.food.kcal)} von ${de(t.kcal)} kcal`,
+        status: left >= 0 ? `Noch ${de(left)} kcal frei` : `${de(-left)} kcal über dem Ziel`,
+        percent: pct(i.food.kcal / t.kcal),
+        achieved: false,
+      };
+    }
+    case 'protein':
+      return macro(i.food.proteinG, t?.proteinG);
+    case 'carbs':
+      return macro(i.food.carbsG, t?.carbsG);
+    case 'fat':
+      return macro(i.food.fatG, t?.fatG);
+    case 'fiber':
+      return macro(i.food.fiberG, t?.fiberG);
+    case 'training': {
+      const g = i.trainingGoal;
+      const n = i.workoutsThisWeek;
+      const unit = (x: number) => (x === 1 ? 'Einheit' : 'Einheiten');
+      return {
+        metric,
+        title,
+        amount: g ? `${n} von ${g} ${unit(g)} diese Woche` : `${n} ${unit(n)} diese Woche`,
+        status: i.trainedToday ? 'Heute erledigt' : g && n >= g ? 'Wochenziel erreicht' : g ? `Noch ${g - n} diese Woche` : 'Kein Wochenziel',
+        percent: g ? pct(n / g) : null,
+        achieved,
+      };
+    }
+    case 'sleep':
+      if (i.sleepMinutes === null) {
+        return { metric, title, amount: 'Letzte Nacht nicht eingetragen', status: 'Antippen zum Eintragen', percent: null, achieved: false };
+      }
+      return {
+        metric,
+        title,
+        amount: `${hours(i.sleepMinutes)} von ${hours(i.sleepGoalMinutes)} h`,
+        status:
+          i.sleepMinutes >= i.sleepGoalMinutes ? 'Ziel erreicht' : `${hours(i.sleepGoalMinutes - i.sleepMinutes)} h unter dem Ziel`,
+        percent: pct(i.sleepMinutes / i.sleepGoalMinutes),
+        achieved,
+      };
+  }
+}

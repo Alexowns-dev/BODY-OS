@@ -62,10 +62,46 @@ function ema(values: readonly number[], alpha: number): number[] {
   return out;
 }
 
+/**
+ * Einzelne Ausreißer (z. B. nach salzigem Essen oder ein Messfehler) sollen den Trend nicht verziehen:
+ * Liegt ein Wert mehr als 2 kg neben seinen beiden Nachbarn, die sich untereinander einig sind
+ * (≤ 1,5 kg), zählt für den Trend der Mittelwert der Nachbarn. Die echte Messung bleibt gespeichert und sichtbar.
+ */
+export function dampOutliers(values: readonly number[]): number[] {
+  return values.map((v, i) => {
+    if (i === 0 || i === values.length - 1) return v;
+    const a = values[i - 1];
+    const b = values[i + 1];
+    const mid = (a + b) / 2;
+    return Math.abs(a - b) <= 1.5 && Math.abs(v - mid) > 2 ? mid : v;
+  });
+}
+
+export type WeightCheck = { kind: 'typo'; suggestionKg: number } | { kind: 'jump'; diffKg: number; days: number };
+
+/**
+ * Plausibilität beim Eintragen: Tippfehler (Komma vergessen/verrutscht) oder ein ungewöhnlich großer Sprung
+ * seit der letzten Messung. null = alles normal.
+ */
+export function checkWeight(kg: number, last: DayWeight | null, day: string): WeightCheck | null {
+  if (!last) return null;
+  const diff = kg - last.kg;
+  if (Math.abs(diff) > 10) {
+    for (const f of [10, 0.1]) {
+      const fixed = Math.round(kg / f * 10) / 10;
+      if (Math.abs(fixed - last.kg) <= 3) return { kind: 'typo', suggestionKg: fixed };
+    }
+  }
+  const days = Math.max(1, daysBetween(last.day, day));
+  // Über Nacht sind bis ~2 kg Wasser normal; pro weiterem Tag etwas mehr Spielraum, höchstens 8 kg.
+  const limit = Math.min(8, 2 + 0.5 * (days - 1));
+  return Math.abs(diff) > limit ? { kind: 'jump', diffKg: diff, days } : null;
+}
+
 /** Vorwärts-Trend (für „heute“ und Tempo). Gleiche Länge wie `points`. */
 export function forwardTrend(points: readonly DayWeight[], alpha = TREND_ALPHA): number[] {
   const out: number[] = [];
-  for (const [a, b] of segments(points)) out.push(...ema(points.slice(a, b).map((p) => p.kg), alpha));
+  for (const [a, b] of segments(points)) out.push(...ema(dampOutliers(points.slice(a, b).map((p) => p.kg)), alpha));
   return out;
 }
 
@@ -73,7 +109,7 @@ export function forwardTrend(points: readonly DayWeight[], alpha = TREND_ALPHA):
 export function smoothTrend(points: readonly DayWeight[], alpha = TREND_ALPHA): number[] {
   const out: number[] = [];
   for (const [a, b] of segments(points)) {
-    const forward = ema(points.slice(a, b).map((p) => p.kg), alpha);
+    const forward = ema(dampOutliers(points.slice(a, b).map((p) => p.kg)), alpha);
     out.push(...ema(forward.reverse(), alpha).reverse());
   }
   return out;

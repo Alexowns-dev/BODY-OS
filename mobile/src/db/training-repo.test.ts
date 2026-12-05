@@ -9,6 +9,7 @@ import { createTestDb } from './test-db.ts';
 import {
   addExercise,
   addSet,
+  addWarmups,
   completeSet,
   deleteSet,
   discardWorkout,
@@ -233,4 +234,24 @@ describe('Kraft-Übersicht', () => {
     assert.ok(Math.abs(lat.lastE1rm - 57.5 * (1 + 10 / 30)) < 1e-9);
     assert.equal(row.exerciseId, ROW);
   });
+
+  it('setzt Aufwärmsätze vor die Arbeitssätze', async () => {
+    const db = await createTestDb();
+    const id = await startWorkout(db);
+    const pos = await addExercise(db, id, LAT);
+    await addWarmups(db, id, pos, [
+      { weightKg: 30, reps: 8 },
+      { weightKg: 45, reps: 4 },
+    ]);
+    const ex = (await getWorkout(db, id))!.exercises.find((e) => e.position === pos)!;
+    assert.deepEqual(
+      ex.sets.slice(0, 3).map((s) => [s.setType, s.weightKg, s.reps]),
+      [
+        ['warmup', 30, 8],
+        ['warmup', 45, 4],
+        ['work', null, null],
+      ],
+    );
+  });
 });
+

@@ -123,7 +123,7 @@ const styles = StyleSheet.create({
   stats: { flexDirection: 'row', gap: space.sm },
   stat: {
     flex: 1,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glass,
     borderRadius: 16,
     padding: space.md,
     gap: 2,

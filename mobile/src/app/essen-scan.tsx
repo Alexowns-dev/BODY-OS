@@ -16,7 +16,7 @@ type Status =
   | { kind: 'scanning' }
   | { kind: 'looking'; code: string }
   | { kind: 'unknown'; code: string }
-  | { kind: 'error'; message: string };
+  | { kind: 'error'; code: string; message: string };
 
 /** Barcode scannen → Produkt aus deiner Liste oder Open Food Facts → Menge wählen. */
 export default function FoodScan() {
@@ -43,7 +43,7 @@ export default function FoodScan() {
       }
       setStatus({ kind: 'unknown', code });
     } catch (e) {
-      setStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+      setStatus({ kind: 'error', code, message: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -129,10 +129,22 @@ export default function FoodScan() {
             </>
           ) : status.kind === 'error' ? (
             <>
-              <Text variant="callout" tone="danger">
-                {status.message}
+              {/* Meist: kein Netz (Gym-Keller). Schon gescannte Produkte kommen aus dem iPhone und gehen trotzdem. */}
+              <Text variant="headline">Gerade keine Verbindung</Text>
+              <Text variant="callout" tone="muted">
+                Produkte, die du schon einmal gescannt hast, findet die App auch offline. {status.code} ist neu – leg es kurz
+                selbst an, dann ist es beim nächsten Scan sofort da.
               </Text>
-              <Button title="Nochmal" variant="secondary" onPress={retry} />
+              <Button
+                title="Selbst anlegen"
+                onPress={() =>
+                  router.replace({
+                    pathname: '/essen-schnell',
+                    params: { meal: params.meal, day: params.day, mode: 'custom', barcode: status.code },
+                  })
+                }
+              />
+              <Button title="Nochmal versuchen" variant="secondary" onPress={retry} />
             </>
           ) : (
             <>

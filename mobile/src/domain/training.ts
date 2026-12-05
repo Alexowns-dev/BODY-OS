@@ -129,6 +129,23 @@ export function prsForSet(set: LoggedSet, before: PersonalBests, hasHistory: boo
 
 // ---------- Progression ----------
 
+/**
+ * Aufwärmsätze vor dem ersten Arbeitssatz – nur bei spürbarem Gewicht.
+ * Unter 30 kg: keine. Bis 80 kg: 50 % × 8, 75 % × 4. Ab 80 kg: 40 % × 8, 60 % × 5, 80 % × 3.
+ * Gewichte auf die Stufe der Übung abgerundet; zählen nicht ins Volumen.
+ */
+export function warmupPlan(workKg: number, stepKg = 2.5): { weightKg: number; reps: number }[] {
+  if (!(workKg >= 30)) return [];
+  const step = stepKg > 0 ? stepKg : 2.5;
+  const scheme: [number, number][] = workKg >= 80 ? [[0.4, 8], [0.6, 5], [0.8, 3]] : [[0.5, 8], [0.75, 4]];
+  const out: { weightKg: number; reps: number }[] = [];
+  for (const [pct, reps] of scheme) {
+    const w = Math.max(step, Math.floor((workKg * pct) / step) * step);
+    if (w < workKg && !out.some((x) => x.weightKg === w)) out.push({ weightKg: Math.round(w * 100) / 100, reps });
+  }
+  return out;
+}
+
 export type Suggestion = { weightKg: number | null; reps: number | null };
 export type Progression = { sets: Suggestion[]; reason: string | null };
 

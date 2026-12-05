@@ -29,6 +29,16 @@ export async function listWeights(db: Db): Promise<WeightEntry[]> {
   return rows.map(toEntry);
 }
 
+/** Nur die jüngste Messung – ohne den ganzen Verlauf zu laden. */
+export async function latestWeight(db: Db): Promise<WeightEntry | null> {
+  const row = await db.getFirstAsync<Row>(
+    `SELECT id, measured_at, weight_kg, source FROM body_weights
+     WHERE user_id = ? AND deleted_at IS NULL ORDER BY measured_at DESC LIMIT 1`,
+    [LOCAL_USER_ID],
+  );
+  return row ? toEntry(row) : null;
+}
+
 /** Tageswerte (ein Wert pro Tag) für Trend und Diagramm. */
 export function toDaily(entries: readonly WeightEntry[]): DayWeight[] {
   return dailyWeights(entries.map((e) => ({ day: e.day, kg: e.kg })));

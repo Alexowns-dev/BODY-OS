@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
   preview: { alignItems: 'center', gap: space.md, paddingVertical: space.md },
   section: { marginLeft: space.md, marginTop: space.sm },
   group: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glass,
     borderRadius: radius.card - 4,
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 10, paddingHorizontal: space.md, minHeight: 56 },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colors.separator },
   dot: { width: 10, height: 10, borderRadius: 5 },
   small: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' },
 });

@@ -269,6 +269,35 @@ export async function addSet(db: Db, workoutId: string, position: number): Promi
   return insertSet(db, workoutId, row.exercise_id, position, row.next);
 }
 
+/**
+ * Aufwärmsätze vor die Arbeitssätze einer Übung setzen (Gewicht und Wdh. vorbelegt).
+ * Bestehende Sätze rücken nach hinten.
+ */
+export async function addWarmups(
+  db: Db,
+  workoutId: string,
+  position: number,
+  sets: { weightKg: number; reps: number }[],
+): Promise<void> {
+  if (sets.length === 0) return;
+  const row = await db.getFirstAsync<{ exercise_id: string }>(
+    'SELECT exercise_id FROM workout_sets WHERE workout_id = ? AND exercise_position = ? AND deleted_at IS NULL LIMIT 1',
+    [workoutId, position],
+  );
+  if (!row?.exercise_id) throw new Error('Übung nicht gefunden.');
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `UPDATE workout_sets SET set_index = set_index + ?, updated_at = ?, dirty = 1
+       WHERE workout_id = ? AND exercise_position = ? AND deleted_at IS NULL`,
+      [sets.length, nowIso(), workoutId, position],
+    );
+    for (const [i, s] of sets.entries()) {
+      const id = await insertSet(db, workoutId, row.exercise_id, position, i, 'warmup');
+      await updateSet(db, id, { weightKg: s.weightKg, reps: s.reps });
+    }
+  });
+}
+
 const PATCH_COLUMNS: Record<keyof SetPatch, string> = {
   weightKg: 'weight_kg',
   reps: 'reps',
@@ -338,12 +367,13 @@ export async function removeExercise(db: Db, workoutId: string, position: number
  * Beendet ein Training. Leere, nicht erledigte Sätze werden entfernt; nicht erledigte Sätze
  * mit Werten bleiben als „ausgelassen“ erhalten (wie in GymBook).
  */
-export async function finishWorkout(db: Db, id: string, endedAt: string = nowIso()): Promise<WorkoutSummary> {
-  const done = await db.getFirstAsync<{ n: number }>(
-    'SELECT COUNT(*) AS n FROM workout_sets WHERE workout_id = ? AND completed = 1 AND deleted_at IS NULL',
+export async function finishWorkout(db: Db, id: string, finishAt: string = nowIso()): Promise<WorkoutSummary> {
+  const done = await db.getFirstAsync<{ n: number; last: string | null }>(
+    'SELECT COUNT(*) AS n, MAX(performed_at) AS last FROM workout_sets WHERE workout_id = ? AND completed = 1 AND deleted_at IS NULL',
     [id],
   );
   if (!done?.n) throw new Error('Noch kein Satz erledigt. Hake mindestens einen Satz ab oder verwirf das Training.');
+  const endedAt = workoutEnd(finishAt, done.last);
 
   await db.withTransactionAsync(async () => {
     await db.runAsync(
@@ -375,6 +405,33 @@ export async function discardWorkout(db: Db, id: string): Promise<void> {
   });
 }
 
+/** Länger als das nach dem letzten Satz offen → vergessen abzuschließen. */
+const FORGOTTEN_AFTER_MS = 2 * 60 * 60 * 1000;
+/** Pauschale für Abwärmen/Dehnen nach dem letzten Satz, wenn das Ende geschätzt werden muss. */
+const COOLDOWN_MS = 10 * 60 * 1000;
+
+/**
+ * Ende einer Einheit. Wurde sie erst Stunden oder Tage später abgeschlossen, zählt das Ende kurz nach
+ * dem letzten Satz – sonst stünde im Verlauf eine Trainingsdauer von „27 Std.“.
+ */
+export function workoutEnd(finishAt: string, lastSetAt: string | null): string {
+  if (!lastSetAt) return finishAt;
+  const last = Date.parse(lastSetAt);
+  const finish = Date.parse(finishAt);
+  if (!(finish - last > FORGOTTEN_AFTER_MS)) return finishAt;
+  return new Date(last + COOLDOWN_MS).toISOString();
+}
+
+/** Tage mit Training (neueste zuerst) – schlanke Abfrage für „Heute“, ohne Sätze zu laden. */
+export async function workoutDays(db: Db, limit = 400): Promise<string[]> {
+  const rows = await db.getAllAsync<{ started_at: string }>(
+    `SELECT started_at FROM workouts WHERE user_id = ? AND deleted_at IS NULL AND ended_at IS NOT NULL
+     ORDER BY started_at DESC LIMIT ?`,
+    [LOCAL_USER_ID, limit],
+  );
+  return rows.map((r) => r.started_at);
+}
+
 // ---------- Verlauf ----------
 
 export async function listWorkouts(db: Db, opts: { limit?: number; ids?: string[] } = {}): Promise<WorkoutSummary[]> {
@@ -394,16 +451,21 @@ export async function listWorkouts(db: Db, opts: { limit?: number; ids?: string[
     set_count: number;
     volume: number | null;
   }>(
+    // Erst die neuesten Einheiten wählen (Index), dann nur deren Sätze zusammenzählen –
+    // sonst würde bei jedem Aufruf der gesamte Verlauf aggregiert, was mit den Jahren spürbar langsamer wird.
     `SELECT w.id, w.title, w.started_at, w.ended_at,
        COUNT(DISTINCT CASE WHEN ws.completed = 1 THEN ws.exercise_id END) AS exercise_count,
        SUM(CASE WHEN ws.completed = 1 THEN 1 ELSE 0 END) AS set_count,
        SUM(CASE WHEN ws.completed = 1 AND ws.set_type = 'work' THEN COALESCE(ws.weight_kg, 0) * COALESCE(ws.reps, 0) ELSE 0 END) AS volume
-     FROM workouts w
+     FROM (
+       SELECT id, title, started_at, ended_at FROM workouts w
+       WHERE w.user_id = ? AND w.deleted_at IS NULL AND w.ended_at IS NOT NULL${filter}
+       ORDER BY w.started_at DESC
+       LIMIT ?
+     ) w
      LEFT JOIN workout_sets ws ON ws.workout_id = w.id AND ws.deleted_at IS NULL
-     WHERE w.user_id = ? AND w.deleted_at IS NULL AND w.ended_at IS NOT NULL${filter}
      GROUP BY w.id
-     ORDER BY w.started_at DESC
-     LIMIT ?`,
+     ORDER BY w.started_at DESC`,
     params,
   );
   return rows.map((r) => ({

@@ -60,7 +60,7 @@ export default function PlanEditor() {
   const save = async () => {
     const problem = validateDraft(draft);
     if (problem) {
-      haptic.impact();
+      haptic.error();
       setError(problem);
       return;
     }
@@ -310,7 +310,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   session: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glass,
     borderRadius: radius.card,
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
@@ -321,7 +321,13 @@ const styles = StyleSheet.create({
   },
   sessionHead: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.xs },
   sessionName: { flex: 1, minWidth: 0, fontSize: 17, fontWeight: '600', color: areas.training.color, paddingVertical: 4 },
-  exercise: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  // Trennlinien gehen bis an den Kartenrand (negativer Rand gleicht das Kartenpolster aus).
+  exercise: {
+    borderTopWidth: StyleSheet.hairlineWidth * 2,
+    borderTopColor: colors.separator,
+    marginHorizontal: -space.lg,
+    paddingHorizontal: space.lg,
+  },
   exerciseRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
   scheme: { color: colors.textMuted, fontVariant: ['tabular-nums'] },
   editor: { gap: space.sm, paddingBottom: space.md },
@@ -334,8 +340,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.sm,
     minHeight: 44,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth * 2,
+    borderTopColor: colors.separator,
+    marginHorizontal: -space.lg,
+    paddingHorizontal: space.lg,
   },
   delete: { alignItems: 'center', paddingVertical: space.sm },
 });

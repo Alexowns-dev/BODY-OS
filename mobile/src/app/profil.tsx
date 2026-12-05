@@ -1,6 +1,8 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+// ScrollView aus dem Gesture-Handler: Regler (waagerecht) und Scrollen (senkrecht) stören sich nicht.
+import { ScrollView } from 'react-native-gesture-handler';
 
 import { GoalEditor, type GoalValues } from '@/components/food/GoalEditor';
 import { Button, ModalHeader, Segmented, Text } from '@/components/ui';
@@ -92,8 +94,6 @@ export default function ProfileScreen() {
   const { data } = useLoad(() => loadTargets(db));
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Während ein Regler gezogen wird, scrollt die Seite nicht mit.
-  const [dragging, setDragging] = useState(false);
 
   if (!data) return <View style={styles.root} />;
   const f = form ?? toForm(data.profile);
@@ -164,7 +164,7 @@ export default function ProfileScreen() {
       haptic.success();
       closeModal();
     } catch (e) {
-      haptic.impact();
+      haptic.error();
       setError(e instanceof Error ? e.message : String(e));
     }
   };
@@ -173,7 +173,6 @@ export default function ProfileScreen() {
     <ScrollView
       style={styles.root}
       contentContainerStyle={styles.content}
-      scrollEnabled={!dragging}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets>
       <ModalHeader title={only ? TITLES[only] : 'Einrichtung'} />
@@ -267,7 +266,6 @@ export default function ProfileScreen() {
                 targets={preview.targets}
                 values={{ kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, fiber: f.fiber }}
                 onChange={(patch: Partial<GoalValues>) => set(patch)}
-                onDragChange={setDragging}
               />
               <Text variant="caption" tone="muted" style={{ marginTop: space.sm }}>
                 Bedarf ca. {formatKcal(preview.targets.tdee)} kcal (Grundumsatz {formatKcal(preview.targets.bmr)} × Alltag)

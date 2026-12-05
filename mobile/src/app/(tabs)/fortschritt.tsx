@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { LineChart } from '@/components/charts/LineChart';
-import { Button, Card, EmptyState, Icon, Screen, Segmented, Text } from '@/components/ui';
+import { Button, Card, EmptyState, Group, Icon, Screen, Segmented, SkeletonList, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { getProfile } from '@/db/profile';
 import { listWeights, toDaily } from '@/db/weights';
@@ -23,6 +23,7 @@ import {
   type Range,
 } from '@/domain/weight';
 import { formatDayCompact, formatDayShort, formatMonthYear, fromDayKey, toDayKey } from '@/lib/date';
+import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
@@ -46,6 +47,8 @@ export default function ProgressScreen() {
 
   return (
     <Screen title="Fortschritt" area="progress">
+      {!data ? <SkeletonList heights={[330, 150]} /> : null}
+
       {data && !stats ? (
         <Card label="Gewicht" icon="scale" area="progress">
           <EmptyState
@@ -61,92 +64,88 @@ export default function ProgressScreen() {
       ) : null}
 
       {stats ? (
-        <WeightCard
-          daily={daily}
-          stats={stats}
-          goal={goal}
-          range={range}
-          onRange={setRange}
-          today={today}
-        />
-      ) : null}
-
-      {stats ? (
-        <View style={styles.tiles}>
-          <Tile label="Seit Start" value={`${formatSigned(stats.totalChangeKg)} kg`} hint={`ab ${formatDayCompact(fromDayKey(stats.first.day))}`} />
-          <GoalTile trendKg={stats.trendKg} goal={goal} perWeekKg={stats.perWeekKg} today={today} />
-          <Tile
-            label="BMI"
-            value={height ? formatWeight(bmi(stats.trendKg, height)) : '–'}
-            hint={height ? 'vom Trend' : 'Größe fehlt'}
-            onPress={height ? undefined : () => router.push({ pathname: '/profil', params: { bereich: 'du' } })}
-          />
-        </View>
-      ) : null}
-
-      {stats ? (
-        <View style={styles.buttons}>
-          <Button title="Gewicht eintragen" icon="plus" onPress={() => router.push('/gewicht')} />
-        </View>
+        <WeightCard daily={daily} stats={stats} goal={goal} height={height} range={range} onRange={setRange} today={today} />
       ) : null}
 
       {data && data.entries.length > 0 ? (
-        <Card label="Letzte Messungen" icon="history" area="progress" onPress={() => router.push('/gewicht-verlauf')}>
+        <Group
+          title="Messungen"
+          action={{ label: 'Eintragen', onPress: () => router.push('/gewicht') }}>
           {[...data.entries]
             .reverse()
-            .slice(0, 4)
+            .slice(0, 3)
             .map((e, i, arr) => {
               const prev = arr[i + 1];
               return (
-                <View key={e.id} style={styles.entry}>
-                  <Text variant="callout" tone="muted" style={{ flex: 1 }}>
+                <View key={e.id} style={styles.row}>
+                  <Text variant="body" style={{ flex: 1 }}>
                     {formatDayShort(new Date(e.measuredAt))}
                   </Text>
                   {prev ? (
-                    <Text variant="caption" tone="faint">
+                    <Text variant="caption" tone="faint" style={styles.tabular}>
                       {formatSigned(e.kg - prev.kg)}
                     </Text>
                   ) : null}
-                  <Text variant="headline" style={styles.entryKg}>
+                  <Text variant="headline" style={[styles.entryKg, styles.tabular]}>
                     {formatWeight(e.kg)} kg
                   </Text>
                 </View>
               );
             })}
-        </Card>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              haptic.select();
+              router.push('/gewicht-verlauf');
+            }}
+            style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+            <Text variant="body" tone="accent" style={{ flex: 1 }}>
+              Alle Messungen
+            </Text>
+            <Icon name="chevron" size={13} color={colors.textFaint} />
+          </Pressable>
+        </Group>
       ) : null}
 
-      <Card label="Kraft" icon="training" area="training">
-        {data && data.strength.length === 0 ? (
+      {data && data.strength.length === 0 ? (
+        <Card label="Kraft" icon="training" area="training">
           <EmptyState
             area="training"
             icon="trophy"
             title="Wiederaufbau und Neuland"
             message="Nach deinen ersten Trainings siehst du hier pro Übung: Startwert, aktueller Stand und Bestleistung."
           />
-        ) : (
-          data?.strength.slice(0, 6).map((s) => {
+        </Card>
+      ) : null}
+      {data && data.strength.length > 0 ? (
+        <Group title="Kraft" footer="Geschätztes Maximum für 1 Wiederholung (e1RM) aus deinem besten Satz.">
+          {data.strength.slice(0, 6).map((s) => {
             const change = s.firstE1rm > 0 ? ((s.lastE1rm - s.firstE1rm) / s.firstE1rm) * 100 : 0;
             return (
               <Pressable
                 key={s.exerciseId}
                 accessibilityRole="link"
-                onPress={() => router.push({ pathname: '/uebung/[id]', params: { id: s.exerciseId } })}
-                style={({ pressed }) => [styles.strength, pressed && { opacity: 0.6 }]}>
+                onPress={() => {
+                  haptic.select();
+                  router.push({ pathname: '/uebung/[id]', params: { id: s.exerciseId } });
+                }}
+                style={({ pressed }) => [styles.row, styles.rowTall, pressed && styles.pressed]}>
                 <View style={{ flex: 1, gap: 2 }}>
-                  <Text variant="callout" numberOfLines={1}>
+                  <Text variant="headline" numberOfLines={1}>
                     {s.name}
                   </Text>
-                  <Text variant="caption" tone="muted">
+                  <Text variant="caption" tone="muted" numberOfLines={1}>
                     Bestwert {formatKg(Math.round(s.bestE1rm))} kg · {s.sessions} {s.sessions === 1 ? 'Einheit' : 'Einheiten'}
                   </Text>
                 </View>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text variant="headline">{formatKg(Math.round(s.lastE1rm))} kg</Text>
+                <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                  <Text variant="headline" style={styles.tabular}>
+                    {formatKg(Math.round(s.lastE1rm))} kg
+                  </Text>
                   {s.sessions > 1 ? (
                     <Text variant="caption" style={{ color: change >= 0 ? colors.accent : colors.textMuted }}>
                       {change >= 0 ? '+' : '−'}
-                      {Math.abs(Math.round(change))} % seit Start
+                      {Math.abs(Math.round(change))} %
                     </Text>
                   ) : (
                     <Text variant="caption" tone="faint">
@@ -157,15 +156,9 @@ export default function ProgressScreen() {
                 <Icon name="chevron" size={13} color={colors.textFaint} />
               </Pressable>
             );
-          })
-        )}
-        {data && data.strength.length > 0 ? (
-          <Text variant="caption" tone="faint">
-            Geschätztes 1-Wiederholungs-Maximum (e1RM) aus deinem besten Satz.
-          </Text>
-        ) : null}
-      </Card>
-
+          })}
+        </Group>
+      ) : null}
     </Screen>
   );
 }
@@ -174,6 +167,7 @@ function WeightCard({
   daily,
   stats,
   goal,
+  height,
   range,
   onRange,
   today,
@@ -181,6 +175,7 @@ function WeightCard({
   daily: ReturnType<typeof toDaily>;
   stats: NonNullable<ReturnType<typeof weightStats>>;
   goal: number | null;
+  height: number | null;
   range: Range;
   onRange: (r: Range) => void;
   today: string;
@@ -191,9 +186,11 @@ function WeightCard({
   const points = idx.map((i) => ({ t: dayToTime(daily[i].day), y: daily[i].kg }));
   const line = idx.map((i) => ({ t: dayToTime(daily[i].day), y: trend[i] }));
   const pace = ratePace(stats.perWeekPct);
+  // Eine einzelne Messung ergibt keine Kurve – dann lieber ein ruhiger Satz statt eines verlorenen Punkts.
+  const enough = daily.length >= 2;
 
   return (
-    <Card label="Gewicht · Trend" icon="scale" area="progress">
+    <Card label="Gewicht" icon="scale" area="progress">
       <View style={styles.hero}>
         <View style={styles.heroValue}>
           <Text variant="metric">{formatWeight(stats.trendKg)}</Text>
@@ -210,36 +207,58 @@ function WeightCard({
         ) : null}
       </View>
       <Text variant="callout" tone="muted">
-        {pace
-          ? pace.label
-          : `Zuletzt ${formatWeight(stats.latest.kg)} kg (${formatDayCompact(fromDayKey(stats.latest.day))}) · Tempo ab 1 Woche Daten`}
+        {pace ? pace.label : `Zuletzt gewogen am ${formatDayCompact(fromDayKey(stats.latest.day))}`}
       </Text>
 
-      <View style={{ marginTop: space.sm }}>
-        <Segmented
-          options={RANGES.map((r) => ({ value: r, label: r }))}
-          value={range}
-          onChange={onRange}
-          color={BLUE}
-          accessibilityLabel="Zeitraum"
-        />
-      </View>
-
-      {points.length > 0 ? (
-        <LineChart
-          points={points}
-          line={line}
-          color={BLUE}
-          goal={goal}
-          formatY={(v) => `${formatWeight(v)} kg`}
-          formatT={dayLabel}
-          animationKey={range}
-        />
+      {enough ? (
+        <>
+          <View style={{ marginTop: space.sm }}>
+            <Segmented
+              options={RANGES.map((r) => ({ value: r, label: r }))}
+              value={range}
+              onChange={onRange}
+              color={BLUE}
+              accessibilityLabel="Zeitraum"
+            />
+          </View>
+          {points.length >= 2 ? (
+            <LineChart
+              points={points}
+              line={line}
+              color={BLUE}
+              goal={goal}
+              formatY={(v) => `${formatWeight(v)} kg`}
+              formatT={dayLabel}
+              animationKey={range}
+            />
+          ) : (
+            <Text variant="callout" tone="muted" style={styles.chartEmpty} align="center">
+              Zu wenige Messungen in diesem Zeitraum.
+            </Text>
+          )}
+        </>
       ) : (
-        <Text variant="callout" tone="muted" style={{ paddingVertical: space.xl }} align="center">
-          Keine Messung in diesem Zeitraum.
+        <Text variant="callout" tone="faint" style={styles.chartEmpty} align="center">
+          Ab der zweiten Messung entsteht hier deine Kurve.
         </Text>
       )}
+
+      <View style={styles.stats}>
+        <Stat
+          label="Seit Start"
+          value={enough ? `${formatSigned(stats.totalChangeKg)} kg` : '–'}
+          hint={enough ? `ab ${formatDayCompact(fromDayKey(stats.first.day))}` : 'ab 2. Messung'}
+        />
+        <View style={styles.statDivider} />
+        <GoalTile trendKg={stats.trendKg} goal={goal} perWeekKg={stats.perWeekKg} today={today} />
+        <View style={styles.statDivider} />
+        <Stat
+          label="BMI"
+          value={height ? formatWeight(bmi(stats.trendKg, height)) : '–'}
+          hint={height ? 'vom Trend' : 'Größe fehlt'}
+          onPress={height ? undefined : () => router.push({ pathname: '/profil', params: { bereich: 'du' } })}
+        />
+      </View>
     </Card>
   );
 }
@@ -256,12 +275,12 @@ function GoalTile({
   today: string;
 }) {
   if (goal === null) {
-    return <Tile label="Ziel" value="Festlegen" hint="für Prognose" onPress={() => router.push({ pathname: '/profil', params: { bereich: 'ziel' } })} accent />;
+    return <Stat label="Ziel" value="Festlegen" hint="für Prognose" onPress={() => router.push({ pathname: '/profil', params: { bereich: 'ziel' } })} accent />;
   }
   const eta = goalEta(trendKg, goal, perWeekKg, today);
   const left = Math.abs(trendKg - goal);
   return (
-    <Tile
+    <Stat
       label={`Ziel ${formatWeight(goal)}`}
       value={eta?.weeks === 0 ? 'Erreicht' : `${formatWeight(left)} kg`}
       hint={eta ? (eta.weeks === 0 ? 'Stark.' : `≈ ${formatMonthYear(fromDayKey(eta.day))}`) : 'Tempo fehlt'}
@@ -270,7 +289,7 @@ function GoalTile({
   );
 }
 
-function Tile({
+function Stat({
   label,
   value,
   hint,
@@ -287,8 +306,11 @@ function Tile({
     <Pressable
       accessibilityRole={onPress ? 'button' : undefined}
       disabled={!onPress}
-      onPress={onPress}
-      style={({ pressed }) => [styles.tile, pressed && { backgroundColor: colors.surfacePressed }]}>
+      onPress={() => {
+        haptic.select();
+        onPress?.();
+      }}
+      style={({ pressed }) => [styles.stat, pressed && { opacity: 0.6 }]}>
       <Text variant="caption" tone="muted" numberOfLines={1}>
         {label}
       </Text>
@@ -307,18 +329,19 @@ const styles = StyleSheet.create({
   hero: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: space.sm },
   heroValue: { flexDirection: 'row', alignItems: 'baseline', gap: space.xs },
   pill: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6, marginBottom: 6 },
-  tiles: { flexDirection: 'row', gap: space.sm },
-  tile: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    borderRadius: 16,
-    borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    padding: space.md,
-    gap: 2,
+  chartEmpty: { paddingVertical: space.xl },
+  stats: {
+    flexDirection: 'row',
+    marginTop: space.sm,
+    paddingTop: space.md,
+    borderTopWidth: StyleSheet.hairlineWidth * 2,
+    borderTopColor: colors.separator,
   },
-  entry: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 2 },
-  entryKg: { minWidth: 84, textAlign: 'right', fontVariant: ['tabular-nums'] },
-  strength: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.xs },
+  stat: { flex: 1, gap: 2, paddingHorizontal: space.xs },
+  statDivider: { width: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator, marginHorizontal: space.xs },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 50, paddingHorizontal: space.lg },
+  rowTall: { minHeight: 58, paddingVertical: space.sm },
+  pressed: { backgroundColor: colors.surfacePressed },
+  entryKg: { minWidth: 84, textAlign: 'right' },
+  tabular: { fontVariant: ['tabular-nums'] },
 });

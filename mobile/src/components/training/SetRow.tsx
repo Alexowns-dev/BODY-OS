@@ -128,7 +128,7 @@ export function SetRow({
           : patch.durationS == null;
     if (missing) {
       setInvalid(true);
-      haptic.impact();
+      haptic.error();
       return;
     }
     setFields(filled);

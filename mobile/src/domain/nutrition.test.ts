@@ -7,6 +7,8 @@ import {
   kcalShare,
   forAmount,
   mealForHour,
+  mealScore,
+  pickUsualCombo,
   mifflinStJeor,
   parseOffProduct,
   proteinReferenceKg,
@@ -149,5 +151,30 @@ describe('Open Food Facts', () => {
     assert.deepEqual([manual.targets.carbsG, manual.targets.fatG, manual.targets.manualCarbs], [150, 60, true]);
     assert.equal(manual.targets.macroDiff, manual.targets.proteinG * 4 + 150 * 4 + 60 * 9 - 2200);
     assert.equal(kcalShare(170, 4, 2200), 31);
+  });
+});
+
+describe('mealScore', () => {
+  it('bevorzugt, was zu genau dieser Mahlzeit gegessen wird', () => {
+    const oatsMorning = mealScore({ usesMeal: 5, usesAll: 5, daysSinceLast: 10 });
+    const chickenOften = mealScore({ usesMeal: 0, usesAll: 8, daysSinceLast: 1 });
+    assert.ok(oatsMorning > chickenOften);
+  });
+
+  it('gibt Kürzlichem einen kleinen Vorsprung', () => {
+    assert.ok(mealScore({ usesMeal: 1, usesAll: 1, daysSinceLast: 1 }) > mealScore({ usesMeal: 1, usesAll: 1, daysSinceLast: 30 }));
+  });
+});
+
+describe('pickUsualCombo', () => {
+  it('braucht mindestens 3 Tage mit derselben Kombination aus 2+ Lebensmitteln', () => {
+    const days = [
+      { day: '2026-03-01', foodIds: ['skyr', 'hafer'] },
+      { day: '2026-03-02', foodIds: ['hafer', 'skyr'] },
+      { day: '2026-03-03', foodIds: ['skyr'] },
+    ];
+    assert.equal(pickUsualCombo(days), null);
+    const more = [...days, { day: '2026-03-04', foodIds: ['skyr', 'hafer', 'hafer'] }];
+    assert.deepEqual(pickUsualCombo(more), { foodIds: ['hafer', 'skyr'], days: 3 });
   });
 });

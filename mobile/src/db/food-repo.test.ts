@@ -11,7 +11,12 @@ import {
   deleteEntry,
   favoriteFoods,
   findFoodByBarcode,
+  foodsForMeal,
+  addUsualMeal,
+  usualMeal,
+  lastPortions,
   listEntries,
+  nutritionByDay,
   recentFoods,
   saveFood,
   searchFoods,
@@ -89,5 +94,65 @@ describe('Tagebuch', () => {
     const copied = await listEntries(db, '2026-01-02');
     assert.deepEqual(copied.map((e) => e.meal), ['breakfast', 'breakfast']);
     assert.equal((await dayTotals(db, '2026-01-02')).kcal, 222 + 118);
+  });
+
+  it('schlägt pro Mahlzeit vor, was du dazu oft isst – mit der dort gemerkten Menge', async () => {
+    const db = await createTestDb();
+    const add = (foodId: string, grams: number, meal: 'breakfast' | 'dinner', day: string, portionLabel: string | null = null) =>
+      addFoodEntry(db, { foodId, grams, meal, day, portionLabel, eatenAt: `${day}T08:00:00Z` });
+    await add('basic_banane', 120, 'breakfast', '2026-03-01', '1 Banane');
+    await add('basic_banane', 120, 'breakfast', '2026-03-02', '1 Banane');
+    await add(CHICKEN, 180, 'dinner', '2026-03-02');
+    await add(CHICKEN, 200, 'dinner', '2026-03-03');
+    await add('basic_banane', 60, 'dinner', '2026-03-03');
+
+    const morning = await foodsForMeal(db, 'breakfast', '2026-03-04');
+    assert.equal(morning[0].id, 'basic_banane');
+    assert.deepEqual(morning[0].usual, { grams: 120, label: '1 Banane' });
+
+    const evening = await foodsForMeal(db, 'dinner', '2026-03-04');
+    assert.equal(evening[0].id, CHICKEN);
+    assert.equal(evening.find((f) => f.id === 'basic_banane')?.usual?.grams, 60);
+
+    const portions = await lastPortions(db, 'basic_banane');
+    assert.deepEqual(portions.byMeal.breakfast, { grams: 120, label: '1 Banane' });
+    assert.equal(portions.byMeal.dinner?.grams, 60);
+    assert.equal(portions.last?.grams, 60);
+  });
+
+  it('vergisst alte Einträge (älter als 90 Tage) bei den Vorschlägen', async () => {
+    const db = await createTestDb();
+    await addFoodEntry(db, { foodId: CHICKEN, grams: 200, meal: 'lunch', day: '2025-01-01', eatenAt: '2025-01-01T12:00:00Z' });
+    assert.equal((await foodsForMeal(db, 'lunch', '2026-03-04')).length, 0);
+  });
+
+  it('erkennt das übliche Frühstück und trägt es in einem Rutsch ein', async () => {
+    const db = await createTestDb();
+    for (const day of ['2026-03-01', '2026-03-02', '2026-03-03']) {
+      await addFoodEntry(db, { foodId: 'basic_banane', grams: 120, meal: 'breakfast', day, portionLabel: '1 Banane', eatenAt: `${day}T07:00:00Z` });
+      await addFoodEntry(db, { foodId: CHICKEN, grams: 100, meal: 'breakfast', day, eatenAt: `${day}T07:01:00Z` });
+    }
+    assert.equal(await usualMeal(db, 'lunch', '2026-03-04'), null);
+    const usual = await usualMeal(db, 'breakfast', '2026-03-04');
+    assert.ok(usual);
+    assert.equal(usual.items.length, 2);
+    assert.equal(usual.days, 3);
+    assert.equal(await addUsualMeal(db, usual, '2026-03-04', 'breakfast'), 2);
+    const today = await listEntries(db, '2026-03-04');
+    assert.equal(today.length, 2);
+    assert.equal(today.find((e) => e.foodId === 'basic_banane')?.portionLabel, '1 Banane');
+  });
+
+  it('summiert Tage je Mahlzeit für die Wochenanalyse', async () => {
+    const db = await createTestDb();
+    await addQuickEntry(db, { name: 'Müsli', kcal: 400, proteinG: 10, meal: 'breakfast', day: '2026-03-02' });
+    await addQuickEntry(db, { name: 'Quark', kcal: 150, proteinG: 20, meal: 'breakfast', day: '2026-03-02' });
+    await addQuickEntry(db, { name: 'Pasta', kcal: 700, proteinG: 25, meal: 'dinner', day: '2026-03-02' });
+    await addQuickEntry(db, { name: 'Heute', kcal: 300, meal: 'lunch', day: '2026-03-09' });
+    const days = await nutritionByDay(db, '2026-03-02', '2026-03-09');
+    assert.equal(days.length, 1);
+    assert.equal(days[0].kcal, 1250);
+    assert.deepEqual(days[0].meals.breakfast, { kcal: 550, proteinG: 30 });
+    assert.equal(days[0].meals.lunch, undefined);
   });
 });

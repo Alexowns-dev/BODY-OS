@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { DEFAULT_RINGS, normalizeRings, ringView, type RingInput } from './rings.ts';
+import { DEFAULT_RINGS, normalizeRings, ringDetail, ringView, type RingInput } from './rings.ts';
 
 // Erfundene Testwerte.
 const input: RingInput = {
@@ -35,5 +35,18 @@ describe('Ringe', () => {
     assert.equal(v.value, '–');
     const s = ringView('sleep', { ...input, sleepMinutes: 435 });
     assert.deepEqual([s.value, s.suffix], ['7:15', '/ 8 h']);
+  });
+
+  it('erklärt jeden Ring ausführlich und feiert nur Erfolgs-Ziele', () => {
+    const p = ringDetail('protein', input);
+    assert.deepEqual([p.amount, p.status, p.percent, p.achieved], ['120 von 180 g', 'Noch 60 g', 67, false]);
+    const done = ringDetail('protein', { ...input, food: { ...input.food, proteinG: 185 } });
+    assert.deepEqual([done.status, done.achieved], ['Ziel erreicht', true]);
+    // Kalorien sind eine Grenze – „voll“ ist kein Grund zum Feiern.
+    const kcal = ringDetail('kcal', { ...input, food: { ...input.food, kcal: 2300 } });
+    assert.deepEqual([kcal.status, kcal.achieved], ['100 kcal über dem Ziel', false]);
+    const tr = ringDetail('training', { ...input, trainedToday: true });
+    assert.deepEqual([tr.amount, tr.status], ['1 von 3 Einheiten diese Woche', 'Heute erledigt']);
+    assert.equal(ringDetail('sleep', input).percent, null);
   });
 });

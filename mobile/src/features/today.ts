@@ -1,19 +1,22 @@
 import type { Db } from '@/db';
-import { listEntries } from '@/db/food';
+import { listEntries, nutritionByDay } from '@/db/food';
 import { getSleep } from '@/db/health';
 import { getPlan, type PlanSessionInfo } from '@/db/plan';
 import { listWeights, toDaily } from '@/db/weights';
-import { getActiveWorkoutId, listWorkouts, type WorkoutSummary } from '@/db/workouts';
-import { dailyBrief, type Brief } from '@/domain/brief';
+import { getActiveWorkoutId, workoutDays } from '@/db/workouts';
+import { greeting } from '@/domain/brief';
+import { weeklyInsight, type Insight } from '@/domain/insight';
 import { comebackProgress, weekStart, type Comeback } from '@/domain/comeback';
 import { sumNutrients, type Nutrients, type Targets } from '@/domain/nutrition';
-import { addDays, daysBetween, goalEta, smoothTrend, weightStats } from '@/domain/weight';
+import { addDays, goalEta, smoothTrend, weightStats } from '@/domain/weight';
 import { toDayKey } from '@/lib/date';
 
 import { loadTargets } from './targets';
 
 export type TodayData = {
-  brief: Brief;
+  greeting: string;
+  /** Wochenmuster für die Coach-Kachel – bewusst keine Tageszahlen, die zeigen die Ringe. */
+  insight: Insight;
   activeWorkoutId: string | null;
   weight: ReturnType<typeof weightStats>;
   /** Geglätteter Trend der letzten 6 Wochen (für die Mini-Kurve). */
@@ -22,7 +25,6 @@ export type TodayData = {
   goalEtaDay: string | null;
   food: Nutrients;
   targets: Targets | null;
-  lastWorkout: WorkoutSummary | null;
   trainedToday: boolean;
   workoutsThisWeek: number;
   trainingDays: number | null;
@@ -37,16 +39,17 @@ export type TodayData = {
 /** Alles, was „Heute“ braucht – in einem Rutsch, damit der Screen nicht stückweise aufploppt. */
 export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
   const today = toDayKey(now);
-  const [weights, entries, workouts, activeWorkoutId, t, sleepMinutes] = await Promise.all([
+  const [weights, entries, workouts, activeWorkoutId, t, sleepMinutes, week] = await Promise.all([
     listWeights(db),
     listEntries(db, today),
-    listWorkouts(db, { limit: 400 }),
+    workoutDays(db, 400),
     getActiveWorkoutId(db),
     loadTargets(db),
     getSleep(db, today),
+    nutritionByDay(db, addDays(today, -7), today),
   ]);
   const plan = await getPlan(db);
-  const trainingDayKeys = workouts.map((w) => toDayKey(new Date(w.startedAt)));
+  const trainingDayKeys = workouts.map((startedAt) => toDayKey(new Date(startedAt)));
   const monday = weekStart(today);
   const daily = toDaily(weights);
   const weight = weightStats(daily);
@@ -60,26 +63,16 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
   const trainedToday = trainingDayKeys.includes(today);
   const workoutsThisWeek = trainingDayKeys.filter((d) => d >= monday && d <= today).length;
 
-  const brief = dailyBrief({
-    hour: now.getHours(),
-    weekday: (now.getDay() + 6) % 7,
-    name: t.profile.name,
-    weight: weight
-      ? { trendKg: weight.trendKg, perWeekKg: weight.perWeekKg, daysSinceLast: daysBetween(weight.latest.day, today) }
-      : null,
-    goalWeightKg: t.profile.goalWeightKg,
-    targetRateKg: t.profile.weeklyRateKg,
-    food: { kcal: food.kcal, proteinG: food.proteinG, entries: entries.length },
+  const insight = weeklyInsight({
+    days: week,
     targets: targets ? { kcal: targets.kcal, proteinG: targets.proteinG } : null,
-    trainedToday,
-    workoutsThisWeek,
-    trainingDays: t.profile.trainingDays,
-    daysSinceWorkout: trainingDayKeys[0] ? daysBetween(trainingDayKeys[0], today) : null,
-    nextSession: plan?.next.name ?? null,
+    weightPerWeekKg: weight?.perWeekKg ?? null,
+    targetRateKg: t.profile.weeklyRateKg,
   });
 
   return {
-    brief,
+    greeting: greeting(now.getHours(), t.profile.name),
+    insight,
     activeWorkoutId,
     weight,
     weightSeries,
@@ -87,7 +80,6 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
     goalEtaDay: eta && eta.weeks > 0 ? eta.day : null,
     food,
     targets,
-    lastWorkout: workouts[0] ?? null,
     trainedToday,
     workoutsThisWeek,
     trainingDays: t.profile.trainingDays,

@@ -59,17 +59,19 @@ export function Card({ children, label, icon, area, onPress, style }: Props) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.surface,
+    // Dezentes Glas wie im Training-Tab: der Hintergrund-Schein scheint leicht durch.
+    backgroundColor: colors.glass,
     borderRadius: radius.card,
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassEdge,
     paddingHorizontal: space.lg,
     paddingVertical: 14,
     gap: 6,
   },
   pressed: {
-    backgroundColor: colors.surfacePressed,
+    backgroundColor: colors.glassPressed,
   },
   header: {
     flexDirection: 'row',

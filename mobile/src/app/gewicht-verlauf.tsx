@@ -86,6 +86,6 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   content: { paddingVertical: space.sm, paddingBottom: 64 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md },
-  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: space.lg },
+  separator: { height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator },
   kg: { minWidth: 92, textAlign: 'right', fontVariant: ['tabular-nums'] },
 });

@@ -194,6 +194,36 @@ export const MEALS: readonly { value: Meal; label: string }[] = [
 ];
 
 /** Passende Mahlzeit zur Uhrzeit – spart einen Tap. */
+/**
+ * Wie gut passt ein Lebensmittel zur gewählten Mahlzeit? Oft zu genau dieser Mahlzeit gegessen zählt am meisten,
+ * dann insgesamt oft, dann kürzlich. So stehen morgens Haferflocken oben und abends das übliche Abendessen.
+ */
+export function mealScore(s: { usesMeal: number; usesAll: number; daysSinceLast: number }): number {
+  const recency = s.daysSinceLast <= 2 ? 2 : s.daysSinceLast <= 7 ? 1 : 0;
+  return Math.min(s.usesMeal, 30) * 3 + Math.min(s.usesAll, 30) + recency;
+}
+
+/**
+ * „Übliche Mahlzeit“: dieselbe Kombination aus mindestens zwei Lebensmitteln, an mindestens
+ * `minDays` Tagen zur gleichen Mahlzeit gegessen. Gibt die häufigste zurück (bei Gleichstand die jüngste).
+ */
+export function pickUsualCombo(days: { day: string; foodIds: string[] }[], minDays = 3): { foodIds: string[]; days: number } | null {
+  const counts = new Map<string, { n: number; last: string }>();
+  for (const d of days) {
+    const ids = [...new Set(d.foodIds)].sort();
+    if (ids.length < 2) continue;
+    const sig = ids.join('|');
+    const c = counts.get(sig) ?? { n: 0, last: '' };
+    counts.set(sig, { n: c.n + 1, last: d.day > c.last ? d.day : c.last });
+  }
+  let best: { sig: string; n: number; last: string } | null = null;
+  for (const [sig, c] of counts) {
+    if (c.n < minDays) continue;
+    if (!best || c.n > best.n || (c.n === best.n && c.last > best.last)) best = { sig, ...c };
+  }
+  return best ? { foodIds: best.sig.split('|'), days: best.n } : null;
+}
+
 export function mealForHour(hour: number): Meal {
   if (hour < 10) return 'breakfast';
   if (hour < 15) return 'lunch';

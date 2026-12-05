@@ -34,7 +34,7 @@ export default function DataScreen() {
         setNote({ tone: 'accent', text: msg });
       }
     } catch (e) {
-      haptic.impact();
+      haptic.error();
       setNote({ tone: 'danger', text: e instanceof Error ? e.message : String(e) });
     }
   };

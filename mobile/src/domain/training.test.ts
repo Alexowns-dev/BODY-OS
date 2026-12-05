@@ -15,6 +15,7 @@ import {
   prsForSet,
   suggestNext,
   volumeKg,
+  warmupPlan,
   type LoggedSet,
 } from './training.ts';
 
@@ -136,5 +137,25 @@ describe('Progression', () => {
 
   it('ignoriert nicht erledigte Sätze', () => {
     assert.deepEqual(suggestNext([work(60, 10, false)]).sets, []);
+  });
+});
+
+describe('warmupPlan', () => {
+  it('schlägt je nach Arbeitsgewicht 0, 2 oder 3 Aufwärmsätze vor', () => {
+    assert.deepEqual(warmupPlan(25), []);
+    assert.deepEqual(warmupPlan(60), [
+      { weightKg: 30, reps: 8 },
+      { weightKg: 45, reps: 4 },
+    ]);
+    assert.deepEqual(warmupPlan(100), [
+      { weightKg: 40, reps: 8 },
+      { weightKg: 60, reps: 5 },
+      { weightKg: 80, reps: 3 },
+    ]);
+    // Abrunden auf die Gewichtsstufe der Maschine (5 kg)
+    assert.deepEqual(warmupPlan(47, 5), [
+      { weightKg: 20, reps: 8 },
+      { weightKg: 35, reps: 4 },
+    ]);
   });
 });

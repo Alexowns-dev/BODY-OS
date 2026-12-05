@@ -144,7 +144,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.md,
     padding: space.md,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glass,
     borderRadius: radius.card - 4,
     borderCurve: 'continuous',
   },

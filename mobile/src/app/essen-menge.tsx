@@ -5,7 +5,7 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 import { MEAL_SHORT, isMeal } from '@/components/food/FoodItem';
 import { Button, IconButton, ModalHeader, Segmented, Text } from '@/components/ui';
 import { useDb } from '@/db';
-import { addFoodEntry, getFood, setFavorite } from '@/db/food';
+import { addFoodEntry, getFood, lastPortions, setFavorite, type Portion } from '@/db/food';
 import { forAmount, formatGram, formatKcal, mealForHour, type Meal } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
 import { toDayKey } from '@/lib/date';
@@ -29,7 +29,11 @@ export default function FoodAmount() {
   const [portion, setPortion] = useState<string | null>(null);
   const [fav, setFav] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { data: food } = useLoad(() => getFood(db, params.foodId), params.foodId);
+  const { data } = useLoad(async () => {
+    const [food, portions] = await Promise.all([getFood(db, params.foodId), lastPortions(db, params.foodId)]);
+    return food ? { food, portions } : null;
+  }, params.foodId);
+  const food = data === undefined ? undefined : (data?.food ?? null);
 
   if (food === undefined) return <View style={styles.root} />;
   if (food === null) {
@@ -41,14 +45,17 @@ export default function FoodAmount() {
     );
   }
 
-  const defaultGrams = food.lastAmountG ?? food.portions[0]?.grams ?? 100;
-  const text = amount ?? formatGram(defaultGrams);
+  // Gemerkte Menge: zuerst die von genau dieser Mahlzeit, sonst die letzte überhaupt.
+  const remembered: Portion | null = data?.portions.byMeal[meal] ?? data?.portions.last ?? null;
+  const fallback: Portion = food.portions[0] ? { grams: food.portions[0].grams, label: food.portions[0].label } : { grams: 100, label: null };
+  const preset = remembered ?? fallback;
+  const text = amount ?? formatGram(preset.grams);
   const grams = parseDecimal(text);
   const n = grams !== null && grams > 0 ? forAmount(food.per100, grams) : null;
   const favorite = fav ?? food.favorite;
 
   const chips = [
-    ...(food.lastAmountG ? [{ label: `Zuletzt ${formatGram(food.lastAmountG)} g`, grams: food.lastAmountG }] : []),
+    ...(remembered ? [{ label: remembered.label ?? `Zuletzt ${formatGram(remembered.grams)} g`, grams: remembered.grams }] : []),
     ...food.portions,
     { label: '100 g', grams: 100 },
   ].filter((c, i, all) => all.findIndex((o) => o.grams === c.grams) === i);
@@ -56,11 +63,13 @@ export default function FoodAmount() {
   const save = async () => {
     if (grams === null) return;
     try {
-      await addFoodEntry(db, { foodId: food.id, grams, meal, day, portionLabel: portion });
+      // Unveränderte Vorbelegung behält ihre Portionsbezeichnung („1 Apfel“).
+      const portionLabel = portion ?? (amount === null ? preset.label : null);
+      await addFoodEntry(db, { foodId: food.id, grams, meal, day, portionLabel });
       haptic.success();
       closeAllModals();
     } catch (e) {
-      haptic.impact();
+      haptic.error();
       setError(e instanceof Error ? e.message : String(e));
     }
   };
@@ -121,7 +130,7 @@ export default function FoodAmount() {
               onPress={() => {
                 haptic.select();
                 setAmount(formatGram(c.grams));
-                setPortion(c.label.startsWith('Zuletzt') || c.label === '100 g' ? null : c.label);
+                setPortion(c.label.startsWith('Zuletzt ') || c.label === '100 g' ? null : c.label);
               }}
               style={[styles.chip, selected && styles.chipOn]}>
               <Text variant="callout" style={{ color: selected ? FOOD.color : colors.text, fontWeight: '600' }}>

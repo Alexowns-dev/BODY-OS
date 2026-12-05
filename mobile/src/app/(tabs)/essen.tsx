@@ -1,12 +1,35 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useNavigation } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import Animated, {
+  FadeIn,
+  FadeOut,
+  interpolate,
+  LinearTransition,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 
 import { MEAL_SHORT } from '@/components/food/FoodItem';
-import { Button, Card, Icon, PressableScale, Screen, Segmented, Sheet, Text } from '@/components/ui';
+import { Button, Card, Icon, PressableScale, Screen, Segmented, Sheet, Skeleton, Text } from '@/components/ui';
 import { useDb } from '@/db';
-import { copyMeal, deleteEntry, listEntries, moveEntry, updateEntryAmount, type FoodEntry } from '@/db/food';
+import {
+  addUsualMeal,
+  copyMeal,
+  deleteEntry,
+  listEntries,
+  moveEntry,
+  updateEntryAmount,
+  usualMeal,
+  type FoodEntry,
+  type UsualMeal,
+} from '@/db/food';
 import { MEALS, formatGram, formatKcal, mealForHour, sumNutrients, type Meal, type Nutrients } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
 import { addDays } from '@/domain/weight';
@@ -14,6 +37,7 @@ import { loadTargets } from '@/features/targets';
 import { formatDayShort, fromDayKey, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
+import { useToday } from '@/lib/use-today';
 import { areas, colors, motion, radius, space } from '@/theme/tokens';
 
 const FOOD = areas.food;
@@ -28,72 +52,119 @@ function dayLabel(day: string, today: string): string {
 /** Ernährungstagebuch: Was bleibt übrig, was wurde gegessen – eine Mahlzeit, ein Tap auf „+“. */
 export default function FoodScreen() {
   const db = useDb();
-  const today = toDayKey(new Date());
+  const today = useToday();
   const [day, setDay] = useState(today);
+  // Um Mitternacht (oder morgens beim Öffnen) wandert „heute“ mit – außer man schaut gerade bewusst einen anderen Tag an.
+  const [anchor, setAnchor] = useState(today);
+  if (anchor !== today) {
+    setAnchor(today);
+    if (day === anchor) setDay(today);
+  }
   const [editing, setEditing] = useState<FoodEntry | null>(null);
+  // Immer nur eine Zeile offen – wie in Apples Listen.
+  const openRow = useRef<SwipeableMethods | null>(null);
 
   const { data, reload } = useLoad(async () => {
-    const [entries, yesterday, targets] = await Promise.all([
+    const [entries, yesterday, targets, usual] = await Promise.all([
       listEntries(db, day),
       listEntries(db, addDays(day, -1)),
       loadTargets(db),
+      Promise.all(MEALS.map((m) => usualMeal(db, m.value, day))),
     ]);
-    return { entries, yesterday, targets };
+    return { entries, yesterday, targets, usual };
   }, day);
 
   const entries = data?.entries ?? [];
   const totals = sumNutrients(entries);
+  const remove = async (entry: FoodEntry) => {
+    openRow.current = null;
+    await deleteEntry(db, entry.id);
+    haptic.remove();
+    reload();
+  };
   const openSearch = (meal: Meal = mealForHour(new Date().getHours())) =>
     router.push({ pathname: '/essen-suche', params: { meal, day } });
 
+  // Tab erneut antippen springt zurück auf heute (Screen scrollt zusätzlich nach oben).
+  const navigation = useNavigation();
+  useEffect(() => {
+    const nav = navigation as unknown as {
+      addListener: (type: 'tabPress', cb: () => void) => () => void;
+      isFocused: () => boolean;
+    };
+    return nav.addListener('tabPress', () => {
+      if (nav.isFocused()) setDay(toDayKey(new Date()));
+    });
+  }, [navigation]);
+
+  const swipe = useDaySwipe(day < today, (dir) => {
+    openRow.current?.close();
+    openRow.current = null;
+    setDay((d) => addDays(d, dir));
+  });
+
   return (
-    <Screen title="Essen" area="food">
-      <DayNav day={day} today={today} onChange={setDay} />
+    <Screen title="Essen" area="food" eyebrow={dayLabel(day, today)}>
+      <GestureDetector gesture={swipe.gesture}>
+        <Animated.View style={[styles.page, swipe.style]}>
+          {data ? <Summary totals={totals} targets={data.targets.result} /> : <Skeleton height={180} />}
 
-      {data ? <Summary totals={totals} targets={data.targets.result} /> : <View style={{ height: 180 }} />}
+          <View style={styles.actions}>
+            <PressableScale
+              accessibilityRole="search"
+              onPress={() => {
+                haptic.select();
+                openSearch();
+              }}
+              style={styles.search}
+              pressedStyle={{ backgroundColor: colors.surfacePressed }}>
+              <Icon name="search" size={17} color={colors.textMuted} />
+              <Text variant="callout" tone="muted">
+                Lebensmittel suchen
+              </Text>
+            </PressableScale>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="Barcode scannen"
+              scaleTo={0.92}
+              onPress={() => {
+                haptic.select();
+                router.push({ pathname: '/essen-scan', params: { meal: mealForHour(new Date().getHours()), day } });
+              }}
+              style={styles.scan}>
+              <Icon name="barcode" size={22} color={FOOD.color} />
+            </PressableScale>
+          </View>
 
-      <View style={styles.actions}>
-        <PressableScale
-          accessibilityRole="search"
-          onPress={() => {
-            haptic.select();
-            openSearch();
-          }}
-          style={styles.search}
-          pressedStyle={{ backgroundColor: colors.surfacePressed }}>
-          <Icon name="search" size={17} color={colors.textMuted} />
-          <Text variant="callout" tone="muted">
-            Lebensmittel suchen
-          </Text>
-        </PressableScale>
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel="Barcode scannen"
-          scaleTo={0.92}
-          onPress={() => {
-            haptic.select();
-            router.push({ pathname: '/essen-scan', params: { meal: mealForHour(new Date().getHours()), day } });
-          }}
-          style={styles.scan}>
-          <Icon name="barcode" size={22} color={FOOD.color} />
-        </PressableScale>
-      </View>
-
-      {MEALS.map((m) => (
-        <MealCard
-          key={m.value}
-          label={m.label}
-          entries={entries.filter((e) => e.meal === m.value)}
-          yesterday={data?.yesterday.filter((e) => e.meal === m.value) ?? []}
-          onAdd={() => openSearch(m.value)}
-          onEdit={setEditing}
-          onCopy={async () => {
-            await copyMeal(db, addDays(day, -1), day, m.value);
-            haptic.success();
-            reload();
-          }}
-        />
-      ))}
+          {MEALS.map((m, mi) => (
+            <MealCard
+              key={m.value}
+              meal={m.value}
+              label={m.label}
+              usual={data?.usual[mi] ?? null}
+              onUsual={async (u) => {
+                await addUsualMeal(db, u, day, m.value);
+                haptic.success();
+                reload();
+              }}
+              entries={entries.filter((e) => e.meal === m.value)}
+              yesterday={data?.yesterday.filter((e) => e.meal === m.value) ?? []}
+              onAdd={() => openSearch(m.value)}
+              onEdit={setEditing}
+              onDelete={remove}
+              onRowOpen={(row) => {
+                if (openRow.current && openRow.current !== row) openRow.current.close();
+                openRow.current = row;
+              }}
+              onCopy={async () => {
+                await copyMeal(db, addDays(day, -1), day, m.value);
+                haptic.success();
+                reload();
+              }}
+            />
+          ))}
+        </Animated.View>
+      </GestureDetector>
 
       <EntrySheet
         entry={editing}
@@ -109,7 +180,7 @@ export default function FoodScreen() {
         onDelete={async () => {
           if (!editing) return;
           await deleteEntry(db, editing.id);
-          haptic.impact();
+          haptic.remove();
           setEditing(null);
           reload();
         }}
@@ -118,44 +189,47 @@ export default function FoodScreen() {
   );
 }
 
-function DayNav({ day, today, onChange }: { day: string; today: string; onChange: (d: string) => void }) {
-  const isToday = day === today;
-  const step = (n: number) => {
-    haptic.select();
-    onChange(addDays(day, n));
-  };
-  return (
-    <View style={styles.dayNav}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Vorheriger Tag" hitSlop={8} onPress={() => step(-1)} style={styles.dayBtn}>
-        <Icon name="chevronLeft" size={16} color={colors.text} />
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Zu heute springen"
-        disabled={isToday}
-        onPress={() => {
-          haptic.select();
-          onChange(today);
-        }}
-        style={styles.dayLabel}>
-        <Text variant="headline">{dayLabel(day, today)}</Text>
-        {!isToday ? (
-          <Text variant="caption" style={{ color: FOOD.color }}>
-            Zu heute
-          </Text>
-        ) : null}
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Nächster Tag"
-        hitSlop={8}
-        disabled={isToday}
-        onPress={() => step(1)}
-        style={[styles.dayBtn, isToday && { opacity: 0.25 }]}>
-        <Icon name="chevron" size={16} color={colors.text} />
-      </Pressable>
-    </View>
-  );
+/** Ab hier zählt ein Wisch als Tageswechsel (oder schneller Schwung). */
+const SWIPE_COMMIT = 70;
+const SWIPE_VELOCITY = 650;
+
+/**
+ * Nach rechts wischen = Vortag, nach links = Folgetag (nicht über heute hinaus).
+ * Der Inhalt folgt dem Finger nur gedämpft und gleitet dann von der Seite herein – ruhig, ohne Seitenwechsel-Effekt.
+ */
+function useDaySwipe(canNext: boolean, onStep: (dir: 1 | -1) => void) {
+  const reduced = useReducedMotion();
+  const offset = useSharedValue(0);
+  const fade = useSharedValue(1);
+  const gesture = usePanGesture({
+    runOnJS: true,
+    // Erst bei deutlich waagerechter Bewegung; senkrecht scrollt die Seite wie gewohnt.
+    activeOffsetX: [-24, 24],
+    failOffsetY: [-14, 14],
+    onUpdate: (e) => {
+      if (reduced) return;
+      const blocked = e.translationX < 0 && !canNext;
+      offset.set(e.translationX * (blocked ? 0.1 : 0.3));
+    },
+    onDeactivate: (e) => {
+      const dir = e.translationX > 0 ? -1 : 1;
+      const far = Math.abs(e.translationX) > SWIPE_COMMIT || Math.abs(e.velocityX) > SWIPE_VELOCITY;
+      if (e.canceled || !far || (dir === 1 && !canNext)) {
+        offset.set(withSpring(0, { damping: 20, stiffness: 260 }));
+        return;
+      }
+      haptic.tick();
+      onStep(dir);
+      if (reduced) return;
+      // Der neue Tag kommt von der Seite, aus der man ihn „hergezogen“ hat.
+      offset.set(dir * 36);
+      offset.set(withSpring(0, { damping: 22, stiffness: 240 }));
+      fade.set(0.35);
+      fade.set(withTiming(1, { duration: motion.normal }));
+    },
+  });
+  const style = useAnimatedStyle(() => ({ opacity: fade.value, transform: [{ translateX: offset.value }] }));
+  return { gesture, style };
 }
 
 function Summary({ totals, targets }: { totals: Nutrients; targets: Awaited<ReturnType<typeof loadTargets>>['result'] }) {
@@ -243,31 +317,54 @@ function Bar({ value, max, color, height }: { value: number; max: number; color:
 }
 
 function MealCard({
+  meal,
   label,
   entries,
   yesterday,
   onAdd,
   onEdit,
+  onDelete,
+  onRowOpen,
   onCopy,
+  usual,
+  onUsual,
 }: {
+  meal: Meal;
   label: string;
+  usual: UsualMeal | null;
+  onUsual: (u: UsualMeal) => void;
   entries: FoodEntry[];
   yesterday: FoodEntry[];
   onAdd: () => void;
   onEdit: (e: FoodEntry) => void;
+  onDelete: (e: FoodEntry) => void;
+  onRowOpen: (row: SwipeableMethods) => void;
   onCopy: () => void;
 }) {
   const kcal = entries.reduce((s, e) => s + e.kcal, 0);
   const yKcal = yesterday.reduce((s, e) => s + e.kcal, 0);
   return (
     <Animated.View layout={layout} style={styles.meal}>
+      {/* Kopfzeile als eigenes, leicht helleres Band – so heben sich Mahlzeit und Gerichte klar voneinander ab. */}
       <View style={styles.mealHeader}>
-        <View style={{ flex: 1 }}>
-          <Text variant="headline">{label}</Text>
-          <Text variant="caption" tone="muted">
-            {entries.length ? `${formatKcal(kcal)} kcal` : 'Noch nichts eingetragen'}
-          </Text>
+        <View style={styles.mealIcon}>
+          <Icon name={meal} size={15} color={FOOD.color} />
         </View>
+        <View style={{ flex: 1, gap: 1 }}>
+          <Text variant="headline" style={styles.mealTitle}>
+            {label}
+          </Text>
+          {entries.length === 0 ? (
+            <Text variant="caption" tone="faint">
+              Noch nichts eingetragen
+            </Text>
+          ) : null}
+        </View>
+        {entries.length ? (
+          <Text variant="callout" style={styles.mealKcal}>
+            {formatKcal(kcal)} kcal
+          </Text>
+        ) : null}
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={`${label} hinzufügen`}
@@ -278,50 +375,164 @@ function MealCard({
             onAdd();
           }}
           style={styles.add}>
-          <Icon name="plus" size={18} color={FOOD.color} />
+          <Icon name="plus" size={17} color={FOOD.color} />
         </PressableScale>
       </View>
 
-      {entries.map((e) => (
+      {/* Leichte Trennung zwischen Mahlzeit und Gerichten. */}
+      {entries.length > 0 ? <View style={styles.mealDivider} /> : null}
+
+      {entries.map((e, i) => (
         <Animated.View key={e.id} entering={FadeIn.duration(motion.normal)} exiting={FadeOut.duration(motion.fast)} layout={layout}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${e.name}, ${formatKcal(e.kcal)} kcal, bearbeiten`}
-            onPress={() => {
-              haptic.select();
-              onEdit(e);
-            }}
-            style={({ pressed }) => [styles.entry, pressed && { backgroundColor: colors.surfacePressed }]}>
-            <View style={{ flex: 1 }}>
-              <Text variant="body" numberOfLines={1}>
-                {e.name}
-              </Text>
-              <Text variant="caption" tone="muted">
-                {[e.amountG !== null ? `${formatGram(e.amountG)} g` : 'geschätzt', `${formatGram(e.proteinG)} g Protein`].join(' · ')}
-              </Text>
-            </View>
-            <Text variant="callout" style={{ fontVariant: ['tabular-nums'] }}>
-              {formatKcal(e.kcal)}
-            </Text>
-          </Pressable>
+          {i > 0 ? <View style={styles.entryDivider} /> : null}
+          <EntryRow entry={e} onEdit={() => onEdit(e)} onDelete={() => onDelete(e)} onOpen={onRowOpen} />
         </Animated.View>
       ))}
 
-      {entries.length === 0 && yesterday.length > 0 ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            haptic.select();
-            onCopy();
-          }}
-          style={({ pressed }) => [styles.copy, pressed && { opacity: 0.7 }]}>
-          <Icon name="copy" size={14} color={FOOD.color} />
-          <Text variant="caption" style={{ color: FOOD.color, flex: 1 }} numberOfLines={1}>
-            Wie gestern · {yesterday.length} {yesterday.length === 1 ? 'Eintrag' : 'Einträge'}, {formatKcal(yKcal)} kcal
-          </Text>
-        </Pressable>
+      {entries.length === 0 && (usual || yesterday.length > 0) ? (
+        <View style={styles.chips}>
+          {usual ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Wie immer eintragen: ${usual.items.map((x) => x.name).join(', ')}`}
+              onPress={() => {
+                haptic.select();
+                onUsual(usual);
+              }}
+              style={({ pressed }) => [styles.copy, pressed && { opacity: 0.7 }]}>
+              <Icon name="starFill" size={13} color={FOOD.color} />
+              <Text variant="caption" style={{ color: FOOD.color, flex: 1 }} numberOfLines={1}>
+                Wie immer · {usual.items.map((x) => x.name.split(/[ ,(]/)[0]).join(', ')} · {formatKcal(usual.kcal)} kcal
+              </Text>
+            </Pressable>
+          ) : null}
+          {yesterday.length > 0 && !sameFoods(yesterday, usual) ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                haptic.select();
+                onCopy();
+              }}
+              style={({ pressed }) => [styles.copy, pressed && { opacity: 0.7 }]}>
+              <Icon name="copy" size={14} color={FOOD.color} />
+              <Text variant="caption" style={{ color: FOOD.color, flex: 1 }} numberOfLines={1}>
+                Wie gestern · {yesterday.length} {yesterday.length === 1 ? 'Eintrag' : 'Einträge'}, {formatKcal(yKcal)} kcal
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
     </Animated.View>
+  );
+}
+
+/** Gestern war genau das Übliche? Dann reicht ein Knopf. */
+function sameFoods(entries: FoodEntry[], usual: UsualMeal | null): boolean {
+  if (!usual) return false;
+  const a = [...new Set(entries.map((e) => e.foodId ?? e.name))].sort().join('|');
+  const b = usual.items.map((x) => x.foodId).sort().join('|');
+  return a === b;
+}
+
+const DELETE_WIDTH = 84;
+const MEAL_ICON = 30;
+const ENTRY_INSET = space.lg + MEAL_ICON + space.md;
+
+/**
+ * Eintrag: Tippen öffnet Menge/Mahlzeit/Löschen, nach links wischen zeigt „Löschen“ (wie bei Apple).
+ */
+function EntryRow({
+  entry: e,
+  onEdit,
+  onDelete,
+  onOpen,
+}: {
+  entry: FoodEntry;
+  onEdit: () => void;
+  onDelete: () => void;
+  onOpen: (row: SwipeableMethods) => void;
+}) {
+  const ref = useRef<SwipeableMethods>(null);
+  // Geschlossen reagiert die Zeile nur auf Wischen nach links (Löschen) – nach rechts wechselt die Seite den Tag.
+  const [open, setOpen] = useState(false);
+  return (
+    <ReanimatedSwipeable
+      ref={ref}
+      friction={1.6}
+      dragOffsetFromLeft={open ? 10 : 10000}
+      onSwipeableWillClose={() => setOpen(false)}
+      rightThreshold={DELETE_WIDTH / 2}
+      overshootRight={false}
+      onSwipeableWillOpen={() => {
+        setOpen(true);
+        haptic.tick();
+        if (ref.current) onOpen(ref.current);
+      }}
+      renderRightActions={(progress, translation) => (
+        <DeleteAction
+          progress={progress}
+          translation={translation}
+          onPress={() => {
+            ref.current?.close();
+            onDelete();
+          }}
+        />
+      )}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${e.name}, ${formatKcal(e.kcal)} kcal, bearbeiten`}
+        accessibilityActions={[{ name: 'delete', label: 'Löschen' }]}
+        onAccessibilityAction={(ev) => {
+          if (ev.nativeEvent.actionName === 'delete') onDelete();
+        }}
+        onPress={() => {
+          haptic.select();
+          onEdit();
+        }}
+        style={({ pressed }) => [styles.entry, pressed && { backgroundColor: colors.surfacePressed }]}>
+        <View style={{ flex: 1, gap: 1 }}>
+          <Text variant="callout" numberOfLines={1}>
+            {e.name}
+          </Text>
+          <Text variant="caption" tone="muted" numberOfLines={1}>
+            {[e.amountG !== null ? `${formatGram(e.amountG)} g` : 'geschätzt', `${formatGram(e.proteinG)} g Protein`].join(' · ')}
+          </Text>
+        </View>
+        <Text variant="callout" tone="muted" style={styles.entryKcal}>
+          {formatKcal(e.kcal)}
+        </Text>
+      </Pressable>
+    </ReanimatedSwipeable>
+  );
+}
+
+function DeleteAction({
+  progress,
+  translation,
+  onPress,
+}: {
+  progress: SharedValue<number>;
+  translation: SharedValue<number>;
+  onPress: () => void;
+}) {
+  // Rot nur genau so breit, wie die Zeile zur Seite geschoben ist – beim Zurückwischen bleibt nichts stehen.
+  const fill = useAnimatedStyle(() => ({ width: Math.max(0, -translation.value) }));
+  // Symbol und Text blenden mit dem Wischen ein, statt hart aufzutauchen.
+  const content = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0.3, 0.9], [0, 1], 'clamp'),
+    transform: [{ scale: interpolate(progress.value, [0, 1], [0.7, 1], 'clamp') }],
+  }));
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="Löschen" onPress={onPress} style={styles.deleteAction}>
+      <Animated.View style={[styles.deleteFill, fill]}>
+        <Animated.View style={[styles.deleteContent, content]}>
+          <Icon name="trash" size={18} color="#fff" />
+          <Text variant="caption" style={{ color: '#fff', fontWeight: '600' }}>
+            Löschen
+          </Text>
+        </Animated.View>
+      </Animated.View>
+    </Pressable>
   );
 }
 
@@ -350,7 +561,7 @@ function EntrySheet({
       setError(null);
       await fn();
     } catch (e) {
-      haptic.impact();
+      haptic.error();
       setError(e instanceof Error ? e.message : String(e));
     }
   };
@@ -400,16 +611,7 @@ function EntrySheet({
 }
 
 const styles = StyleSheet.create({
-  dayNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: -space.sm },
-  dayBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.surface2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dayLabel: { alignItems: 'center', minWidth: 140 },
+  page: { gap: space.md },
   metricRow: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm, flexWrap: 'wrap' },
   track: { backgroundColor: colors.surface2, borderRadius: radius.pill, overflow: 'hidden' },
   macros: { flexDirection: 'row', gap: space.md, marginTop: space.xs },
@@ -424,9 +626,10 @@ const styles = StyleSheet.create({
     height: 48,
     paddingHorizontal: space.lg,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glass,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassEdge,
   },
   scan: {
     width: 48,
@@ -437,19 +640,40 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   meal: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glass,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassEdge,
     borderRadius: radius.card,
     borderCurve: 'continuous',
-    paddingVertical: space.sm,
     overflow: 'hidden',
   },
-  mealHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.xs },
+  mealHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    backgroundColor: 'rgba(255, 255, 255, 0.035)',
+  },
+  mealIcon: {
+    width: MEAL_ICON,
+    height: MEAL_ICON,
+    borderRadius: 9,
+    borderCurve: 'continuous',
+    backgroundColor: FOOD.soft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mealTitle: { fontSize: 18, fontWeight: '700', letterSpacing: 0.1 },
+  mealKcal: { color: colors.textMuted, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  mealDivider: { height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator },
+  // Linien laufen durchgehend von Rand zu Rand; nur der Text der Gerichte steht bündig unter dem Titel.
+  entryDivider: { height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator },
   add: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: FOOD.soft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -458,16 +682,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
-    paddingHorizontal: space.lg,
+    minHeight: 54,
+    paddingLeft: ENTRY_INSET,
+    paddingRight: space.lg,
     paddingVertical: space.sm,
   },
+  entryKcal: { fontVariant: ['tabular-nums'], minWidth: 40, textAlign: 'right' },
+  deleteAction: { width: DELETE_WIDTH, height: '100%' },
+  deleteFill: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  deleteContent: { alignItems: 'center', gap: 2, width: DELETE_WIDTH },
+  chips: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
   copy: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    marginHorizontal: space.lg,
-    marginTop: space.xs,
-    marginBottom: space.xs,
     paddingVertical: space.sm,
     paddingHorizontal: space.md,
     borderRadius: radius.field,

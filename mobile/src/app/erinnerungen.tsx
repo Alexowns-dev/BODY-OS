@@ -41,7 +41,7 @@ export default function RemindersScreen() {
 
   const update = async (kind: ReminderKind, patch: Partial<ReminderSettings[ReminderKind]>) => {
     if (patch.on && !(await ensureReminderPermission())) {
-      haptic.impact();
+      haptic.error();
       setDenied(true);
       return;
     }
@@ -118,7 +118,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.lg, paddingBottom: 64, gap: space.md },
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glass,
     borderRadius: radius.card,
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,

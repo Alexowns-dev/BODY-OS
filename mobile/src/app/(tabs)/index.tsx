@@ -1,22 +1,24 @@
 import { router, type Href } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
+
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { Rings } from '@/components/charts/Rings';
 import { Sparkline } from '@/components/charts/Sparkline';
-import { Card, Icon, Screen, Text } from '@/components/ui';
+import { Card, Icon, Screen, SkeletonList, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import type { PlanSessionInfo } from '@/db/plan';
 import { startWorkout } from '@/db/workouts';
 import { COMEBACK_WEEKS } from '@/domain/comeback';
-import { ringView, type RingInput, type RingView } from '@/domain/rings';
+import { ringDetail, ringView, type RingDetail, type RingInput, type RingView } from '@/domain/rings';
 import { formatSigned, formatWeight } from '@/domain/weight';
-import type { BriefLine } from '@/domain/brief';
 import { RING_COLOR, useRingSettings } from '@/features/ring-settings';
 import { loadToday, type TodayData } from '@/features/today';
-import { formatDayLong, formatMonthYear, fromDayKey } from '@/lib/date';
+import { formatDayLong, formatMonthYear, fromDayKey, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
+import { kv } from '@/lib/kv';
 import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
@@ -35,7 +37,12 @@ const HREF: Record<RingView['metric'], Href> = {
 
 /** Dezentes, gestaffeltes Einblenden der Karten beim ersten Öffnen. */
 function Reveal({ i, children }: { i: number; children: ReactNode }) {
-  return <Animated.View entering={FadeInDown.duration(420).delay(80 + i * 60)}>{children}</Animated.View>;
+  // `layout`: klappen die Ringe auf, gleiten die Karten weich nach unten statt zu springen.
+  return (
+    <Animated.View entering={FadeInDown.duration(420).delay(80 + i * 60)} layout={LinearTransition.duration(420)}>
+      {children}
+    </Animated.View>
+  );
 }
 
 export default function TodayScreen() {
@@ -47,6 +54,7 @@ export default function TodayScreen() {
       {data ? (
         <>
           <DayRings d={data} />
+          <HeroDivider />
           <Reveal i={1}>
             <BriefCard d={data} />
           </Reveal>
@@ -67,7 +75,7 @@ export default function TodayScreen() {
           </Reveal>
         </>
       ) : (
-        <View style={{ height: 480 }} />
+        <SkeletonList heights={[180, 130, 84]} />
       )}
     </Screen>
   );
@@ -76,10 +84,34 @@ export default function TodayScreen() {
 /** Goldener Schnitt: Ring : Legende ≈ 1 : 1,618 der Breite. */
 const PHI_MINOR = 0.382;
 
-/** Die Ringe liegen direkt auf dem Hintergrund – das Erste, was du siehst. Auswahl im Profil. */
+const CELEBRATED_KEY = 'rings.celebrated';
+
+/** Feine Linie zwischen Ringen und Kacheln, die zu den Rändern hin ausblendet – trennt, ohne zu rahmen. */
+function HeroDivider() {
+  return (
+    <View style={styles.divider} pointerEvents="none">
+      <Svg width="100%" height={1}>
+        <Defs>
+          <LinearGradient id="hero-divider" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0" stopColor={areas.today.color} stopOpacity={0} />
+            <Stop offset="0.5" stopColor={areas.today.color} stopOpacity={0.28} />
+            <Stop offset="1" stopColor={areas.today.color} stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height={1} fill="url(#hero-divider)" />
+      </Svg>
+    </View>
+  );
+}
+
+/**
+ * Die Ringe liegen direkt auf dem Hintergrund – das Erste, was du siehst. Auswahl im Profil.
+ * Kleines Easter Egg: Antippen lässt alle Ringe kurz auf voll fahren (mit Vibration) und wieder zurück.
+ */
 function DayRings({ d }: { d: TodayData }) {
   const { width } = useWindowDimensions();
   const metrics = useRingSettings();
+  const [boost, setBoost] = useState(0);
   const inner = Math.min(width, 640) - space.lg * 2;
   const ringSize = Math.round(Math.max(112, Math.min(156, inner * PHI_MINOR)));
   const input: RingInput = {
@@ -92,10 +124,27 @@ function DayRings({ d }: { d: TodayData }) {
     sleepGoalMinutes: d.sleepGoalMinutes,
   };
   const views = metrics.map((m) => ringView(m, input));
+  const celebrate = useCelebration(metrics.map((m) => ringDetail(m, input)));
   const stroke = Math.round(ringSize * (views.length >= 4 ? 0.075 : views.length === 3 ? 0.095 : 0.11));
   return (
     <View style={styles.hero}>
-      <Rings size={ringSize} stroke={stroke} gap={3} rings={views.map((v) => ({ progress: v.progress, color: TONE[v.tone] }))} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Tagesringe"
+        onPress={() => {
+          haptic.select();
+          setBoost((b) => b + 1);
+          // Vibration genau dann, wenn die Ringe voll sind.
+          setTimeout(() => haptic.success(), 400);
+        }}>
+        <Rings
+          size={ringSize}
+          stroke={stroke}
+          gap={3}
+          boost={boost}
+          rings={views.map((v) => ({ progress: v.progress, color: TONE[v.tone], celebrate: celebrate.includes(v.metric) }))}
+        />
+      </Pressable>
       <View style={[styles.legend, views.length >= 4 && { gap: space.sm }]}>
         {views.map((v) => (
           <Legend key={v.metric} view={v} />
@@ -103,6 +152,35 @@ function DayRings({ d }: { d: TodayData }) {
       </View>
     </View>
   );
+}
+
+/**
+ * Welche Ringe heute zum ersten Mal voll sind: genau einmal pro Tag und Ring
+ * kurz aufleuchten lassen und spürbar einrasten.
+ */
+function useCelebration(details: RingDetail[]): string[] {
+  const key = details
+    .filter((x) => x.achieved)
+    .map((x) => x.metric)
+    .join(',');
+  // Bei neuen Erfolgen einmal nachsehen, was heute schon gefeiert wurde (Muster „State bei Prop-Änderung anpassen“).
+  const [seen, setSeen] = useState<{ key: string; fresh: string[] }>({ key: '', fresh: [] });
+  if (seen.key !== key) {
+    const today = toDayKey(new Date());
+    const [day, list] = (kv.get(CELEBRATED_KEY) ?? '').split('|');
+    const done = day === today && list ? list.split(',') : [];
+    setSeen({ key, fresh: key ? key.split(',').filter((m) => !done.includes(m)) : [] });
+  }
+  useEffect(() => {
+    if (seen.fresh.length === 0) return;
+    const today = toDayKey(new Date());
+    const [day, list] = (kv.get(CELEBRATED_KEY) ?? '').split('|');
+    const done = day === today && list ? list.split(',') : [];
+    kv.set(CELEBRATED_KEY, `${today}|${[...new Set([...done, ...seen.fresh])].join(',')}`);
+    const timer = setTimeout(() => haptic.snap(), 950);
+    return () => clearTimeout(timer);
+  }, [seen]);
+  return seen.fresh;
 }
 
 function Legend({ view }: { view: RingView }) {
@@ -134,26 +212,14 @@ function Legend({ view }: { view: RingView }) {
   );
 }
 
-const LINE_COLOR: Record<BriefLine['kind'], string> = {
-  training: areas.training.color,
-  food: areas.today.color,
-  weight: areas.progress.color,
-};
-
+/** Begrüßung plus ein Wochenmuster – die Tageszahlen stehen schon in den Ringen darüber. */
 function BriefCard({ d }: { d: TodayData }) {
   return (
     <Card label="Coach" icon="coach" area="coach" onPress={() => router.push('/coach')}>
-      <Text variant="headline">{d.brief.greeting}</Text>
-      <View style={styles.lines}>
-        {d.brief.lines.map((l) => (
-          <View key={l.kind} style={styles.line}>
-            <View style={[styles.dot, { backgroundColor: LINE_COLOR[l.kind] }]} />
-            <Text variant="callout" style={styles.lineText}>
-              {l.text}
-            </Text>
-          </View>
-        ))}
-      </View>
+      <Text variant="headline">{d.greeting}</Text>
+      <Text variant="callout" style={styles.insight}>
+        {d.insight.text}
+      </Text>
     </Card>
   );
 }
@@ -281,13 +347,11 @@ const styles = StyleSheet.create({
     paddingBottom: space.md,
   },
   legend: { flex: 1, gap: space.md },
+  divider: { height: 1, marginTop: -space.sm, marginBottom: space.sm },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   legendBar: { width: 3, height: 32, borderRadius: 2 },
-  lines: { gap: space.sm, marginTop: space.xs },
-  line: { flexDirection: 'row', gap: space.md },
   // Punkt sitzt mittig auf der ersten Textzeile (Zeilenhöhe 20 → 7 px Abstand bei 6 px Punkt).
-  dot: { width: 6, height: 6, borderRadius: 3, marginTop: 7 },
-  lineText: { flex: 1, color: colors.textMuted, lineHeight: 21 },
+  insight: { color: colors.textMuted, lineHeight: 21 },
   sessionRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   play: {
     width: 44,

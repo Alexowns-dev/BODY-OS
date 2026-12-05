@@ -9,3 +9,4 @@ export { ModalHeader } from './ModalHeader';
 export { PressableScale } from './PressableScale';
 export { Segmented } from './Segmented';
 export { Group, Row } from './List';
+export { Skeleton, SkeletonList } from './Skeleton';

@@ -5,7 +5,9 @@ import { describe, it } from 'node:test';
 import {
   addDays,
   bmi,
+  checkWeight,
   dailyWeights,
+  dampOutliers,
   forwardTrend,
   goalEta,
   parseWeightCsv,
@@ -46,11 +48,15 @@ describe('Trend', () => {
     assert.ok(Math.abs(t[1] - 98.3) < 1e-9); // 100 + 0,17 · (90 − 100)
   });
 
-  it('glättet Ausreißer stärker als der Tageswert', () => {
+  it('lässt einen einzelnen Ausreißer den Trend nicht verziehen', () => {
     const pts = series('2026-01-01', 10, 100, 0);
     pts[5] = { ...pts[5], kg: 103 };
     const t = smoothTrend(pts);
-    assert.ok(t[5] < 101 && t[5] > 100);
+    assert.ok(Math.abs(t[5] - 100) < 0.01);
+    // Ein kleinerer Ausschlag (unter 2 kg) bleibt normal geglättet.
+    pts[5] = { ...pts[5], kg: 101.5 };
+    const u = smoothTrend(pts);
+    assert.ok(u[5] < 101 && u[5] > 100);
   });
 
   it('überbrückt lange Lücken nicht', () => {
@@ -151,5 +157,26 @@ describe('Anzeige', () => {
     assert.equal(formatSigned(-0.42), '−0,4');
     assert.equal(formatSigned(0.3), '+0,3');
     assert.equal(formatSigned(0.01), '±0,0');
+  });
+});
+
+describe('Ausreißer und Plausibilität', () => {
+  // Erfundene Testwerte.
+  it('dämpft einen einzelnen Sprung, lässt echte Veränderungen stehen', () => {
+    assert.deepEqual(dampOutliers([100, 103.5, 100.2]), [100, 100.1, 100.2]);
+    assert.deepEqual(dampOutliers([100, 99.6, 99.2]), [100, 99.6, 99.2]);
+    // Nachbarn uneinig → keine Korrektur
+    assert.deepEqual(dampOutliers([100, 103, 102]), [100, 103, 102]);
+  });
+
+  it('erkennt Tippfehler und große Sprünge', () => {
+    const last = { day: '2026-03-01', kg: 100 };
+    assert.deepEqual(checkWeight(1002, last, '2026-03-02'), { kind: 'typo', suggestionKg: 100.2 });
+    assert.deepEqual(checkWeight(10.1, last, '2026-03-02'), { kind: 'typo', suggestionKg: 101 });
+    assert.equal(checkWeight(101.4, last, '2026-03-02'), null);
+    assert.deepEqual(checkWeight(103, last, '2026-03-02'), { kind: 'jump', diffKg: 3, days: 1 });
+    // Nach drei Wochen sind 3 kg kein Alarm
+    assert.equal(checkWeight(97, last, '2026-03-22'), null);
+    assert.equal(checkWeight(100, null, '2026-03-02'), null);
   });
 });

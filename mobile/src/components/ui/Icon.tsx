@@ -56,6 +56,10 @@ export const icons = {
   bell: { ios: 'bell.fill', android: 'notifications', web: 'notifications' },
   shield: { ios: 'lock.shield', android: 'shield', web: 'shield' },
   alert: { ios: 'exclamationmark.circle', android: 'error', web: 'error' },
+  breakfast: { ios: 'sunrise.fill', android: 'wb_twilight', web: 'wb_twilight' },
+  lunch: { ios: 'sun.max.fill', android: 'light_mode', web: 'light_mode' },
+  dinner: { ios: 'moon.stars.fill', android: 'nights_stay', web: 'nights_stay' },
+  snack: { ios: 'carrot.fill', android: 'cookie', web: 'cookie' },
 } as const satisfies Record<string, Exclude<SymbolName, string>>;
 
 export type IconName = keyof typeof icons;

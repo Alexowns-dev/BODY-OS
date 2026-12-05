@@ -5,8 +5,8 @@ import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'reac
 import { FoodItem, MEAL_SHORT, isMeal } from '@/components/food/FoodItem';
 import { Icon, ModalHeader, PressableScale, Segmented, Text, type IconName } from '@/components/ui';
 import { useDb } from '@/db';
-import { favoriteFoods, recentFoods, saveFood, searchFoods, type Food } from '@/db/food';
-import { formatGram, mealForHour, type FoodDraft, type Meal } from '@/domain/nutrition';
+import { addFoodEntry, favoriteFoods, foodsForMeal, saveFood, searchFoods, type Food } from '@/db/food';
+import { forAmount, formatGram, mealForHour, type FoodDraft, type Meal } from '@/domain/nutrition';
 import { searchOff } from '@/features/open-food-facts';
 import { toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
@@ -26,13 +26,26 @@ export default function FoodSearch() {
   const [query, setQuery] = useState('');
   const [off, setOff] = useState<Off>({ state: 'idle' });
   const [error, setError] = useState<string | null>(null);
+  /** Gerade per „+“ eingetragen (Lebensmittel-IDs) – zeigt ein Häkchen. */
+  const [added, setAdded] = useState<string[]>([]);
   const q = query.trim();
 
+  // Ohne Suchbegriff: Vorschläge passend zur Mahlzeit – morgens das übliche Frühstück, abends das Abendessen.
   const { data } = useLoad(async () => {
-    if (q) return { local: await searchFoods(db, q, 20), recent: [], favorites: [] };
-    const [recent, favorites, basics] = await Promise.all([recentFoods(db, 10), favoriteFoods(db), searchFoods(db, '', 60)]);
-    return { local: recent.length + favorites.length === 0 ? basics : [], recent, favorites };
-  }, q);
+    if (q) return { local: await searchFoods(db, q, 20), suggested: [], favorites: [] };
+    const [suggested, favorites, basics] = await Promise.all([
+      foodsForMeal(db, meal, day, 10),
+      favoriteFoods(db),
+      searchFoods(db, '', 60),
+    ]);
+    const shown = new Set([...suggested, ...favorites].map((f) => f.id));
+    return {
+      // Solange es wenig Vorschläge gibt, bleiben die Grundnahrungsmittel darunter sichtbar.
+      local: suggested.length + favorites.length < 6 ? basics.filter((f) => !shown.has(f.id)) : [],
+      suggested,
+      favorites: favorites.filter((f) => !suggested.some((x) => x.id === f.id)),
+    };
+  }, `${q}|${meal}`);
 
   // Marken & Fertigprodukte: erst nach kurzer Tipp-Pause suchen, alte Anfragen abbrechen.
   useEffect(() => {
@@ -57,21 +70,46 @@ export default function FoodSearch() {
     try {
       open(await saveFood(db, draft, 'off'));
     } catch (e) {
-      haptic.impact();
+      haptic.error();
       setError(e instanceof Error ? e.message : String(e));
     }
   };
 
-  const row = (f: Food) => (
-    <FoodItem
-      key={f.id}
-      name={f.name}
-      sub={[f.brand, f.lastAmountG ? `zuletzt ${formatGram(f.lastAmountG)} g` : f.portions[0]?.label].filter(Boolean).join(' · ')}
-      kcal={f.per100.kcal}
-      favorite={f.favorite}
-      onPress={() => open(f.id)}
-    />
-  );
+  const quickAdd = async (f: Food, grams: number, label: string | null) => {
+    try {
+      await addFoodEntry(db, { foodId: f.id, grams, meal, day, portionLabel: label });
+      haptic.success();
+      setAdded((a) => [...a, f.id]);
+    } catch (e) {
+      haptic.error();
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const row = (f: Food) => {
+    // Gemerkte Menge (zu dieser Mahlzeit, sonst zuletzt) – dann zeigt die Zeile kcal für genau diese Portion.
+    const usual = f.usual ?? (f.lastAmountG ? { grams: f.lastAmountG, label: null } : null);
+    const amountText = usual ? usual.label ?? `${formatGram(usual.grams)} g` : null;
+    return (
+      <FoodItem
+        key={f.id}
+        name={f.name}
+        sub={[f.brand, usual ? null : f.portions[0]?.label].filter(Boolean).join(' · ')}
+        kcal={usual ? forAmount(f.per100, usual.grams).kcal : f.per100.kcal}
+        kcalHint={amountText ? `kcal · ${amountText}` : 'kcal/100 g'}
+        favorite={f.favorite}
+        onPress={() => open(f.id)}
+        onQuickAdd={usual ? () => quickAdd(f, usual.grams, usual.label) : undefined}
+        added={added.includes(f.id)}
+      />
+    );
+  };
+  const suggestTitle: Record<Meal, string> = {
+    breakfast: 'Oft zum Frühstück',
+    lunch: 'Oft zum Mittagessen',
+    dinner: 'Oft zum Abendessen',
+    snack: 'Oft als Snack',
+  };
 
   const showOff = q.length >= 3;
 
@@ -130,8 +168,8 @@ export default function FoodSearch() {
           </Text>
         ) : null}
 
+        {data?.suggested.length ? <Section title={suggestTitle[meal]}>{data.suggested.map(row)}</Section> : null}
         {data?.favorites.length ? <Section title="Favoriten">{data.favorites.map(row)}</Section> : null}
-        {data?.recent.length ? <Section title="Zuletzt gegessen">{data.recent.map(row)}</Section> : null}
         {data?.local.length ? (
           <Section title={q ? 'Deine Lebensmittel' : 'Grundnahrungsmittel'}>{data.local.map(row)}</Section>
         ) : null}
