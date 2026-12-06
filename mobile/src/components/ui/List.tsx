@@ -37,7 +37,7 @@ export function Group({
           {action ? (
             <Pressable
               accessibilityRole="button"
-              hitSlop={10}
+              hitSlop={12}
               onPress={() => {
                 haptic.select();
                 action.onPress();

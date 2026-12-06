@@ -213,7 +213,9 @@ export function calibratedTdee(estimate: TdeeEstimate, currentTdee: number): num
   const diff = estimate.kcal - currentTdee;
   if (Math.abs(diff) < CALIBRATE_MIN_KCAL) return null;
   const step = Math.max(-CALIBRATE_MAX_STEP, Math.min(CALIBRATE_MAX_STEP, diff / 2));
-  return Math.round((currentTdee + step) / 10) * 10;
+  // Auf 10 runden – aber nie über die versprochene Schrittgröße hinaus.
+  const rounded = Math.round((currentTdee + step) / 10) * 10;
+  return Math.max(currentTdee - CALIBRATE_MAX_STEP, Math.min(currentTdee + CALIBRATE_MAX_STEP, rounded));
 }
 
 export type CalorieSuggestion = {

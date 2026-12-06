@@ -59,6 +59,16 @@ describe('Zielberechnung', () => {
     assert.ok(r.targets.kcal >= r.targets.tdee * 0.75 - 5);
   });
 
+  it('sehr niedrig gemessener Bedarf: beim Abnehmen nie ein Ziel über dem Bedarf', () => {
+    for (const [sex, tdee] of [['male', 1300], ['male', 1500], ['female', 1100]] as const) {
+      const r = computeTargets({ ...base, sex, tdeeOverride: tdee });
+      assert.ok(r.ok);
+      assert.equal(r.targets.kcal, tdee, `${sex} ${tdee}`);
+      assert.equal(r.targets.adjustment, 0);
+      assert.equal(r.targets.capped, true);
+    }
+  });
+
   it('übernimmt manuelle Vorgaben', () => {
     const r = computeTargets({ ...base, kcalOverride: 2200, proteinOverride: 180 });
     assert.ok(r.ok);

@@ -334,7 +334,12 @@ export default function ProfileScreen() {
                 {preview.targets.adjustment !== 0
                   ? `, ${preview.targets.adjustment > 0 ? '+' : '−'}${formatKcal(Math.abs(preview.targets.adjustment))} kcal fürs Tempo`
                   : ''}
-                {preview.targets.capped ? ' – begrenzt, damit du Muskeln und Energie behältst' : ''}. Ohne eigene Werte passt
+                {preview.targets.capped
+                  ? preview.targets.adjustment === 0
+                    ? ' – ohne Abzug, weil dein Bedarf schon am Mindestwert liegt'
+                    : ' – begrenzt, damit du Muskeln und Energie behältst'
+                  : ''}
+                . Ohne eigene Werte passt
                 sich alles automatisch an, wenn sich dein Gewicht ändert.
               </Text>
               {preview.targets.measuredTdee ? (

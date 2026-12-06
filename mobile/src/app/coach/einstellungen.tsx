@@ -368,7 +368,7 @@ function KeyInput({ onSaved, onCancel }: { onSaved: (tested: boolean) => void; o
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={visible ? 'Schlüssel verbergen' : 'Schlüssel anzeigen'}
-          hitSlop={10}
+          hitSlop={13}
           onPress={() => setVisible((v) => !v)}>
           <Icon name={visible ? 'eyeOff' : 'eye'} size={18} color={colors.textMuted} />
         </Pressable>

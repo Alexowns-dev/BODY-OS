@@ -53,7 +53,7 @@ export default function CoachAkteScreen() {
             title={sec.label}
             action={{ label: 'Hinzufügen', onPress: () => (setAdding(sec.value), setText('')) }}>
             {list.map((f) => (
-              <FactRow key={f.id} f={f} onDelete={() => void removeAkteFact(db, f.id).then(() => haptic.remove())} />
+              <FactRow key={f.id} f={f} onDelete={() => void removeAkteFact(db, f.id).then(() => haptic.remove(), () => haptic.error())} />
             ))}
             {!list.length ? (
               <Text variant="callout" tone="faint" style={styles.empty}>

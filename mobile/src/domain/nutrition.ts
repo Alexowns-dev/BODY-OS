@@ -117,9 +117,10 @@ export function computeTargets(input: TargetInput): TargetResult {
   const tdee = input.tdeeOverride ?? bmr * factor;
 
   const wanted = ((input.weeklyRateKg ?? 0) * KCAL_PER_KG_FAT) / 7;
-  // Höchstens 25 % unter dem Bedarf und nie unter einem Mindestwert.
+  // Höchstens 25 % unter dem Bedarf und nie unter einem Mindestwert. Liegt der Bedarf selbst schon darunter
+  // (z. B. sehr niedrig gemessen), gibt es kein Defizit – aber auch keinen Überschuss, wenn du abnehmen willst.
   const floor = input.sex === 'male' ? 1500 : 1200;
-  const maxDeficit = Math.min(tdee * 0.25, tdee - floor);
+  const maxDeficit = Math.max(0, Math.min(tdee * 0.25, tdee - floor));
   const adjustment = wanted < 0 ? Math.max(wanted, -maxDeficit) : Math.min(wanted, 500);
   const capped = adjustment !== wanted;
 
@@ -147,7 +148,7 @@ export function computeTargets(input: TargetInput): TargetResult {
       bmr: Math.round(bmr),
       tdee: Math.round(tdee),
       measuredTdee: input.tdeeOverride != null,
-      adjustment: Math.round(adjustment),
+      adjustment: Math.round(adjustment) || 0, // nie „−0“
       capped,
       manualKcal: input.kcalOverride !== null,
       manualProtein: input.proteinOverride !== null,

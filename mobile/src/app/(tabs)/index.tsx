@@ -83,9 +83,11 @@ export default function TodayScreen() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      void needsWelcome(db).then((need) => {
-        if (need && active) router.push({ pathname: '/profil', params: { start: '1' } });
-      });
+      needsWelcome(db)
+        .then((need) => {
+          if (need && active) router.push({ pathname: '/profil', params: { start: '1' } });
+        })
+        .catch(() => undefined);
       return () => {
         active = false;
       };

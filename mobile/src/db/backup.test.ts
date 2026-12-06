@@ -5,7 +5,8 @@ import { describe, it } from 'node:test';
 import { exerciseSlug } from '../domain/exercise-catalog.ts';
 import { BACKUP_TABLES, backupFileName, createBackup, parseBackup, restoreBackup, summarizeBackup } from './backup.ts';
 import { foodCsv, toCsv, trainingCsv, weightsCsv } from './csv-export.ts';
-import { addQuickEntry } from './food.ts';
+import { searchBls } from '../domain/bls.ts';
+import { addFoodEntry, addQuickEntry, dayTotals, getFood, saveBlsFood, saveFood } from './food.ts';
 import { adoptLibraryPlan } from './plan.ts';
 import { updateProfile } from './profile.ts';
 import { createTestDb } from './test-db.ts';
@@ -46,6 +47,27 @@ describe('Datensicherung', () => {
     }
     assert.deepEqual(again.tables.workout_sets, backup.tables.workout_sets);
     assert.equal(dst.raw.prepare('PRAGMA foreign_key_check').all().length, 0);
+  });
+
+  it('Rundlauf mit neuen Lebensmitteln: BLS und Nährwert-Foto bleiben samt Ballaststoffen und Herkunft erhalten', async () => {
+    const src = await createTestDb();
+    const oats = await saveBlsFood(src, searchBls('haferflocken', 1)[0]);
+    const bar = await saveFood(
+      src,
+      { name: 'TEST Riegel', brand: null, barcode: '2999999999990', per100: { kcal: 400, protein: 30, carbs: 35, fat: 15, fiber: 5 }, portions: [{ label: '1 Portion (45 g)', grams: 45 }], unit: 'g' },
+      'label_photo',
+    );
+    await addFoodEntry(src, { foodId: oats, grams: 60, meal: 'breakfast', day: '2026-01-05' });
+    await addFoodEntry(src, { foodId: bar, grams: 45, meal: 'snack', day: '2026-01-05' });
+    const before = await dayTotals(src, '2026-01-05');
+
+    const dst = await createTestDb();
+    await restoreBackup(dst, parseBackup(JSON.stringify(await createBackup(src))));
+    assert.deepEqual(await dayTotals(dst, '2026-01-05'), before);
+    assert.deepEqual(await getFood(dst, bar), await getFood(src, bar));
+    assert.deepEqual(await getFood(dst, oats), await getFood(src, oats));
+    // Nach dem Wiederherstellen legt erneutes Antippen kein Doppel an.
+    assert.equal(await saveBlsFood(dst, searchBls('haferflocken', 1)[0]), oats);
   });
 
   it('sichert jede Tabelle der Datenbank', async () => {

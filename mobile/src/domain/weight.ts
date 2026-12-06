@@ -64,11 +64,14 @@ function segments(points: readonly DayWeight[]): [number, number][] {
  */
 function ema(values: readonly number[], gaps: readonly number[], alpha: number): number[] {
   const out: number[] = [];
-  values.forEach((v, i) => {
-    if (i === 0) return out.push(v);
+  for (let i = 0; i < values.length; i++) {
+    if (i === 0) {
+      out.push(values[0]);
+      continue;
+    }
     const a = 1 - (1 - alpha) ** Math.max(1, gaps[i]);
-    out.push(out[i - 1] + a * (v - out[i - 1]));
-  });
+    out.push(out[i - 1] + a * (values[i] - out[i - 1]));
+  }
   return out;
 }
 

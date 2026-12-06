@@ -118,7 +118,7 @@ describe('Langzeit: Gewichtstrend über zwei Jahre', () => {
   });
 
   it('nach 2 Monaten Pause beginnt der Trend neu und ist nach einer Woche wieder brauchbar', () => {
-    const points = weighIns(sim, 1).filter((p, i) => i < 200 || i >= 260);
+    const points = weighIns(sim, 1).filter((_, i) => i < 200 || i >= 260);
     const restart = points.filter((p) => p.day <= sim[268].day);
     const s = weightStats(restart);
     assert.ok(s);
