@@ -27,6 +27,16 @@ export function formatMonthYear(date: Date): string {
   return new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(date);
 }
 
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+
+/** „Mär–Apr 2027“, „Dez 2026–Jan 2027“ oder „März 2027“ – kurz genug für kleine Kacheln. */
+export function formatMonthRange(a: Date, b: Date): string {
+  const sameMonth = a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+  if (sameMonth) return formatMonthYear(a);
+  if (a.getFullYear() === b.getFullYear()) return `${MONTHS_SHORT[a.getMonth()]}–${MONTHS_SHORT[b.getMonth()]} ${b.getFullYear()}`;
+  return `${MONTHS_SHORT[a.getMonth()]} ${a.getFullYear()}–${MONTHS_SHORT[b.getMonth()]} ${b.getFullYear()}`;
+}
+
 /** „17:05“ */
 export function formatTime(date: Date): string {
   return new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' }).format(date);

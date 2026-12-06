@@ -9,6 +9,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as Crypto from 'expo-crypto';
 
 import { DB_NAME, migrate, useDb } from '@/db';
+import { syncHealth } from '@/features/health';
 import { remindersSupported, syncReminders } from '@/features/reminders';
 import { setIdGenerator } from '@/lib/id';
 import { areas, colors } from '@/theme/tokens';
@@ -25,9 +26,17 @@ function HideSplash() {
   return null;
 }
 
-/** Erinnerungen beim Öffnen und Verlassen der App neu planen (heute Erledigtes fällt weg); Tipp darauf öffnet den Bereich. */
+/** Apple Health abgleichen; Erinnerungen beim Öffnen und Verlassen der App neu planen (heute Erledigtes fällt weg); Tipp darauf öffnet den Bereich. */
 function ReminderSync() {
   const db = useDb();
+  useEffect(() => {
+    // Apple Health beim Öffnen abgleichen (nur wenn verbunden; höchstens alle paar Minuten).
+    void syncHealth(db);
+    const health = AppState.addEventListener('change', (s) => {
+      if (s === 'active') void syncHealth(db);
+    });
+    return () => health.remove();
+  }, [db]);
   useEffect(() => {
     if (!remindersSupported) return;
     void syncReminders(db);
@@ -86,17 +95,8 @@ export default function RootLayout() {
           <ReminderSync />
           <Stack screenOptions={{ contentStyle: { backgroundColor: colors.bg } }}>
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-            <Stack.Screen
-              name="coach"
-              options={{
-                headerShown: false,
-                presentation: 'formSheet',
-                sheetAllowedDetents: [0.6, 1],
-                sheetGrabberVisible: true,
-                sheetCornerRadius: 28,
-                contentStyle: { backgroundColor: colors.surface },
-              }}
-            />
+            {/* Coach und Einstellungen haben eigene Stapel: Unterseiten gleiten im selben Fenster hinein. */}
+            <Stack.Screen name="coach" options={{ headerShown: false, presentation: 'modal' }} />
             <Stack.Screen name="einstellungen" options={{ headerShown: false, presentation: 'modal' }} />
             <Stack.Screen name="gewicht" options={{ headerShown: false, presentation: 'modal' }} />
             <Stack.Screen name="profil" options={{ headerShown: false, presentation: 'modal' }} />

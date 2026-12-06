@@ -12,6 +12,7 @@ import { colors, metricColors, radius, space } from '@/theme/tokens';
 
 const PREVIEW = [0.78, 0.62, 0.48, 0.34];
 const SLEEP_GOALS = ['420', '450', '480', '510', '540'] as const;
+const STEP_GOALS = ['6000', '8000', '10000', '12000'] as const;
 const fmt = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 
 /** Ringe anpassen: welche Kennzahlen, wie viele (1–4), in welcher Reihenfolge (außen → innen). */
@@ -118,6 +119,23 @@ export default function RingSettings() {
               reload();
             }}
             color={metricColors.sleep}
+          />
+        </View>
+      ) : null}
+
+      {rings.includes('steps') && profile ? (
+        <View style={{ gap: space.sm }}>
+          <Text variant="overline" tone="muted" style={styles.section}>
+            Schrittziel
+          </Text>
+          <Segmented
+            options={STEP_GOALS.map((g) => ({ value: g, label: `${Number(g) / 1000}k` }))}
+            value={String(profile.stepsGoal ?? 8000)}
+            onChange={async (v) => {
+              await updateProfile(db, { stepsGoal: Number(v) });
+              reload();
+            }}
+            color={metricColors.steps}
           />
         </View>
       ) : null}

@@ -17,18 +17,16 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { MEAL_SHORT } from '@/components/food/FoodItem';
-import { Button, Card, Icon, PressableScale, Screen, Segmented, Sheet, Skeleton, Text } from '@/components/ui';
+import { SupplementCard } from '@/components/food/SupplementCard';
+import { Button, Card, HeroDivider, Icon, PressableScale, Screen, Segmented, Sheet, Skeleton, Text } from '@/components/ui';
 import { useDb } from '@/db';
+import { listSupplements } from '@/db/supplements';
 import {
-  addUsualMeal,
-  copyMeal,
   deleteEntry,
   listEntries,
   moveEntry,
   updateEntryAmount,
-  usualMeal,
   type FoodEntry,
-  type UsualMeal,
 } from '@/db/food';
 import { MEALS, formatGram, formatKcal, mealForHour, sumNutrients, type Meal, type Nutrients } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
@@ -65,13 +63,8 @@ export default function FoodScreen() {
   const openRow = useRef<SwipeableMethods | null>(null);
 
   const { data, reload } = useLoad(async () => {
-    const [entries, yesterday, targets, usual] = await Promise.all([
-      listEntries(db, day),
-      listEntries(db, addDays(day, -1)),
-      loadTargets(db),
-      Promise.all(MEALS.map((m) => usualMeal(db, m.value, day))),
-    ]);
-    return { entries, yesterday, targets, usual };
+    const [entries, targets, supplements] = await Promise.all([listEntries(db, day), loadTargets(db), listSupplements(db, day)]);
+    return { entries, targets, supplements };
   }, day);
 
   const entries = data?.entries ?? [];
@@ -108,6 +101,8 @@ export default function FoodScreen() {
       <GestureDetector gesture={swipe.gesture}>
         <Animated.View style={[styles.page, swipe.style]}>
           {data ? <Summary totals={totals} targets={data.targets.result} /> : <Skeleton height={180} />}
+          {/* Wie auf „Heute“: Tagesbilanz oben, darunter Erfassen und die Mahlzeiten. */}
+          <HeroDivider area="food" />
 
           <View style={styles.actions}>
             <PressableScale
@@ -117,8 +112,8 @@ export default function FoodScreen() {
                 openSearch();
               }}
               style={styles.search}
-              pressedStyle={{ backgroundColor: colors.surfacePressed }}>
-              <Icon name="search" size={17} color={colors.textMuted} />
+              pressedStyle={{ backgroundColor: colors.glassPressed }}>
+              <Icon name="search" size={17} color={FOOD.color} />
               <Text variant="callout" tone="muted">
                 Lebensmittel suchen
               </Text>
@@ -127,6 +122,7 @@ export default function FoodScreen() {
               accessibilityRole="button"
               accessibilityLabel="Barcode scannen"
               scaleTo={0.92}
+              pressedStyle={{ backgroundColor: colors.glassPressed }}
               onPress={() => {
                 haptic.select();
                 router.push({ pathname: '/essen-scan', params: { meal: mealForHour(new Date().getHours()), day } });
@@ -136,19 +132,12 @@ export default function FoodScreen() {
             </PressableScale>
           </View>
 
-          {MEALS.map((m, mi) => (
+          {MEALS.map((m) => (
             <MealCard
               key={m.value}
               meal={m.value}
               label={m.label}
-              usual={data?.usual[mi] ?? null}
-              onUsual={async (u) => {
-                await addUsualMeal(db, u, day, m.value);
-                haptic.success();
-                reload();
-              }}
               entries={entries.filter((e) => e.meal === m.value)}
-              yesterday={data?.yesterday.filter((e) => e.meal === m.value) ?? []}
               onAdd={() => openSearch(m.value)}
               onEdit={setEditing}
               onDelete={remove}
@@ -156,13 +145,9 @@ export default function FoodScreen() {
                 if (openRow.current && openRow.current !== row) openRow.current.close();
                 openRow.current = row;
               }}
-              onCopy={async () => {
-                await copyMeal(db, addDays(day, -1), day, m.value);
-                haptic.success();
-                reload();
-              }}
             />
           ))}
+          {data ? <SupplementCard day={day} today={today} list={data.supplements} onChange={reload} /> : null}
         </Animated.View>
       </GestureDetector>
 
@@ -320,29 +305,20 @@ function MealCard({
   meal,
   label,
   entries,
-  yesterday,
   onAdd,
   onEdit,
   onDelete,
   onRowOpen,
-  onCopy,
-  usual,
-  onUsual,
 }: {
   meal: Meal;
   label: string;
-  usual: UsualMeal | null;
-  onUsual: (u: UsualMeal) => void;
   entries: FoodEntry[];
-  yesterday: FoodEntry[];
   onAdd: () => void;
   onEdit: (e: FoodEntry) => void;
   onDelete: (e: FoodEntry) => void;
   onRowOpen: (row: SwipeableMethods) => void;
-  onCopy: () => void;
 }) {
   const kcal = entries.reduce((s, e) => s + e.kcal, 0);
-  const yKcal = yesterday.reduce((s, e) => s + e.kcal, 0);
   return (
     <Animated.View layout={layout} style={styles.meal}>
       {/* Kopfzeile als eigenes, leicht helleres Band – so heben sich Mahlzeit und Gerichte klar voneinander ab. */}
@@ -388,55 +364,15 @@ function MealCard({
           <EntryRow entry={e} onEdit={() => onEdit(e)} onDelete={() => onDelete(e)} onOpen={onRowOpen} />
         </Animated.View>
       ))}
-
-      {entries.length === 0 && (usual || yesterday.length > 0) ? (
-        <View style={styles.chips}>
-          {usual ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Wie immer eintragen: ${usual.items.map((x) => x.name).join(', ')}`}
-              onPress={() => {
-                haptic.select();
-                onUsual(usual);
-              }}
-              style={({ pressed }) => [styles.copy, pressed && { opacity: 0.7 }]}>
-              <Icon name="starFill" size={13} color={FOOD.color} />
-              <Text variant="caption" style={{ color: FOOD.color, flex: 1 }} numberOfLines={1}>
-                Wie immer · {usual.items.map((x) => x.name.split(/[ ,(]/)[0]).join(', ')} · {formatKcal(usual.kcal)} kcal
-              </Text>
-            </Pressable>
-          ) : null}
-          {yesterday.length > 0 && !sameFoods(yesterday, usual) ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                haptic.select();
-                onCopy();
-              }}
-              style={({ pressed }) => [styles.copy, pressed && { opacity: 0.7 }]}>
-              <Icon name="copy" size={14} color={FOOD.color} />
-              <Text variant="caption" style={{ color: FOOD.color, flex: 1 }} numberOfLines={1}>
-                Wie gestern · {yesterday.length} {yesterday.length === 1 ? 'Eintrag' : 'Einträge'}, {formatKcal(yKcal)} kcal
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
     </Animated.View>
   );
-}
-
-/** Gestern war genau das Übliche? Dann reicht ein Knopf. */
-function sameFoods(entries: FoodEntry[], usual: UsualMeal | null): boolean {
-  if (!usual) return false;
-  const a = [...new Set(entries.map((e) => e.foodId ?? e.name))].sort().join('|');
-  const b = usual.items.map((x) => x.foodId).sort().join('|');
-  return a === b;
 }
 
 const DELETE_WIDTH = 84;
 const MEAL_ICON = 30;
 const ENTRY_INSET = space.lg + MEAL_ICON + space.md;
+/** Höhe von Suchfeld und Scanner – gleich hoch, damit sie als eine Zeile wirken. */
+const ACTION_HEIGHT = 50;
 
 /**
  * Eintrag: Tippen öffnet Menge/Mahlzeit/Löschen, nach links wischen zeigt „Löschen“ (wie bei Apple).
@@ -495,7 +431,7 @@ function EntryRow({
             {e.name}
           </Text>
           <Text variant="caption" tone="muted" numberOfLines={1}>
-            {[e.amountG !== null ? `${formatGram(e.amountG)} g` : 'geschätzt', `${formatGram(e.proteinG)} g Protein`].join(' · ')}
+            {[e.amountG !== null ? `${formatGram(e.amountG)} ${e.unit}` : 'geschätzt', `${formatGram(e.proteinG)} g Protein`].join(' · ')}
           </Text>
         </View>
         <Text variant="callout" tone="muted" style={styles.entryKcal}>
@@ -586,11 +522,11 @@ function EntrySheet({
             onChangeText={(value) => setAmount({ id: entry.id, value })}
             keyboardType="decimal-pad"
             selectTextOnFocus
-            accessibilityLabel="Menge in Gramm"
+            accessibilityLabel={entry.unit === 'ml' ? 'Menge in Millilitern' : 'Menge in Gramm'}
             style={styles.amountInput}
           />
           <Text variant="headline" tone="muted">
-            g
+            {entry.unit}
           </Text>
         </View>
       ) : null}
@@ -617,25 +553,32 @@ const styles = StyleSheet.create({
   macros: { flexDirection: 'row', gap: space.md, marginTop: space.xs },
   macro: { flex: 1, gap: 3 },
   fiber: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.xs },
-  actions: { flexDirection: 'row', gap: space.sm },
+  // Etwas mehr Luft bis zu den Mahlzeiten, damit Erfassen als eigener Block steht.
+  actions: { flexDirection: 'row', gap: space.sm, marginBottom: space.xs },
+  // Suche und Scanner in derselben Glas-Form wie die Kacheln darüber und darunter – wirkt wie ein Teil der Seite.
   search: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    height: 48,
+    height: ACTION_HEIGHT,
     paddingHorizontal: space.lg,
-    borderRadius: radius.pill,
+    borderRadius: radius.card,
+    borderCurve: 'continuous',
     backgroundColor: colors.glass,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.glassBorder,
     borderTopColor: colors.glassEdge,
   },
   scan: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: FOOD.soft,
+    width: ACTION_HEIGHT,
+    height: ACTION_HEIGHT,
+    borderRadius: radius.card,
+    borderCurve: 'continuous',
+    backgroundColor: colors.glass,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassEdge,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -700,18 +643,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   deleteContent: { alignItems: 'center', gap: 2, width: DELETE_WIDTH },
-  chips: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
-  copy: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    borderRadius: radius.field,
-    backgroundColor: FOOD.soft,
-    alignSelf: 'flex-start',
-    maxWidth: '100%',
-  },
   amountRow: {
     flexDirection: 'row',
     alignItems: 'center',

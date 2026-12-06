@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { getSleep, setSleep } from './health.ts';
+import { healthCsv } from './csv-export.ts';
+import { getSleep, getSleepDetail, getSteps, healthDays, importHealthDays, setSleep } from './health.ts';
 import { EMPTY_PROFILE, getProfile, updateProfile } from './profile.ts';
 import { createTestDb } from './test-db.ts';
 import { addWeight, dayToMeasuredAt, deleteWeight, importWeights, listWeights, toDaily } from './weights.ts';
@@ -85,5 +86,43 @@ describe('Schlaf', () => {
     await setSleep(db, '2026-12-04', null);
     assert.equal(await getSleep(db, '2026-12-04'), null);
     await assert.rejects(setSleep(db, '2026-12-04', 2000), /Schlafdauer/);
+  });
+});
+
+describe('Apple Health', () => {
+  // Erfundene Testwerte.
+  const night = { minutes: 420, deepMin: 60, remMin: 90, coreMin: 270, awakeMin: 10, start: '2026-12-03T22:30:00.000Z', end: '2026-12-04T05:40:00.000Z' };
+
+  it('übernimmt Tageswerte und aktualisiert sie beim nächsten Abgleich', async () => {
+    const db = await createTestDb();
+    assert.equal(await importHealthDays(db, [{ day: '2026-12-04', steps: 4000.4, restingHr: 61.6, hrvMs: 48.44, sleep: night }]), 1);
+    await importHealthDays(db, [{ day: '2026-12-04', steps: 9000 }]);
+    const [d] = await healthDays(db, '2026-12-01', '2026-12-05');
+    assert.deepEqual(
+      [d.steps, d.restingHr, d.hrvMs, d.sleepMinutes, d.deepMin, d.remMin],
+      [9000, 62, 48.4, 420, 60, 90],
+    );
+    assert.equal(await getSteps(db, '2026-12-04'), 9000);
+    const csv = await healthCsv(db);
+    assert.match(csv, /2026-12-04;7;1;1,5;4,5;0,17;.*;Apple Health;9000;;62;48,4/);
+  });
+
+  it('selbst eingetragener Schlaf hat Vorrang; Löschen gibt den Tag wieder frei', async () => {
+    const db = await createTestDb();
+    await importHealthDays(db, [{ day: '2026-12-04', sleep: night }]);
+    await setSleep(db, '2026-12-04', 480);
+    await importHealthDays(db, [{ day: '2026-12-04', sleep: night }]);
+    const own = await getSleepDetail(db, '2026-12-04');
+    assert.deepEqual([own?.minutes, own?.manual, own?.deepMin], [480, true, null]);
+    await setSleep(db, '2026-12-04', null);
+    await importHealthDays(db, [{ day: '2026-12-04', sleep: night }]);
+    const back = await getSleepDetail(db, '2026-12-04');
+    assert.deepEqual([back?.minutes, back?.manual, back?.deepMin], [420, false, 60]);
+  });
+
+  it('legt keine leeren Tage an', async () => {
+    const db = await createTestDb();
+    assert.equal(await importHealthDays(db, [{ day: '2026-12-04', steps: null }]), 0);
+    assert.deepEqual(await healthDays(db, '2026-12-01', '2026-12-05'), []);
   });
 });

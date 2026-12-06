@@ -1,13 +1,11 @@
-import { router, type Href } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { router, useFocusEffect, type Href } from 'expo-router';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-
 import { Rings } from '@/components/charts/Rings';
 import { Sparkline } from '@/components/charts/Sparkline';
-import { Card, Icon, Screen, SkeletonList, Text } from '@/components/ui';
+import { Card, HeroDivider, Icon, Screen, SkeletonList, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import type { PlanSessionInfo } from '@/db/plan';
 import { startWorkout } from '@/db/workouts';
@@ -15,8 +13,10 @@ import { COMEBACK_WEEKS } from '@/domain/comeback';
 import { ringDetail, ringView, type RingDetail, type RingInput, type RingView } from '@/domain/rings';
 import { formatSigned, formatWeight } from '@/domain/weight';
 import { RING_COLOR, useRingSettings } from '@/features/ring-settings';
+import { needsWelcome } from '@/features/first-run';
+import { useHealthSettings } from '@/features/health-settings';
 import { loadToday, type TodayData } from '@/features/today';
-import { formatDayLong, formatMonthYear, fromDayKey, toDayKey } from '@/lib/date';
+import { formatDayLong, formatMonthRange, fromDayKey, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { kv } from '@/lib/kv';
 import { useLoad } from '@/lib/use-load';
@@ -33,6 +33,7 @@ const HREF: Record<RingView['metric'], Href> = {
   fiber: '/essen',
   training: '/training',
   sleep: '/schlaf',
+  steps: '/einstellungen/apple-health',
 };
 
 /** Dezentes, gestaffeltes Einblenden der Karten beim ersten Öffnen. */
@@ -47,14 +48,30 @@ function Reveal({ i, children }: { i: number; children: ReactNode }) {
 
 export default function TodayScreen() {
   const db = useDb();
-  const { data } = useLoad(() => loadToday(db));
+  // Nach jedem Abgleich mit Apple Health neu laden (Schritte, Schlaf).
+  const { lastSyncAt } = useHealthSettings();
+  const { data } = useLoad(() => loadToday(db), lastSyncAt ?? '');
+
+  // Solange gar nichts eingetragen ist: erst das Willkommen-Fenster, damit Ziele und Coach etwas haben.
+  // Bei jedem Zurückkommen auf „Heute“ geprüft – z. B. nach „Wiederherstellen“ ohne Sicherung.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void needsWelcome(db).then((need) => {
+        if (need && active) router.push({ pathname: '/profil', params: { start: '1' } });
+      });
+      return () => {
+        active = false;
+      };
+    }, [db]),
+  );
 
   return (
     <Screen title="Heute" area="today" eyebrow={formatDayLong(new Date())} showSettings>
       {data ? (
         <>
           <DayRings d={data} />
-          <HeroDivider />
+          <HeroDivider area="today" afterOpen />
           <Reveal i={1}>
             <BriefCard d={data} />
           </Reveal>
@@ -87,23 +104,6 @@ const PHI_MINOR = 0.382;
 const CELEBRATED_KEY = 'rings.celebrated';
 
 /** Feine Linie zwischen Ringen und Kacheln, die zu den Rändern hin ausblendet – trennt, ohne zu rahmen. */
-function HeroDivider() {
-  return (
-    <View style={styles.divider} pointerEvents="none">
-      <Svg width="100%" height={1}>
-        <Defs>
-          <LinearGradient id="hero-divider" x1="0" y1="0" x2="1" y2="0">
-            <Stop offset="0" stopColor={areas.today.color} stopOpacity={0} />
-            <Stop offset="0.5" stopColor={areas.today.color} stopOpacity={0.28} />
-            <Stop offset="1" stopColor={areas.today.color} stopOpacity={0} />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height={1} fill="url(#hero-divider)" />
-      </Svg>
-    </View>
-  );
-}
-
 /**
  * Die Ringe liegen direkt auf dem Hintergrund – das Erste, was du siehst. Auswahl im Profil.
  * Kleines Easter Egg: Antippen lässt alle Ringe kurz auf voll fahren (mit Vibration) und wieder zurück.
@@ -122,6 +122,8 @@ function DayRings({ d }: { d: TodayData }) {
     trainedToday: d.trainedToday,
     sleepMinutes: d.sleepMinutes,
     sleepGoalMinutes: d.sleepGoalMinutes,
+    steps: d.steps,
+    stepsGoal: d.stepsGoal,
   };
   const views = metrics.map((m) => ringView(m, input));
   const celebrate = useCelebration(metrics.map((m) => ringDetail(m, input)));
@@ -281,7 +283,9 @@ function WeightCard({ d }: { d: TodayData }) {
   }
   const goalText =
     d.goalWeightKg !== null
-      ? `Ziel ${formatWeight(d.goalWeightKg)} kg${d.goalEtaDay ? ` · ca. ${formatMonthYear(fromDayKey(d.goalEtaDay))}` : ''}`
+      ? `Ziel ${formatWeight(d.goalWeightKg)} kg${
+          d.goalEtaDay ? ` · ca. ${formatMonthRange(fromDayKey(d.goalEtaDay), fromDayKey(d.goalEtaLateDay ?? d.goalEtaDay))}` : ''
+        }`
       : null;
   return (
     <Card label="Gewicht" icon="scale" area="progress" onPress={() => router.push('/fortschritt')}>
@@ -302,7 +306,12 @@ function WeightCard({ d }: { d: TodayData }) {
         ) : null}
       </View>
       {d.weightSeries.length >= 2 ? <Sparkline values={d.weightSeries} color={blue} /> : null}
-      {goalText ? (
+      {/* Nach dem Wiegen: Ausreißer gleich einordnen – sonst das Ziel. */}
+      {d.weightNote ? (
+        <Text variant="caption" tone="muted" style={{ lineHeight: 17 }}>
+          {d.weightNote}
+        </Text>
+      ) : goalText ? (
         <Text variant="caption" tone="muted">
           {goalText}
         </Text>
@@ -347,7 +356,6 @@ const styles = StyleSheet.create({
     paddingBottom: space.md,
   },
   legend: { flex: 1, gap: space.md },
-  divider: { height: 1, marginTop: -space.sm, marginBottom: space.sm },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   legendBar: { width: 3, height: 32, borderRadius: 2 },
   // Punkt sitzt mittig auf der ersten Textzeile (Zeilenhöhe 20 → 7 px Abstand bei 6 px Punkt).

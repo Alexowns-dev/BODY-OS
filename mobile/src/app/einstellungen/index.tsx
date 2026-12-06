@@ -8,6 +8,9 @@ import { LATEST_VERSION, useDb } from '@/db';
 import { ACTIVITY_LEVELS, formatKcal } from '@/domain/nutrition';
 import { formatWeight } from '@/domain/weight';
 import { RING_INFO, type RingMetric } from '@/domain/rings';
+import { coachReady, useCoachAi, type CoachAiSettings } from '@/features/coach-ai';
+import { healthSupported } from '@/features/health';
+import { useHealthSettings } from '@/features/health-settings';
 import { getReminderSettings } from '@/features/reminders';
 import { useRingSettings } from '@/features/ring-settings';
 import { loadTargets } from '@/features/targets';
@@ -21,8 +24,10 @@ export default function SettingsScreen() {
   const { data } = useLoad(() => loadTargets(db));
   const p = data?.profile;
   const rings = useRingSettings();
+  const coach = useCoachAi();
+  const health = useHealthSettings();
   const t = data?.result.ok ? data.result.targets : null;
-  const open = (bereich: 'du' | 'ziel' | 'ernaehrung' | 'training') => router.push({ pathname: '/profil', params: { bereich } });
+  const open = (bereich: 'du' | 'ziel' | 'ernaehrung' | 'training') => router.push({ pathname: '/einstellungen/profil', params: { bereich } });
 
   const age = p?.birthYear ? `${new Date().getFullYear() - p.birthYear} J.` : null;
   const summary = p
@@ -91,18 +96,24 @@ export default function SettingsScreen() {
           value={p?.trainingDays ? `${p.trainingDays}× pro Woche` : 'Festlegen'}
           onPress={() => open('training')}
         />
-        <Row icon="list" area="training" label="Übungen" value="Katalog" onPress={() => router.push('/uebungen')} />
+        <Row icon="list" area="training" label="Übungen" value="Katalog" onPress={() => router.push('/einstellungen/uebungen')} />
       </Group>
 
       <Group
         title="Verbindungen"
-        footer="Beides kommt als Nächstes. Apple Health braucht eine eigene App-Version (Apple-Entwicklerkonto), der Coach einen sicheren Server mit KI-Zugang.">
-        <Row icon="today" area="today" label="Apple Health & Watch" value="Bald" />
-        <Row icon="coach" area="coach" label="KI-Coach" value="Bald" />
+        footer="Apple Health wird nur gelesen. Der KI-Coach läuft mit deinem eigenen Anthropic-Schlüssel.">
+        <Row
+          icon="heart"
+          area="today"
+          label="Apple Health & Watch"
+          value={health.enabled ? 'Verbunden' : healthSupported() ? 'Verbinden' : 'Nur iPhone-App'}
+          onPress={() => router.push('/einstellungen/apple-health')}
+        />
+        <Row icon="coach" area="coach" label="KI-Coach" value={coachSummary(coach)} onPress={() => router.push('/einstellungen/ki-coach')} />
       </Group>
 
       <Group title="Heute">
-        <Row icon="rings" area="today" label="Ringe anpassen" value={ringSummary(rings)} onPress={() => router.push('/ringe')} />
+        <Row icon="rings" area="today" label="Ringe anpassen" value={ringSummary(rings)} onPress={() => router.push('/einstellungen/ringe')} />
       </Group>
 
       <Group title="App" footer="Alles liegt lokal auf diesem iPhone. Cloud-Sync kommt mit dem Login.">
@@ -111,9 +122,9 @@ export default function SettingsScreen() {
           area="today"
           label="Erinnerungen"
           value={reminderSummary()}
-          onPress={() => router.push('/erinnerungen')}
+          onPress={() => router.push('/einstellungen/erinnerungen')}
         />
-        <Row icon="database" label="Daten & Sicherung" value="Lokal" onPress={() => router.push('/daten')} />
+        <Row icon="database" label="Daten & Sicherung" value="Lokal" onPress={() => router.push('/einstellungen/daten')} />
         <Row icon="database" label="Version" value={`${Constants.expoConfig?.version ?? '–'} · DB ${LATEST_VERSION}`} />
       </Group>
     </ScrollView>
@@ -122,6 +133,11 @@ export default function SettingsScreen() {
 
 function ringSummary(rings: RingMetric[]): string {
   return rings.length > 2 ? `${rings.length} Ringe` : rings.map((r) => RING_INFO[r].label).join(' · ');
+}
+
+function coachSummary(s: CoachAiSettings): string {
+  if (!s.enabled) return 'Aus';
+  return coachReady(s) ? 'Aktiv' : 'Einrichten';
 }
 
 function reminderSummary(): string {

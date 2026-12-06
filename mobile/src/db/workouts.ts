@@ -434,6 +434,25 @@ export async function workoutDays(db: Db, limit = 400): Promise<string[]> {
 
 // ---------- Verlauf ----------
 
+/** Abgeschlossene Einheiten zwischen zwei Zeitpunkten (ISO), neueste zuerst – für den Coach. */
+export async function workoutIdsBetween(db: Db, fromIso: string, toIso: string, limit = 30): Promise<string[]> {
+  const rows = await db.getAllAsync<{ id: string }>(
+    `SELECT id FROM workouts WHERE user_id = ? AND deleted_at IS NULL AND ended_at IS NOT NULL
+       AND started_at >= ? AND started_at < ? ORDER BY started_at DESC LIMIT ?`,
+    [LOCAL_USER_ID, fromIso, toIso, limit],
+  );
+  return rows.map((r) => r.id);
+}
+
+/** Beginn der ersten abgeschlossenen Einheit (oder null). */
+export async function firstWorkoutAt(db: Db): Promise<string | null> {
+  const row = await db.getFirstAsync<{ at: string | null }>(
+    'SELECT MIN(started_at) AS at FROM workouts WHERE user_id = ? AND deleted_at IS NULL AND ended_at IS NOT NULL',
+    [LOCAL_USER_ID],
+  );
+  return row?.at ?? null;
+}
+
 export async function listWorkouts(db: Db, opts: { limit?: number; ids?: string[] } = {}): Promise<WorkoutSummary[]> {
   const params: SqlParam[] = [LOCAL_USER_ID];
   let filter = '';
@@ -581,6 +600,8 @@ export type StrengthSummary = {
   firstE1rm: number;
   sessions: number;
   lastAt: string;
+  /** Bester 1RM der letzten (bis zu 10) Einheiten, älteste zuerst – für Fortschritt und Stillstand. */
+  recent: { at: string; e1rm: number }[];
 };
 
 /** Pro Übung (Gewicht × Wdh.): Start, letzter Stand und Bestwert – zuletzt trainierte zuerst. */
@@ -625,6 +646,7 @@ export async function strengthOverview(db: Db): Promise<StrengthSummary[]> {
         firstE1rm: list[0].best,
         sessions: list.length,
         lastAt: list[list.length - 1].at,
+        recent: list.slice(-10).map((s) => ({ at: s.at, e1rm: s.best })),
       };
     })
     .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));

@@ -12,6 +12,8 @@ const input: RingInput = {
   trainedToday: false,
   sleepMinutes: null,
   sleepGoalMinutes: 480,
+  steps: null,
+  stepsGoal: 8000,
 };
 
 describe('Ringe', () => {

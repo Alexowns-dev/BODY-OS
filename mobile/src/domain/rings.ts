@@ -3,7 +3,7 @@
  * Standard bleibt: Kalorien · Protein · Training.
  */
 
-export const RING_METRICS = ['kcal', 'protein', 'training', 'carbs', 'fat', 'fiber', 'sleep'] as const;
+export const RING_METRICS = ['kcal', 'protein', 'training', 'carbs', 'fat', 'fiber', 'sleep', 'steps'] as const;
 export type RingMetric = (typeof RING_METRICS)[number];
 
 export const DEFAULT_RINGS: readonly RingMetric[] = ['kcal', 'protein', 'training'];
@@ -16,7 +16,8 @@ export const RING_INFO: Record<RingMetric, { label: string; hint: string }> = {
   carbs: { label: 'Kohlenhydrate', hint: 'Energie fürs Training' },
   fat: { label: 'Fett', hint: 'Hormone und Sättigung' },
   fiber: { label: 'Ballaststoffe', hint: 'Sättigung und Verdauung' },
-  sleep: { label: 'Schlaf', hint: 'Letzte Nacht – selbst eingetragen' },
+  sleep: { label: 'Schlaf', hint: 'Letzte Nacht – aus Apple Health oder selbst eingetragen' },
+  steps: { label: 'Schritte', hint: 'Alltagsbewegung – aus Apple Health' },
 };
 
 /** Gespeicherte Auswahl prüfen: unbekannte/doppelte raus, 1–4 Einträge, sonst Standard. */
@@ -35,6 +36,9 @@ export type RingInput = {
   /** null = für letzte Nacht nichts eingetragen (wird nicht als 0 h gezeigt). */
   sleepMinutes: number | null;
   sleepGoalMinutes: number;
+  /** null = keine Daten (Apple Health nicht verbunden oder noch nichts gezählt). */
+  steps: number | null;
+  stepsGoal: number;
 };
 
 export type RingView = {
@@ -114,11 +118,22 @@ export function ringView(metric: RingMetric, i: RingInput): RingView {
         label: 'Schlaf letzte Nacht',
         missing: false,
       };
+    case 'steps':
+      if (i.steps === null) return { metric, progress: 0, tone: 'steps', value: '–', label: 'Schritte', missing: true };
+      return {
+        metric,
+        progress: i.steps / i.stepsGoal,
+        tone: 'steps',
+        value: de(i.steps),
+        suffix: `/ ${de(i.stepsGoal)}`,
+        label: 'Schritte heute',
+        missing: false,
+      };
   }
 }
 
 /** Ringe, bei denen „voll“ ein Erfolg ist. Kalorien, KH und Fett sind Obergrenzen – dort wird nicht gefeiert. */
-const CELEBRATE: readonly RingMetric[] = ['protein', 'fiber', 'training', 'sleep'];
+const CELEBRATE: readonly RingMetric[] = ['protein', 'fiber', 'training', 'sleep', 'steps'];
 
 export type RingDetail = {
   metric: RingMetric;
@@ -197,6 +212,18 @@ export function ringDetail(metric: RingMetric, i: RingInput): RingDetail {
         status:
           i.sleepMinutes >= i.sleepGoalMinutes ? 'Ziel erreicht' : `${hours(i.sleepGoalMinutes - i.sleepMinutes)} h unter dem Ziel`,
         percent: pct(i.sleepMinutes / i.sleepGoalMinutes),
+        achieved,
+      };
+    case 'steps':
+      if (i.steps === null) {
+        return { metric, title, amount: 'Noch keine Schritte', status: 'Apple Health verbinden', percent: null, achieved: false };
+      }
+      return {
+        metric,
+        title,
+        amount: `${de(i.steps)} von ${de(i.stepsGoal)}`,
+        status: i.steps >= i.stepsGoal ? 'Ziel erreicht' : `Noch ${de(i.stepsGoal - i.steps)}`,
+        percent: pct(i.steps / i.stepsGoal),
         achieved,
       };
   }

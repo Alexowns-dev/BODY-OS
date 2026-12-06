@@ -5,8 +5,8 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 import { MEAL_SHORT, isMeal } from '@/components/food/FoodItem';
 import { Button, IconButton, ModalHeader, Segmented, Text } from '@/components/ui';
 import { useDb } from '@/db';
-import { addFoodEntry, getFood, lastPortions, setFavorite, type Portion } from '@/db/food';
-import { forAmount, formatGram, formatKcal, mealForHour, type Meal } from '@/domain/nutrition';
+import { addFoodEntry, getFood, lastPortions, setFavorite, setFoodUnit, type Portion } from '@/db/food';
+import { forAmount, formatGram, formatKcal, mealForHour, type FoodUnit, type Meal } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
 import { toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
@@ -29,7 +29,7 @@ export default function FoodAmount() {
   const [portion, setPortion] = useState<string | null>(null);
   const [fav, setFav] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { data } = useLoad(async () => {
+  const { data, reload } = useLoad(async () => {
     const [food, portions] = await Promise.all([getFood(db, params.foodId), lastPortions(db, params.foodId)]);
     return food ? { food, portions } : null;
   }, params.foodId);
@@ -53,11 +53,12 @@ export default function FoodAmount() {
   const grams = parseDecimal(text);
   const n = grams !== null && grams > 0 ? forAmount(food.per100, grams) : null;
   const favorite = fav ?? food.favorite;
+  const unit = food.unit;
 
   const chips = [
-    ...(remembered ? [{ label: remembered.label ?? `Zuletzt ${formatGram(remembered.grams)} g`, grams: remembered.grams }] : []),
+    ...(remembered ? [{ label: remembered.label ?? `Zuletzt ${formatGram(remembered.grams)} ${unit}`, grams: remembered.grams }] : []),
     ...food.portions,
-    { label: '100 g', grams: 100 },
+    { label: `100 ${unit}`, grams: 100 },
   ].filter((c, i, all) => all.findIndex((o) => o.grams === c.grams) === i);
 
   const save = async () => {
@@ -83,7 +84,7 @@ export default function FoodAmount() {
       <ModalHeader title={food.name} />
       <View style={styles.meta}>
         <Text variant="callout" tone="muted" style={{ flex: 1 }} numberOfLines={2}>
-          {[food.brand, `${formatKcal(food.per100.kcal)} kcal · ${formatGram(food.per100.protein)} g Protein pro 100 g`]
+          {[food.brand, `${formatKcal(food.per100.kcal)} kcal · ${formatGram(food.per100.protein)} g Protein pro 100 ${unit}`]
             .filter(Boolean)
             .join(' · ')}
         </Text>
@@ -111,12 +112,18 @@ export default function FoodAmount() {
           keyboardType="decimal-pad"
           selectTextOnFocus
           maxLength={6}
-          accessibilityLabel="Menge in Gramm"
+          accessibilityLabel={unit === 'ml' ? 'Menge in Millilitern' : 'Menge in Gramm'}
           style={styles.input}
         />
-        <Text variant="title" tone="muted">
-          g
-        </Text>
+        <UnitSwitch
+          value={unit}
+          onChange={async (u) => {
+            haptic.select();
+            await setFoodUnit(db, food.id, u);
+            setPortion(null);
+            reload();
+          }}
+        />
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
@@ -130,7 +137,7 @@ export default function FoodAmount() {
               onPress={() => {
                 haptic.select();
                 setAmount(formatGram(c.grams));
-                setPortion(c.label.startsWith('Zuletzt ') || c.label === '100 g' ? null : c.label);
+                setPortion(c.label.startsWith('Zuletzt ') || c.label === `100 ${unit}` ? null : c.label);
               }}
               style={[styles.chip, selected && styles.chipOn]}>
               <Text variant="callout" style={{ color: selected ? FOOD.color : colors.text, fontWeight: '600' }}>
@@ -158,6 +165,31 @@ export default function FoodAmount() {
   );
 }
 
+/** g oder ml – gilt fürs ganze Lebensmittel und bleibt gespeichert. */
+function UnitSwitch({ value, onChange }: { value: FoodUnit; onChange: (u: FoodUnit) => void }) {
+  return (
+    <View style={styles.unitSwitch} accessibilityRole="radiogroup" accessibilityLabel="Einheit">
+      {(['g', 'ml'] as const).map((u) => {
+        const on = value === u;
+        return (
+          <Pressable
+            key={u}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={u === 'g' ? 'Gramm' : 'Milliliter'}
+            hitSlop={4}
+            onPress={() => (on ? undefined : onChange(u))}
+            style={[styles.unitOption, on && styles.unitOn]}>
+            <Text variant="headline" style={{ color: on ? FOOD.color : colors.textMuted }}>
+              {u}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 function Nutrient({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
   return (
     <View style={styles.nutrient}>
@@ -175,7 +207,10 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.lg, gap: space.md, paddingBottom: 48 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: -space.md },
-  amountRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: space.sm },
+  amountRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.md },
+  unitSwitch: { flexDirection: 'row', padding: 3, gap: 2, borderRadius: radius.pill, backgroundColor: colors.surface },
+  unitOption: { minWidth: 44, height: 36, paddingHorizontal: space.sm, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  unitOn: { backgroundColor: FOOD.soft },
   input: {
     width: 150,
     fontSize: 52,

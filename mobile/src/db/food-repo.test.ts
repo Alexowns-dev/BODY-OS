@@ -4,9 +4,11 @@ import { describe, it } from 'node:test';
 
 import { BASIC_FOODS } from '../domain/food-catalog.ts';
 import {
+  addEstimatedEntry,
   addFoodEntry,
   addQuickEntry,
   copyMeal,
+  firstFoodDay,
   dayTotals,
   deleteEntry,
   favoriteFoods,
@@ -21,6 +23,7 @@ import {
   saveFood,
   searchFoods,
   setFavorite,
+  setFoodUnit,
   updateEntryAmount,
 } from './food.ts';
 import { createTestDb } from './test-db.ts';
@@ -38,9 +41,31 @@ describe('Lebensmittel', () => {
     assert.equal(hits[0].portions[0].label, '1 Filet');
   });
 
+  it('führt Getränke in ml und lässt die Einheit umstellen', async () => {
+    const db = await createTestDb();
+    const milk = (await searchFoods(db, 'Milch 1,5'))[0];
+    assert.equal(milk.unit, 'ml');
+    // Erfundenes Produkt, versehentlich in g gespeichert.
+    const id = await saveFood(
+      db,
+      { name: 'Energy Zero', brand: null, barcode: '900', per100: { kcal: 2, protein: 0, carbs: 0, fat: 0 }, portions: [{ label: '1 Portion (125 g)', grams: 125 }], unit: 'g' },
+      'off',
+    );
+    await addFoodEntry(db, { foodId: id, grams: 250, meal: 'lunch', day: '2026-12-05', portionLabel: null });
+    await setFoodUnit(db, id, 'ml');
+    const food = (await findFoodByBarcode(db, '900'))!;
+    assert.equal(food.unit, 'ml');
+    assert.equal(food.portions[0].label, '1 Portion (125 ml)');
+    const [entry] = await listEntries(db, '2026-12-05');
+    assert.equal(entry.unit, 'ml');
+    assert.equal(entry.amountG, 250);
+    await addQuickEntry(db, { name: 'Geschätzt', kcal: 300, meal: 'lunch', day: '2026-12-05' });
+    assert.equal((await listEntries(db, '2026-12-05'))[1].unit, 'g');
+  });
+
   it('legt Barcode-Produkte nur einmal an und prüft Nährwerte', async () => {
     const db = await createTestDb();
-    const draft = { name: 'Skyr', brand: 'Test', barcode: '400', per100: { kcal: 64, protein: 11, carbs: 4, fat: 0.2 }, portions: [] };
+    const draft = { name: 'Skyr', brand: 'Test', barcode: '400', per100: { kcal: 64, protein: 11, carbs: 4, fat: 0.2 }, portions: [], unit: 'g' as const };
     const a = await saveFood(db, draft, 'off');
     const b = await saveFood(db, draft, 'off');
     assert.equal(a, b);
@@ -83,6 +108,24 @@ describe('Tagebuch', () => {
     entries = await listEntries(db, day);
     assert.equal(entries.length, 1);
     await assert.rejects(addFoodEntry(db, { foodId: CHICKEN, grams: 0, meal: 'lunch', day }), /Menge/);
+  });
+
+  it('speichert geschätzte Einträge mit allen Makros, ohne Menge', async () => {
+    const db = await createTestDb();
+    const day = '2026-01-03';
+    await addEstimatedEntry(db, { name: 'Erdbeeren (100 g)', kcal: 32.4, proteinG: 0.66, carbsG: 5.5, fatG: 0.4, meal: 'breakfast', day });
+    const [e] = await listEntries(db, day);
+    assert.equal(e.name, 'Erdbeeren (100 g)');
+    assert.deepEqual([e.kcal, e.proteinG, e.carbsG, e.fatG, e.amountG], [32, 0.7, 5.5, 0.4, null]);
+    await assert.rejects(updateEntryAmount(db, e.id, 50), /keine Menge/);
+  });
+
+  it('kennt den ersten Tag mit Einträgen', async () => {
+    const db = await createTestDb();
+    assert.equal(await firstFoodDay(db), null);
+    await addQuickEntry(db, { name: 'Test', kcal: 100, meal: 'snack', day: '2026-02-03' });
+    await addQuickEntry(db, { name: 'Test', kcal: 100, meal: 'snack', day: '2026-01-15' });
+    assert.equal(await firstFoodDay(db), '2026-01-15');
   });
 
   it('kopiert eine Mahlzeit vom Vortag', async () => {

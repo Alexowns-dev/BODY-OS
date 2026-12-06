@@ -102,3 +102,59 @@ export async function foodCsv(db: Db): Promise<string> {
     rows.map((r) => [r.day, MEAL[r.meal] ?? r.meal, r.name, r.amount_g, r.kcal, r.protein_g, r.carbs_g, r.fat_g]),
   );
 }
+
+export async function healthCsv(db: Db): Promise<string> {
+  const rows = await db.getAllAsync<{
+    day: string;
+    sleep_minutes: number | null;
+    sleep_deep_min: number | null;
+    sleep_rem_min: number | null;
+    sleep_core_min: number | null;
+    sleep_awake_min: number | null;
+    sleep_start: string | null;
+    sleep_end: string | null;
+    sleep_manual: number;
+    steps: number | null;
+    active_kcal: number | null;
+    resting_hr: number | null;
+    hrv_ms: number | null;
+  }>(
+    `SELECT day, sleep_minutes, sleep_deep_min, sleep_rem_min, sleep_core_min, sleep_awake_min, sleep_start, sleep_end,
+            sleep_manual, steps, active_kcal, resting_hr, hrv_ms
+     FROM health_daily WHERE user_id = ? AND deleted_at IS NULL ORDER BY day`,
+    [LOCAL_USER_ID],
+  );
+  const h = (min: number | null) => (min === null ? null : min / 60);
+  return toCsv(
+    [
+      'Datum',
+      'Schlaf (h)',
+      'Tiefschlaf (h)',
+      'REM (h)',
+      'Kernschlaf (h)',
+      'Wach (h)',
+      'Eingeschlafen',
+      'Aufgewacht',
+      'Schlaf-Quelle',
+      'Schritte',
+      'Aktive kcal',
+      'Ruhepuls',
+      'HRV (ms)',
+    ],
+    rows.map((r) => [
+      r.day,
+      h(r.sleep_minutes),
+      h(r.sleep_deep_min),
+      h(r.sleep_rem_min),
+      h(r.sleep_core_min),
+      h(r.sleep_awake_min),
+      r.sleep_start ? local(r.sleep_start) : null,
+      r.sleep_end ? local(r.sleep_end) : null,
+      r.sleep_minutes === null ? null : r.sleep_manual ? 'selbst' : 'Apple Health',
+      r.steps,
+      r.active_kcal,
+      r.resting_hr,
+      r.hrv_ms,
+    ]),
+  );
+}

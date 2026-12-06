@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Button, Card, EmptyState, Group, Icon, Row, Screen, Sheet, SkeletonList, Text } from '@/components/ui';
+import { Button, Card, EmptyState, Group, HeroDivider, Icon, Row, Screen, Sheet, SkeletonList, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { getPlan } from '@/db/plan';
 import { deleteTemplate, listTemplates, type TemplateSummary } from '@/db/templates';
@@ -57,38 +57,17 @@ export default function TrainingScreen() {
         </Card>
       ) : null}
 
+      {/* Die nächste Einheit ist die eine Entscheidung auf diesem Screen – groß, ruhig, ein Knopf. */}
       {plan && next ? (
-        <>
-          {/* Die nächste Einheit ist die eine Entscheidung auf diesem Screen – groß, ruhig, ein Knopf. */}
-          <Card label="Als Nächstes" icon="training" area="training" style={busy && styles.dimmed}>
-            <Text variant="title">{next.name}</Text>
-            <Text variant="callout" tone="muted">
-              {sessionMeta(next.exerciseNames.length, next.minutes)}
-            </Text>
-            <View style={styles.action}>
-              <Button title="Starten" icon="play" disabled={busy} onPress={() => start(next.templateId)} />
-            </View>
-          </Card>
-
-          <Group
-            title={plan.name}
-            action={{
-              label: 'Bearbeiten',
-              onPress: () => router.push({ pathname: '/plan-bearbeiten', params: { id: plan.id } }),
-            }}>
-            {others.map((s) => (
-              <ItemRow
-                key={s.templateId}
-                title={s.name}
-                meta={`${s.minutes} Min`}
-                accessibilityLabel={`${s.name} starten`}
-                disabled={busy}
-                trailing="play"
-                onPress={() => start(s.templateId)}
-              />
-            ))}
-          </Group>
-        </>
+        <Card label="Als Nächstes" icon="training" area="training" style={busy && styles.dimmed}>
+          <Text variant="title">{next.name}</Text>
+          <Text variant="callout" tone="muted">
+            {sessionMeta(next.exerciseNames.length, next.minutes)}
+          </Text>
+          <View style={styles.action}>
+            <Button title="Starten" icon="play" disabled={busy} onPress={() => start(next.templateId)} />
+          </View>
+        </Card>
       ) : data && !busy ? (
         <Card label="Trainingsplan" icon="plan" area="training">
           <Text variant="headline">Mit Plan trainierst du gezielter</Text>
@@ -104,6 +83,30 @@ export default function TrainingScreen() {
             </View>
           </View>
         </Card>
+      ) : null}
+
+      {/* Wie auf „Heute“: eine feine Linie trennt die Entscheidung oben vom Rest. */}
+      {data ? <HeroDivider area="training" /> : null}
+
+      {plan && next ? (
+        <Group
+          title={plan.name}
+          action={{
+            label: 'Bearbeiten',
+            onPress: () => router.push({ pathname: '/plan-bearbeiten', params: { id: plan.id } }),
+          }}>
+          {others.map((s) => (
+            <ItemRow
+              key={s.templateId}
+              title={s.name}
+              meta={`${s.minutes} Min`}
+              accessibilityLabel={`${s.name} starten`}
+              disabled={busy}
+              trailing="play"
+              onPress={() => start(s.templateId)}
+            />
+          ))}
+        </Group>
       ) : null}
 
       {data ? (

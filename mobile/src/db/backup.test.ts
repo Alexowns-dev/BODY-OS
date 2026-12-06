@@ -63,6 +63,19 @@ describe('Datensicherung', () => {
     assert.throws(() => parseBackup('{"app":"BODY OS","format":1,"dbVersion":1,"tables":{"evil":[]}}'), /Unbekannter Inhalt/);
   });
 
+  it('nimmt Einstellungen mit – ältere Sicherungen ohne Einstellungen gehen weiter', async () => {
+    const db = await createTestDb();
+    const withSettings = await createBackup(db, new Date(), { rings: ['kcal'] });
+    assert.deepEqual(parseBackup(JSON.stringify(withSettings)).settings, { rings: ['kcal'] });
+    const old = await createBackup(db);
+    assert.equal('settings' in old, false);
+    assert.equal(parseBackup(JSON.stringify(old)).settings, undefined);
+    assert.throws(
+      () => parseBackup('{"app":"BODY OS","format":1,"dbVersion":1,"tables":{},"settings":[1]}'),
+      /Einstellungen in der Sicherung/,
+    );
+  });
+
   it('benennt die Datei nach dem Datum', () => {
     assert.equal(backupFileName(new Date(2026, 11, 4)), 'BODY-OS-Sicherung-2026-12-04.json');
   });

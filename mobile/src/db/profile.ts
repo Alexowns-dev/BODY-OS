@@ -25,8 +25,13 @@ export type Profile = {
   fiberTargetG: number | null;
   /** Schlafziel in Minuten (Ring „Schlaf“). */
   sleepGoalMin: number | null;
+  /** Schrittziel pro Tag (Ring „Schritte“). */
+  stepsGoal: number | null;
   /** Standard-Pause für Übungen ohne eigene Pausenzeit. */
   restSeconds: number | null;
+  /** Gemessener Verbrauch statt Formel (null = Formel) und wann übernommen (JJJJ-MM-TT). */
+  measuredTdee: number | null;
+  measuredTdeeAt: string | null;
 };
 
 const COLUMNS: Record<keyof Profile, string> = {
@@ -44,7 +49,10 @@ const COLUMNS: Record<keyof Profile, string> = {
   fatTargetG: 'fat_target_g',
   fiberTargetG: 'fiber_target_g',
   sleepGoalMin: 'sleep_goal_min',
+  stepsGoal: 'steps_goal',
   restSeconds: 'rest_seconds',
+  measuredTdee: 'tdee_measured',
+  measuredTdeeAt: 'tdee_measured_at',
 };
 
 const KEYS = Object.keys(COLUMNS) as (keyof Profile)[];
@@ -73,7 +81,9 @@ const RULES: Partial<Record<keyof Profile, Rule>> = {
   fatTargetG: { min: 10, max: 400, label: 'Fett (g)' },
   fiberTargetG: { min: 5, max: 100, label: 'Ballaststoffe (g)' },
   sleepGoalMin: { min: 240, max: 720, label: 'Schlafziel' },
+  stepsGoal: { min: 1000, max: 40000, label: 'Schrittziel' },
   restSeconds: { min: 15, max: 600, label: 'Pause (Sekunden)' },
+  measuredTdee: { min: 1200, max: 6000, label: 'Gemessener Verbrauch' },
 };
 
 /** Ändert nur die übergebenen Felder; null löscht einen Wert. */

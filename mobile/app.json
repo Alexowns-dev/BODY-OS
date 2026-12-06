@@ -3,15 +3,20 @@
     "name": "BODY OS",
     "slug": "body-os",
     "version": "0.1.0",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "bodyos",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0A0C0B",
     "ios": {
-      "icon": "./assets/expo.icon",
       "supportsTablet": false,
-      "bundleIdentifier": "de.bodyos.app"
+      "bundleIdentifier": "de.bodyos.app",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -20,7 +25,10 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
     },
     "web": {
       "output": "single",
@@ -45,11 +53,34 @@
           "recordAudioAndroid": false
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "expo-secure-store",
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          "NSHealthShareUsageDescription": "BODY OS liest Schlaf, Schritte, aktive Kalorien, Ruhepuls und HRV, um dir Erholung und Alltag neben Training und Ernährung zu zeigen. Die Daten bleiben auf deinem iPhone – außer du gibst sie für Fragen an den KI-Coach frei.",
+          "NSHealthUpdateUsageDescription": "BODY OS liest deine Werte aus Apple Health nur und schreibt nichts hinein.",
+          "background": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "26e59009-b4af-4298-9b61-4c6ba8792f0b"
+      }
+    },
+    "owner": "alexowns",
+    "updates": {
+      "url": "https://u.expo.dev/26e59009-b4af-4298-9b61-4c6ba8792f0b"
     }
   }
 }

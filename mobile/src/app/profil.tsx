@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 // ScrollView aus dem Gesture-Handler: Regler (waagerecht) und Scrollen (senkrecht) stören sich nicht.
@@ -8,9 +8,11 @@ import { GoalEditor, type GoalValues } from '@/components/food/GoalEditor';
 import { Button, ModalHeader, Segmented, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { updateProfile, type Profile } from '@/db/profile';
+import { addWeight } from '@/db/weights';
 import { ACTIVITY_LEVELS, computeTargets, formatKcal, type ActivityLevel, type Sex } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
 import { formatWeight } from '@/domain/weight';
+import { resetMeasuredTdee } from '@/features/coach-ai';
 import { loadTargets } from '@/features/targets';
 import { haptic } from '@/lib/haptics';
 import { closeModal } from '@/lib/navigation';
@@ -48,6 +50,7 @@ type Form = {
   fat: string;
   fiber: string;
   rest: string;
+  weight: string;
 };
 
 const str = (n: number | null, digits = 0) => (n === null ? '' : digits ? formatWeight(n) : String(Math.round(n)));
@@ -68,6 +71,7 @@ function toForm(p: Profile): Form {
     fat: str(p.fatTargetG),
     fiber: str(p.fiberTargetG),
     rest: String(p.restSeconds ?? 120),
+    weight: '',
   };
 }
 
@@ -82,16 +86,21 @@ const isBereich = (v: unknown): v is Bereich => typeof v === 'string' && v in TI
 
 const opt = (s: string) => (s.trim() === '' ? null : parseDecimal(s));
 
+/** „2026-12-05“ → „, übernommen am 05.12.“ */
+const measuredAt = (day: string | null) => (day ? `, übernommen am ${day.slice(8, 10)}.${day.slice(5, 7)}.` : '');
+
 /**
  * Profil-Bereiche: `?bereich=du|ziel|ernaehrung|training` zeigt genau einen Bereich.
  * Ohne Parameter: alles auf einer Seite (Einrichtung, z. B. „Ziele berechnen“).
  */
 export default function ProfileScreen() {
   const db = useDb();
-  const params = useLocalSearchParams<{ bereich?: string }>();
+  const params = useLocalSearchParams<{ bereich?: string; start?: string }>();
   const only = isBereich(params.bereich) ? params.bereich : null;
+  // Erster Start: Begrüßung und Hinweis auf eine vorhandene Sicherung.
+  const welcome = params.start === '1' && only === null;
   const show = (b: Bereich) => only === null || only === b;
-  const { data } = useLoad(() => loadTargets(db));
+  const { data, reload } = useLoad(() => loadTargets(db));
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,9 +115,10 @@ export default function ProfileScreen() {
     sex: f.sex,
     birthYear: opt(f.birthYear),
     heightCm: opt(f.height),
-    weightKg: data.weightKg,
+    weightKg: data.weightKg ?? opt(f.weight),
     goalWeightKg: opt(f.goal),
     activity: f.activity,
+    tdeeOverride: data.profile.measuredTdee,
     // Tempo nur aus dem Formular, wenn es hier auch einstellbar ist – sonst gilt der gespeicherte Wert.
     weeklyRateKg: show('ziel') ? Number(f.rate) : data.profile.weeklyRateKg,
     kcalOverride: opt(f.kcal),
@@ -124,6 +134,7 @@ export default function ProfileScreen() {
       const numbers = {
         Geburtsjahr: f.birthYear,
         Größe: f.height,
+        Gewicht: f.weight,
         Zielgewicht: f.goal,
         Kalorien: f.kcal,
         Protein: f.protein,
@@ -133,6 +144,15 @@ export default function ProfileScreen() {
       };
       for (const [k, v] of Object.entries(numbers)) {
         if (v.trim() !== '' && opt(v) === null) throw new Error(`Ungültige Zahl bei „${k}“.`);
+      }
+      if (welcome) {
+        const missing = [
+          f.sex ? null : 'Geschlecht',
+          opt(f.birthYear) ? null : 'Geburtsjahr',
+          opt(f.height) ? null : 'Größe',
+          data.weightKg || opt(f.weight) ? null : 'Gewicht',
+        ].filter((m): m is string => m !== null);
+        if (missing.length) throw new Error(`Für den Start fehlt noch: ${missing.join(', ')}.`);
       }
       const patch: Partial<Profile> = {};
       if (show('du')) {
@@ -161,6 +181,9 @@ export default function ProfileScreen() {
         });
       }
       await updateProfile(db, patch);
+      // Erstes Gewicht direkt hier – sonst wäre der Weg über „Wiegen“ nötig.
+      const kg = opt(f.weight);
+      if (show('du') && !data.weightKg && kg !== null) await addWeight(db, kg);
       haptic.success();
       closeModal();
     } catch (e) {
@@ -175,7 +198,30 @@ export default function ProfileScreen() {
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets>
-      <ModalHeader title={only ? TITLES[only] : 'Einrichtung'} />
+      {/* Willkommen lässt sich nicht wegwischen – erst speichern oder eine Sicherung zurückspielen. */}
+      <Stack.Screen options={{ gestureEnabled: !welcome }} />
+      <ModalHeader title={only ? TITLES[only] : welcome ? 'Willkommen' : 'Einrichtung'} closable={!welcome} />
+
+      {welcome ? (
+        <View style={styles.welcome}>
+          <Text variant="callout" tone="muted">
+            Trag kurz ein paar Daten ein – daraus berechnet BODY OS deine Kalorien- und Proteinziele, und der Coach weiß,
+            mit wem er spricht. Für den Start reichen Geschlecht, Geburtsjahr, Größe und Gewicht; alles lässt sich später
+            ändern.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => {
+              haptic.select();
+              router.replace('/daten');
+            }}>
+            <Text variant="callout" style={{ color: areas.food.color }}>
+              Du hast schon eine Sicherung? Wiederherstellen
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {show('du') ? (
         <Section title={only ? null : 'Über dich'}>
@@ -203,11 +249,16 @@ export default function ProfileScreen() {
             />
             <NumberField label="Größe" unit="cm" value={f.height} onChange={(height) => set({ height })} placeholder="185" />
           </View>
-          <Text variant="caption" tone="muted">
-            {data.weightKg
-              ? `Gewicht: ${formatWeight(data.weightKg)} kg (aktueller Trend, kommt automatisch)`
-              : 'Gewicht: trag es über „Wiegen“ ein.'}
-          </Text>
+          {data.weightKg ? (
+            <Text variant="caption" tone="muted">
+              Gewicht: {formatWeight(data.weightKg)} kg (aktueller Trend, kommt automatisch)
+            </Text>
+          ) : (
+            <View style={styles.row2}>
+              <NumberField label="Gewicht heute" unit="kg" value={f.weight} onChange={(weight) => set({ weight })} placeholder="z. B. 85" />
+              <View style={{ flex: 1 }} />
+            </View>
+          )}
           <Text variant="overline" tone="muted" style={{ marginTop: space.sm }}>
             Dein Alltag (ohne Training)
           </Text>
@@ -268,13 +319,30 @@ export default function ProfileScreen() {
                 onChange={(patch: Partial<GoalValues>) => set(patch)}
               />
               <Text variant="caption" tone="muted" style={{ marginTop: space.sm }}>
-                Bedarf ca. {formatKcal(preview.targets.tdee)} kcal (Grundumsatz {formatKcal(preview.targets.bmr)} × Alltag)
+                Bedarf ca. {formatKcal(preview.targets.tdee)} kcal{' '}
+                {preview.targets.measuredTdee
+                  ? `(gemessen aus deinem Essen und Gewicht${measuredAt(data.profile.measuredTdeeAt)})`
+                  : `(Grundumsatz ${formatKcal(preview.targets.bmr)} × Alltag)`}
                 {preview.targets.adjustment !== 0
                   ? `, ${preview.targets.adjustment > 0 ? '+' : '−'}${formatKcal(Math.abs(preview.targets.adjustment))} kcal fürs Tempo`
                   : ''}
                 {preview.targets.capped ? ' – begrenzt, damit du Muskeln und Energie behältst' : ''}. Ohne eigene Werte passt
                 sich alles automatisch an, wenn sich dein Gewicht ändert.
               </Text>
+              {preview.targets.measuredTdee ? (
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={async () => {
+                    haptic.select();
+                    await resetMeasuredTdee(db);
+                    reload();
+                  }}>
+                  <Text variant="caption" style={{ color: areas.food.color }}>
+                    Wieder mit Formel rechnen
+                  </Text>
+                </Pressable>
+              ) : null}
             </>
           ) : (
             <>
@@ -399,6 +467,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.lg, paddingBottom: 64, gap: space.xl },
   section: { gap: space.sm },
+  welcome: { gap: space.sm, marginTop: -space.md },
   row2: { flexDirection: 'row', gap: space.sm },
   field: { flex: 1, gap: 4 },
   inputRow: {

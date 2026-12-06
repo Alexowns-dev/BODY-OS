@@ -60,6 +60,17 @@ export const icons = {
   lunch: { ios: 'sun.max.fill', android: 'light_mode', web: 'light_mode' },
   dinner: { ios: 'moon.stars.fill', android: 'nights_stay', web: 'nights_stay' },
   snack: { ios: 'carrot.fill', android: 'cookie', web: 'cookie' },
+  send: { ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' },
+  eye: { ios: 'eye', android: 'visibility', web: 'visibility' },
+  eyeOff: { ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' },
+  key: { ios: 'key.fill', android: 'key', web: 'key' },
+  gauge: { ios: 'gauge.with.needle', android: 'speed', web: 'speed' },
+  cpu: { ios: 'cpu', android: 'memory', web: 'memory' },
+  bookmark: { ios: 'bookmark.fill', android: 'bookmark', web: 'bookmark' },
+  brain: { ios: 'brain.head.profile', android: 'psychology', web: 'psychology' },
+  pill: { ios: 'pills.fill', android: 'medication', web: 'medication' },
+  heart: { ios: 'heart.fill', android: 'favorite', web: 'favorite' },
+  steps: { ios: 'figure.walk', android: 'directions_walk', web: 'directions_walk' },
 } as const satisfies Record<string, Exclude<SymbolName, string>>;
 
 export type IconName = keyof typeof icons;

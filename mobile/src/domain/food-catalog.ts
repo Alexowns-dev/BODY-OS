@@ -5,7 +5,10 @@
  */
 
 type P = { label: string; grams: number };
-export type BasicFood = { name: string; kcal: number; protein: number; carbs: number; fat: number; portions: P[] };
+export type BasicFood = { name: string; kcal: number; protein: number; carbs: number; fat: number; portions: P[]; unit?: 'ml' };
+
+/** Getränke: Menge in ml, Nährwerte pro 100 ml. */
+const ml = (b: BasicFood): BasicFood => ({ ...b, unit: 'ml' });
 
 const f = (name: string, kcal: number, protein: number, carbs: number, fat: number, portions: P[] = []): BasicFood => ({
   name,
@@ -36,8 +39,8 @@ export const BASIC_FOODS: readonly BasicFood[] = [
   f('Griechischer Joghurt 10 %', 120, 4, 4, 10, [{ label: '1 Schale', grams: 150 }]),
   f('Joghurt 1,5 %', 47, 3.5, 4.5, 1.5, [{ label: '1 Schale', grams: 150 }]),
   f('Hüttenkäse', 98, 12.5, 3, 4.3, [{ label: '1 Becher', grams: 200 }]),
-  f('Milch 1,5 %', 47, 3.4, 4.9, 1.5, [{ label: '1 Glas', grams: 250 }]),
-  f('Milch 3,5 %', 64, 3.3, 4.8, 3.5, [{ label: '1 Glas', grams: 250 }]),
+  ml(f('Milch 1,5 %', 47, 3.4, 4.9, 1.5, [{ label: '1 Glas', grams: 250 }])),
+  ml(f('Milch 3,5 %', 64, 3.3, 4.8, 3.5, [{ label: '1 Glas', grams: 250 }])),
   f('Gouda 45 % i. Tr.', 360, 25, 0, 29, [{ label: '1 Scheibe', grams: 25 }]),
   f('Mozzarella', 250, 18, 1, 19, [{ label: '1 Kugel', grams: 125 }]),
   f('Proteinpulver (Whey)', 380, 78, 6, 5, [{ label: '1 Messlöffel', grams: 30 }]),
@@ -77,6 +80,6 @@ export const BASIC_FOODS: readonly BasicFood[] = [
   f('Tofu natur', 125, 13, 2, 7, [{ label: '1 Packung', grams: 200 }]),
   f('Honig', 305, 0.4, 76, 0, [{ label: '1 Teelöffel', grams: 10 }]),
   f('Zucker', 400, 0, 100, 0, [{ label: '1 Teelöffel', grams: 5 }]),
-  f('Cola', 42, 0, 10.6, 0, [{ label: '1 Glas', grams: 250 }, { label: '1 Flasche', grams: 500 }]),
-  f('Bier (Pils)', 42, 0.5, 3, 0, [{ label: '1 Flasche', grams: 500 }]),
+  ml(f('Cola', 42, 0, 10.6, 0, [{ label: '1 Glas', grams: 250 }, { label: '1 Flasche', grams: 500 }])),
+  ml(f('Bier (Pils)', 42, 0.5, 3, 0, [{ label: '1 Flasche', grams: 500 }])),
 ];

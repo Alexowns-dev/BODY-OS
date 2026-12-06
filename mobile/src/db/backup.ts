@@ -24,7 +24,12 @@ export const BACKUP_TABLES = [
   'daily_targets',
   'health_daily',
   'coach_memory',
+  'coach_conversations',
   'coach_messages',
+  'coach_agreements',
+  'coach_checkins',
+  'supplements',
+  'supplement_intakes',
   'import_batches',
 ] as const;
 
@@ -36,14 +41,18 @@ export type Backup = {
   dbVersion: number;
   exportedAt: string;
   tables: Partial<Record<(typeof BACKUP_TABLES)[number], Row[]>>;
+  /** App-Einstellungen (Ringe, Erinnerungen, KI-Modus …) – nie der KI-Schlüssel. Fehlt in älteren Sicherungen. */
+  settings?: Record<string, unknown>;
 };
 
 export type BackupSummary = { weights: number; workouts: number; foodEntries: number; exportedAt: string };
 
-export async function createBackup(db: Db, now = new Date()): Promise<Backup> {
+export async function createBackup(db: Db, now = new Date(), settings?: Record<string, unknown>): Promise<Backup> {
   const tables: Backup['tables'] = {};
   for (const t of BACKUP_TABLES) tables[t] = await db.getAllAsync<Row>(`SELECT * FROM ${t}`, []);
-  return { app: 'BODY OS', format: 1, dbVersion: LATEST_VERSION, exportedAt: now.toISOString(), tables };
+  const b: Backup = { app: 'BODY OS', format: 1, dbVersion: LATEST_VERSION, exportedAt: now.toISOString(), tables };
+  if (settings) b.settings = settings;
+  return b;
 }
 
 /** Prüft eine eingelesene Datei. Wirft eine verständliche Meldung, wenn sie nicht passt. */
@@ -65,6 +74,9 @@ export function parseBackup(text: string): Backup {
     if (!(BACKUP_TABLES as readonly string[]).includes(name) || !Array.isArray(rows)) {
       throw new Error(`Unbekannter Inhalt in der Sicherung: ${name}`);
     }
+  }
+  if (b.settings !== undefined && (typeof b.settings !== 'object' || b.settings === null || Array.isArray(b.settings))) {
+    throw new Error('Die Einstellungen in der Sicherung sind beschädigt.');
   }
   return b as Backup;
 }

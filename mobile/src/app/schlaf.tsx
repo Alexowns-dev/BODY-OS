@@ -3,8 +3,9 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Button, Icon, ModalHeader, Text } from '@/components/ui';
 import { useDb } from '@/db';
-import { getSleep, setSleep } from '@/db/health';
-import { toDayKey } from '@/lib/date';
+import { getSleepDetail, setSleep, type SleepDetail } from '@/db/health';
+import { useHealthSettings } from '@/features/health-settings';
+import { formatTime, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { closeModal } from '@/lib/navigation';
 import { useLoad } from '@/lib/use-load';
@@ -15,17 +16,20 @@ const STEP = 15;
 
 const fmt = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
 
-/** Schlaf der letzten Nacht – zwei Taps. Später kommt der Wert automatisch aus Apple Health. */
+/** Schlaf der letzten Nacht: kommt aus Apple Health (mit Phasen) oder in zwei Taps selbst eingetragen. */
 export default function SleepEntry() {
   const db = useDb();
   const day = toDayKey(new Date());
+  const health = useHealthSettings();
   const [minutes, setMinutes] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { data: saved } = useLoad(async () => {
-    const m = await getSleep(db, day);
-    setMinutes((cur) => cur ?? m ?? 450);
-    return m;
-  });
+  const { data: detail } = useLoad(async () => {
+    const d = await getSleepDetail(db, day);
+    setMinutes((cur) => cur ?? d?.minutes ?? 450);
+    return d;
+  }, health.lastSyncAt ?? '');
+  const saved = detail?.minutes ?? null;
+  const fromHealth = !!detail && !detail.manual;
 
   const value = minutes ?? 450;
   const change = (delta: number) => {
@@ -46,8 +50,9 @@ export default function SleepEntry() {
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
       <ModalHeader title="Schlaf" />
+      {fromHealth && detail ? <HealthNight d={detail} /> : null}
       <Text variant="callout" tone="muted" align="center">
-        Wie lange hast du letzte Nacht geschlafen?
+        {fromHealth ? 'Stimmt etwas nicht? Dann selbst korrigieren:' : 'Wie lange hast du letzte Nacht geschlafen?'}
       </Text>
 
       <View style={styles.stepper}>
@@ -85,13 +90,68 @@ export default function SleepEntry() {
         </Text>
       ) : null}
       <Button title="Speichern" onPress={() => save(value)} />
-      {saved !== null && saved !== undefined ? (
+      {saved !== null && !fromHealth ? (
         <Button title="Eintrag löschen" variant="secondary" onPress={() => save(null)} />
       ) : null}
       <Text variant="caption" tone="faint" align="center">
-        Mit Apple Health kommt der Wert später automatisch.
+        {!health.enabled
+          ? 'Mit Apple Health (Profil → Apple Health & Watch) kommt der Wert automatisch – mit Tief- und REM-Schlaf.'
+          : detail?.manual
+            ? 'Selbst eingetragen – das hat Vorrang vor Apple Health. Löschen, um wieder den Wert aus Apple Health zu nehmen.'
+            : 'Dein eigener Wert hat Vorrang vor Apple Health.'}
       </Text>
     </ScrollView>
+  );
+}
+
+const PHASES: { key: 'deepMin' | 'coreMin' | 'remMin' | 'awakeMin'; label: string; color: string }[] = [
+  { key: 'deepMin', label: 'Tief', color: '#4B47D6' },
+  { key: 'coreMin', label: 'Kern', color: metricColors.sleep },
+  { key: 'remMin', label: 'REM', color: '#5AC8FA' },
+  { key: 'awakeMin', label: 'Wach', color: '#FF9F7A' },
+];
+
+/** Die Nacht aus Apple Health: Dauer, Uhrzeiten und – mit Watch – die Phasen als Balken. */
+function HealthNight({ d }: { d: SleepDetail }) {
+  const phases = PHASES.filter((p) => d[p.key] !== null && (d[p.key] ?? 0) > 0);
+  const total = phases.reduce((s, p) => s + (d[p.key] ?? 0), 0);
+  return (
+    <View style={styles.night}>
+      <Text variant="overline" tone="muted">
+        Aus Apple Health
+      </Text>
+      <Text style={styles.nightBig}>
+        {fmt(d.minutes ?? 0)}
+        <Text variant="title" tone="muted">
+          {' '}
+          h
+        </Text>
+      </Text>
+      {d.start && d.end ? (
+        <Text variant="callout" tone="muted">
+          {formatTime(new Date(d.start))} – {formatTime(new Date(d.end))}
+        </Text>
+      ) : null}
+      {total > 0 ? (
+        <>
+          <View style={styles.bar}>
+            {phases.map((p) => (
+              <View key={p.key} style={{ flex: (d[p.key] ?? 0) / total, backgroundColor: p.color }} />
+            ))}
+          </View>
+          <View style={styles.legend}>
+            {phases.map((p) => (
+              <View key={p.key} style={styles.legendItem}>
+                <View style={[styles.dot, { backgroundColor: p.color }]} />
+                <Text variant="caption" tone="muted">
+                  {p.label} {fmt(d[p.key] ?? 0)}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </>
+      ) : null}
+    </View>
   );
 }
 
@@ -119,4 +179,17 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'center' },
   chip: { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: colors.surface },
   chipOn: { backgroundColor: 'rgba(125, 122, 255, 0.18)' },
+  night: {
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.lg,
+    borderRadius: radius.card - 4,
+    borderCurve: 'continuous',
+    backgroundColor: colors.glass,
+  },
+  nightBig: { fontSize: 44, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
+  bar: { flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden', alignSelf: 'stretch', gap: 2, marginTop: space.xs },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: space.md, rowGap: space.xs },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
 });

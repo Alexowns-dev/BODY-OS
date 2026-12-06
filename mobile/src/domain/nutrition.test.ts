@@ -12,6 +12,7 @@ import {
   mifflinStJeor,
   parseOffProduct,
   proteinReferenceKg,
+  relabelPortion,
   sumNutrients,
   type TargetInput,
 } from './nutrition.ts';
@@ -108,6 +109,7 @@ describe('Open Food Facts', () => {
       barcode: '123',
       per100: { kcal: 64, protein: 11, carbs: 4, fat: 0.2, fiber: null },
       portions: [{ label: '1 Portion (100 g)', grams: 100 }],
+      unit: 'g',
     });
   });
 
@@ -121,6 +123,45 @@ describe('Open Food Facts', () => {
     assert.equal(d?.name, 'Schokolade');
     assert.equal(d?.brand, 'Ritter Sport');
     assert.equal(d?.per100.kcal, 500);
+  });
+
+  it('erkennt Getränke in ml und bietet die ganze Dose an', () => {
+    // Erfundenes Beispielprodukt (Energydrink, Dose 250 ml, Portion 125 ml).
+    const can = parseOffProduct({
+      product_name: 'Energy Zero',
+      serving_quantity: 125,
+      serving_quantity_unit: 'ml',
+      product_quantity: 250,
+      product_quantity_unit: 'ml',
+      nutriments: { 'energy-kcal_100g': 2 },
+    });
+    assert.equal(can?.unit, 'ml');
+    assert.deepEqual(can?.portions, [
+      { label: 'Ganze Packung (250 ml)', grams: 250 },
+      { label: '1 Portion (125 ml)', grams: 125 },
+    ]);
+    // Nur „quantity“ als Text, Liter-Angabe.
+    const bottle = parseOffProduct({ product_name: 'Wasser', quantity: '1,5 l', nutriments: { 'energy-kcal_100g': 0 } });
+    assert.equal(bottle?.unit, 'ml');
+    // Kategorie Getränk ohne Mengenangabe.
+    const juice = parseOffProduct({ product_name: 'Saft', categories_tags: ['en:beverages'], nutriments: { 'energy-kcal_100g': 45 } });
+    assert.equal(juice?.unit, 'ml');
+    // Feste Lebensmittel bleiben in g; große Packung kommt nach der Portion.
+    const oats = parseOffProduct({
+      product_name: 'Haferflocken',
+      serving_quantity: 40,
+      quantity: '500 g',
+      product_quantity: 500,
+      nutriments: { 'energy-kcal_100g': 370 },
+    });
+    assert.equal(oats?.unit, 'g');
+    assert.deepEqual(oats?.portions.map((p) => p.label), ['1 Portion (40 g)', 'Ganze Packung (500 g)']);
+  });
+
+  it('passt Portionsnamen an die Einheit an', () => {
+    assert.equal(relabelPortion('1 Portion (125 g)', 'ml'), '1 Portion (125 ml)');
+    assert.equal(relabelPortion('Ganze Packung (0,5 ml)', 'g'), 'Ganze Packung (0,5 g)');
+    assert.equal(relabelPortion('1 Glas', 'ml'), '1 Glas');
   });
 
   it('verwirft Produkte ohne Kalorien oder Namen', () => {

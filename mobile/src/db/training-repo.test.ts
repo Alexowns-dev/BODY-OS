@@ -15,6 +15,7 @@ import {
   discardWorkout,
   exerciseHistory,
   finishWorkout,
+  firstWorkoutAt,
   getActiveWorkoutId,
   getWorkout,
   lastPerformance,
@@ -22,6 +23,7 @@ import {
   removeExercise,
   startWorkout,
   strengthOverview,
+  workoutIdsBetween,
   workoutRecords,
 } from './workouts.ts';
 
@@ -255,3 +257,15 @@ describe('Kraft-Übersicht', () => {
   });
 });
 
+describe('Verlauf für den Coach', () => {
+  it('findet Einheiten im Zeitraum (neueste zuerst) und die erste Einheit', async () => {
+    const db = await createTestDb();
+    assert.equal(await firstWorkoutAt(db), null);
+    const a = await logWorkout(db, '2026-11-03T08:00:00.000Z', LAT, [[50, 10]]);
+    const b = await logWorkout(db, '2026-11-10T08:00:00.000Z', ROW, [[60, 8]]);
+    await logWorkout(db, '2026-11-20T08:00:00.000Z', LAT, [[52.5, 10]]);
+    assert.deepEqual(await workoutIdsBetween(db, '2026-11-01T00:00:00.000Z', '2026-11-15T00:00:00.000Z'), [b, a]);
+    assert.deepEqual(await workoutIdsBetween(db, '2026-11-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 1).then((x) => x.length), 1);
+    assert.equal(await firstWorkoutAt(db), '2026-11-03T08:00:00.000Z');
+  });
+});

@@ -15,9 +15,12 @@ type Props = {
   variant?: Variant;
   icon?: IconName;
   disabled?: boolean;
+  /** `compact`: 44 pt hoch, kleinere Schrift – für Knöpfe nebeneinander in einer Karte. */
+  size?: 'regular' | 'compact';
 };
 
-export function Button({ title, onPress, variant = 'primary', icon, disabled }: Props) {
+export function Button({ title, onPress, variant = 'primary', icon, disabled, size = 'regular' }: Props) {
+  const compact = size === 'compact';
   const primary = variant === 'primary';
   const fg = primary ? colors.onAccent : colors.text;
 
@@ -30,11 +33,15 @@ export function Button({ title, onPress, variant = 'primary', icon, disabled }: 
         haptic.select();
         onPress();
       }}
-      style={[styles.base, primary ? styles.primary : styles.secondary, disabled && styles.disabled]}
+      style={[styles.base, compact && styles.compact, primary ? styles.primary : styles.secondary, disabled && styles.disabled]}
       pressedStyle={primary ? styles.primaryPressed : styles.secondaryPressed}>
       <View style={styles.row}>
-        {icon ? <Icon name={icon} size={18} color={fg} /> : null}
-        <Text variant="headline" tone={primary ? 'onAccent' : 'default'}>
+        {icon ? <Icon name={icon} size={compact ? 16 : 18} color={fg} /> : null}
+        <Text
+          variant={compact ? 'callout' : 'headline'}
+          tone={primary ? 'onAccent' : 'default'}
+          numberOfLines={1}
+          style={compact && styles.compactText}>
           {title}
         </Text>
       </View>
@@ -82,6 +89,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  compact: { minHeight: touch.min, paddingHorizontal: space.md },
+  compactText: { fontWeight: '600' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

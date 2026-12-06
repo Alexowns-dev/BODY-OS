@@ -32,6 +32,8 @@ export type TargetInput = {
   carbsOverride?: number | null;
   fatOverride?: number | null;
   fiberOverride?: number | null;
+  /** Gemessener Verbrauch (aus Essen + Gewichtstrend, von dir übernommen) statt Formel. */
+  tdeeOverride?: number | null;
   year: number;
 };
 
@@ -48,6 +50,8 @@ export type Targets = {
   macroDiff: number;
   bmr: number;
   tdee: number;
+  /** Verbrauch ist gemessen (nicht per Formel geschätzt). */
+  measuredTdee: boolean;
   /** Tägliches Defizit (negativ) bzw. Überschuss. */
   adjustment: number;
   /** Wurde das Defizit aus Sicherheitsgründen begrenzt? */
@@ -110,7 +114,7 @@ export function computeTargets(input: TargetInput): TargetResult {
   const age = input.year - input.birthYear;
   const bmr = mifflinStJeor(input.sex, input.weightKg, input.heightCm, age);
   const factor = ACTIVITY_LEVELS.find((a) => a.value === input.activity)!.factor;
-  const tdee = bmr * factor;
+  const tdee = input.tdeeOverride ?? bmr * factor;
 
   const wanted = ((input.weeklyRateKg ?? 0) * KCAL_PER_KG_FAT) / 7;
   // Höchstens 25 % unter dem Bedarf und nie unter einem Mindestwert.
@@ -142,6 +146,7 @@ export function computeTargets(input: TargetInput): TargetResult {
       macroDiff: Math.round(proteinG * 4 + carbsG * 4 + fatG * 9 - kcal),
       bmr: Math.round(bmr),
       tdee: Math.round(tdee),
+      measuredTdee: input.tdeeOverride != null,
       adjustment: Math.round(adjustment),
       capped,
       manualKcal: input.kcalOverride !== null,
@@ -234,13 +239,49 @@ export function mealForHour(hour: number): Meal {
 
 // ---------- Open Food Facts ----------
 
+/** Mengeneinheit eines Lebensmittels. Getränke in ml; Nährwerte gelten dann pro 100 ml (1 ml ≈ 1 g). */
+export type FoodUnit = 'g' | 'ml';
+
 export type FoodDraft = {
   name: string;
   brand: string | null;
   barcode: string | null;
   per100: Per100;
   portions: { label: string; grams: number }[];
+  unit: FoodUnit;
 };
+
+/** 250, 'ml' → „250 ml“ */
+export function formatAmount(value: number, unit: FoodUnit): string {
+  return `${formatGram(value)} ${unit}`;
+}
+
+/** Passt die Einheit in einer Portionsbezeichnung an: „1 Portion (125 g)“ → „1 Portion (125 ml)“. */
+export function relabelPortion(label: string, unit: FoodUnit): string {
+  return label.replace(/\((\d[\d.,]*)\s*(g|ml)\)$/, `($1 ${unit})`);
+}
+
+/** Einheit aus einer Angabe wie „ml“, „250 ml“, „0,5 l“, „330ml“ – null, wenn unklar. */
+function unitFrom(v: unknown, requireNumber: boolean): FoodUnit | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().toLowerCase();
+  if (requireNumber ? /\d\s*(ml|cl|dl|l)\b/.test(s) : /^(ml|cl|dl|l)\b/.test(s)) return 'ml';
+  if (requireNumber ? /\d\s*(g|kg|mg)\b/.test(s) : /^(g|kg|mg)\b/.test(s)) return 'g';
+  return null;
+}
+
+/** Getränk? Erst die Mengenangaben, dann die Nährwert-Basis, zuletzt die Kategorie. */
+function offUnit(p: Record<string, unknown>): FoodUnit {
+  const cats = Array.isArray(p.categories_tags) ? (p.categories_tags as unknown[]) : [];
+  return (
+    unitFrom(p.serving_quantity_unit, false) ??
+    unitFrom(p.product_quantity_unit, false) ??
+    unitFrom(p.serving_size, true) ??
+    unitFrom(p.quantity, true) ??
+    (p.nutrition_data_per === '100ml' ? 'ml' : null) ??
+    (cats.includes('en:beverages') && !cats.includes('en:plant-based-foods') ? 'ml' : 'g')
+  );
+}
 
 type OffNutriments = Record<string, number | string | undefined>;
 
@@ -278,8 +319,18 @@ export function parseOffProduct(p: Record<string, unknown>): FoodDraft | null {
   }
   if (!name || kcal === null) return null;
 
+  const unit = offUnit(p);
+  const ok = (v: number | null): v is number => v !== null && v > 0 && v <= 2000;
   const serving = num(p.serving_quantity);
-  const portions = serving && serving > 0 && serving < 2000 ? [{ label: `1 Portion (${Math.round(serving)} g)`, grams: serving }] : [];
+  const pack = num(p.product_quantity);
+  const portions: FoodDraft['portions'] = [];
+  if (ok(serving)) portions.push({ label: `1 Portion (${formatGram(serving)} ${unit})`, grams: serving });
+  if (ok(pack) && !(ok(serving) && Math.abs(pack - serving) < 1)) {
+    const whole = { label: `Ganze Packung (${formatGram(pack)} ${unit})`, grams: pack };
+    // Dose oder kleine Flasche trinkt man meist ganz – dann zuerst anbieten.
+    if (unit === 'ml' && pack <= 500) portions.unshift(whole);
+    else portions.push(whole);
+  }
   return {
     name: name.trim(),
     brand: cleanBrand(p.brands),
@@ -292,6 +343,7 @@ export function parseOffProduct(p: Record<string, unknown>): FoodDraft | null {
       fiber: num(n['fiber_100g']),
     },
     portions,
+    unit,
   };
 }
 

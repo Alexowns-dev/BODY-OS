@@ -68,6 +68,7 @@ export const metricColors = {
   fat: '#FF9F0A',
   fiber: '#8BD450',
   sleep: '#7D7AFF',
+  steps: '#3DDBB4',
 } as const;
 
 export type Area = keyof typeof areas;

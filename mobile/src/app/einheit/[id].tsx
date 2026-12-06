@@ -15,9 +15,9 @@ import {
   completeSet,
   deleteSet,
   discardWorkout,
+  exerciseHistory,
   finishWorkout,
   getWorkout,
-  lastPerformance,
   removeExercise,
   toLogged,
   uncompleteSet,
@@ -25,8 +25,18 @@ import {
   type WorkoutExercise,
   type WorkoutSet,
 } from '@/db/workouts';
-import { formatClock, suggestNext, warmupPlan, type PersonalRecord, type SetType } from '@/domain/training';
+import {
+  adjustProgression,
+  exerciseContext,
+  formatClock,
+  suggestNext,
+  warmupPlan,
+  type ExerciseContext,
+  type PersonalRecord,
+  type SetType,
+} from '@/domain/training';
 import { restTimer } from '@/features/rest-timer';
+import { toDayKey } from '@/lib/date';
 import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space, touch } from '@/theme/tokens';
 
@@ -55,11 +65,22 @@ export default function WorkoutScreen() {
   const { data: workout, reload } = useLoad(() => getWorkout(db, id), id);
   const { data: profile } = useLoad(() => getProfile(db));
   const exerciseKey = [...new Set(workout?.exercises.map((e) => e.exerciseId) ?? [])].join(',');
-  const { data: previous } = useLoad(async () => {
-    const map: Record<string, WorkoutSet[]> = {};
-    for (const exId of exerciseKey.split(',').filter(Boolean)) map[exId] = await lastPerformance(db, exId, id);
-    return map;
+  // Letzte Einheiten je Übung: die jüngste für den Vorschlag, die drei davor für Pause und Stillstand.
+  const { data: history } = useLoad(async () => {
+    const prev: Record<string, WorkoutSet[]> = {};
+    const ctx: Record<string, ExerciseContext> = {};
+    const today = toDayKey(new Date());
+    for (const exId of exerciseKey.split(',').filter(Boolean)) {
+      const sessions = (await exerciseHistory(db, exId, 4)).filter((s) => s.workoutId !== id);
+      prev[exId] = sessions[0]?.sets ?? [];
+      ctx[exId] = exerciseContext(
+        sessions.map((s) => ({ day: toDayKey(new Date(s.startedAt)), sets: s.sets.map(toLogged) })),
+        today,
+      );
+    }
+    return { prev, ctx };
   }, `${id}|${exerciseKey}`);
+  const previous = history?.prev;
 
   const act = async (fn: () => Promise<unknown>) => {
     try {
@@ -132,10 +153,13 @@ export default function WorkoutScreen() {
 
           {workout.exercises.map((ex) => {
             const prev = previous?.[ex.exerciseId] ?? [];
-            const progression = suggestNext(
+            const base = suggestNext(
               prev.map(toLogged),
               ex.repMin !== null && ex.repMax !== null ? { repMin: ex.repMin, repMax: ex.repMax, stepKg: ex.stepKg } : undefined,
             );
+            // Nach Pause oder bei Stillstand leichter – sonst bleibt der normale Vorschlag.
+            const ctx = history?.ctx[ex.exerciseId];
+            const progression = ctx ? adjustProgression(base, ctx, { stepKg: ex.stepKg, repMin: ex.repMin }) : base;
             // Aufwärmen nach dem geplanten Arbeitsgewicht: Vorschlag > eingetragener Wert > letztes Mal.
             const workKg =
               progression.sets[0]?.weightKg ??

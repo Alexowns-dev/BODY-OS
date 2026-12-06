@@ -1,0 +1,40 @@
+# Was beim Cloud-Build (eas build) NICHT zu Expo hochgeladen wird.
+# Ersetzt beim Build alle .gitignore-Dateien – darum stehen deren Regeln hier noch einmal.
+
+# --- Persönliches: bleibt immer auf diesem PC ---
+daten/
+SPORTLERAKTE.md
+Master-Prompt.txt
+PROJEKT.md
+.claude/
+# Git-Verlauf (enthält ältere Stände der Dateien oben)
+.git
+
+# --- aus .gitignore (Projektwurzel) ---
+.claude/settings.local.json
+.claude/launch.json
+
+# --- aus mobile/.gitignore ---
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+*.pem
+.env*.local
+*.tsbuildinfo
+mobile/example
+mobile/ios
+mobile/android

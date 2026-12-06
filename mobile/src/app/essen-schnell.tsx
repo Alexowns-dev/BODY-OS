@@ -6,7 +6,7 @@ import { MEAL_SHORT, isMeal } from '@/components/food/FoodItem';
 import { Button, ModalHeader, Segmented, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { addQuickEntry, saveFood } from '@/db/food';
-import { mealForHour, type Meal } from '@/domain/nutrition';
+import { formatGram, mealForHour, type FoodUnit, type Meal } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
 import { toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
@@ -35,6 +35,7 @@ export default function QuickAdd() {
     fat: '',
     portion: '',
   });
+  const [unit, setUnit] = useState<FoodUnit>('g');
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<typeof f>) => {
     setError(null);
@@ -63,7 +64,8 @@ export default function QuickAdd() {
           brand: f.brand.trim() || null,
           barcode: params.barcode ?? null,
           per100: { kcal, protein, carbs, fat },
-          portions: portion && portion > 0 ? [{ label: `1 Portion (${Math.round(portion)} g)`, grams: portion }] : [],
+          portions: portion && portion > 0 ? [{ label: `1 Portion (${formatGram(portion)} ${unit})`, grams: portion }] : [],
+          unit,
         },
         'custom',
       );
@@ -111,9 +113,23 @@ export default function QuickAdd() {
       {!quick ? <Field label="Marke (optional)" value={f.brand} onChange={(brand) => set({ brand })} placeholder="–" keyboardType="default" /> : null}
 
       {!quick ? (
-        <Text variant="overline" tone="muted">
-          Pro 100 g{params.barcode ? ` · Barcode ${params.barcode}` : ''}
-        </Text>
+        <>
+          <Segmented
+            options={[
+              { value: 'g', label: 'Pro 100 g' },
+              { value: 'ml', label: 'Pro 100 ml (Getränk)' },
+            ]}
+            value={unit}
+            onChange={setUnit}
+            color={FOOD.color}
+            accessibilityLabel="Nährwerte gelten pro"
+          />
+          {params.barcode ? (
+            <Text variant="caption" tone="muted">
+              Barcode {params.barcode}
+            </Text>
+          ) : null}
+        </>
       ) : null}
       <View style={styles.row}>
         <Field label="Kalorien" unit="kcal" value={f.kcal} onChange={(v) => set({ kcal: v })} placeholder="0" />
@@ -125,7 +141,7 @@ export default function QuickAdd() {
             <Field label="Kohlenhydrate" unit="g" value={f.carbs} onChange={(carbs) => set({ carbs })} placeholder="0" />
             <Field label="Fett" unit="g" value={f.fat} onChange={(fat) => set({ fat })} placeholder="0" />
           </View>
-          <Field label="Portion (optional)" unit="g" value={f.portion} onChange={(portion) => set({ portion })} placeholder="z. B. 45" />
+          <Field label="Portion (optional)" unit={unit} value={f.portion} onChange={(portion) => set({ portion })} placeholder="z. B. 45" />
         </>
       ) : (
         <Text variant="caption" tone="muted">

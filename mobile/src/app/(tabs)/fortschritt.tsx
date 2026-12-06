@@ -5,24 +5,29 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { LineChart } from '@/components/charts/LineChart';
 import { Button, Card, EmptyState, Group, Icon, Screen, Segmented, SkeletonList, Text } from '@/components/ui';
 import { useDb } from '@/db';
+import { healthDays } from '@/db/health';
 import { getProfile } from '@/db/profile';
 import { listWeights, toDaily } from '@/db/weights';
 import { strengthOverview } from '@/db/workouts';
+import { formatSleep, healthAverages, type HealthAverages, type HealthDayValues } from '@/domain/health';
 import { formatKg } from '@/domain/training';
+import { addDays } from '@/domain/weight';
+import { useHealthSettings } from '@/features/health-settings';
 import {
   bmi,
   dayToTime,
   formatSigned,
   formatWeight,
-  goalEta,
+  goalEtaRange,
   RANGES,
   rangeStart,
   ratePace,
   smoothTrend,
+  weightNote,
   weightStats,
   type Range,
 } from '@/domain/weight';
-import { formatDayCompact, formatDayShort, formatMonthYear, fromDayKey, toDayKey } from '@/lib/date';
+import { formatDayCompact, formatDayShort, formatMonthRange, fromDayKey, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space } from '@/theme/tokens';
@@ -34,10 +39,17 @@ export default function ProgressScreen() {
   const db = useDb();
   const [range, setRange] = useState<Range>('3M');
 
+  const { lastSyncAt } = useHealthSettings();
   const { data } = useLoad(async () => {
-    const [entries, profile, strength] = await Promise.all([listWeights(db), getProfile(db), strengthOverview(db)]);
-    return { entries, profile, strength };
-  });
+    const day = toDayKey(new Date());
+    const [entries, profile, strength, health] = await Promise.all([
+      listWeights(db),
+      getProfile(db),
+      strengthOverview(db),
+      healthDays(db, addDays(day, -34), day),
+    ]);
+    return { entries, profile, strength, health };
+  }, lastSyncAt ?? '');
 
   const today = toDayKey(new Date());
   const daily = data ? toDaily(data.entries) : [];
@@ -159,7 +171,47 @@ export default function ProgressScreen() {
           })}
         </Group>
       ) : null}
+
+      {data ? <HealthGroup days={data.health} today={today} /> : null}
     </Screen>
+  );
+}
+
+/** Erholung & Alltag: Schnitt der letzten 7 Tage, daneben die 4 Wochen davor – ohne Bewertung. */
+function HealthGroup({ days, today }: { days: HealthDayValues[]; today: string }) {
+  const weekFrom = addDays(today, -6);
+  const w = healthAverages(days.filter((d) => d.day >= weekFrom));
+  const b = healthAverages(days.filter((d) => d.day < weekFrom));
+  const rows: { key: keyof HealthAverages; label: string; fmt: (n: number) => string }[] = [
+    { key: 'sleepMin', label: 'Schlaf', fmt: (n) => `${formatSleep(n)} h` },
+    { key: 'steps', label: 'Schritte', fmt: (n) => Math.round(n).toLocaleString('de-DE') },
+    { key: 'restingHr', label: 'Ruhepuls', fmt: (n) => `${Math.round(n)} /min` },
+    { key: 'hrvMs', label: 'HRV', fmt: (n) => `${Math.round(n)} ms` },
+  ];
+  const shown = rows.filter((r) => w[r.key] != null);
+  if (!shown.length) return null;
+  return (
+    <Group title="Erholung & Alltag" footer="Schnitt der letzten 7 Tage; klein daneben die 4 Wochen davor. Aus Apple Health und deinen Einträgen.">
+      {shown.map((r) => {
+        const now = w[r.key] as number;
+        const before = b[r.key];
+        return (
+          <View key={r.key} style={styles.row}>
+            <Text variant="body" style={{ flex: 1 }}>
+              {r.label}
+            </Text>
+            {before != null ? (
+              <Text variant="caption" tone="faint" style={styles.tabular}>
+                vorher {r.fmt(before)}
+              </Text>
+            ) : null}
+            <Text variant="headline" style={[styles.entryKg, styles.tabular]}>
+              {r.fmt(now)}
+            </Text>
+          </View>
+        );
+      })}
+    </Group>
   );
 }
 
@@ -186,6 +238,7 @@ function WeightCard({
   const points = idx.map((i) => ({ t: dayToTime(daily[i].day), y: daily[i].kg }));
   const line = idx.map((i) => ({ t: dayToTime(daily[i].day), y: trend[i] }));
   const pace = ratePace(stats.perWeekPct);
+  const note = weightNote(daily, today);
   // Eine einzelne Messung ergibt keine Kurve – dann lieber ein ruhiger Satz statt eines verlorenen Punkts.
   const enough = daily.length >= 2;
 
@@ -209,6 +262,14 @@ function WeightCard({
       <Text variant="callout" tone="muted">
         {pace ? pace.label : `Zuletzt gewogen am ${formatDayCompact(fromDayKey(stats.latest.day))}`}
       </Text>
+      {note ? (
+        <View style={styles.note}>
+          <Icon name="scale" size={14} color={BLUE} />
+          <Text variant="caption" tone="muted" style={{ flex: 1, lineHeight: 17 }}>
+            {note}
+          </Text>
+        </View>
+      ) : null}
 
       {enough ? (
         <>
@@ -277,13 +338,13 @@ function GoalTile({
   if (goal === null) {
     return <Stat label="Ziel" value="Festlegen" hint="für Prognose" onPress={() => router.push({ pathname: '/profil', params: { bereich: 'ziel' } })} accent />;
   }
-  const eta = goalEta(trendKg, goal, perWeekKg, today);
+  const eta = goalEtaRange(trendKg, goal, perWeekKg, today);
   const left = Math.abs(trendKg - goal);
   return (
     <Stat
       label={`Ziel ${formatWeight(goal)}`}
       value={eta?.weeks === 0 ? 'Erreicht' : `${formatWeight(left)} kg`}
-      hint={eta ? (eta.weeks === 0 ? 'Stark.' : `≈ ${formatMonthYear(fromDayKey(eta.day))}`) : 'Tempo fehlt'}
+      hint={eta ? (eta.weeks === 0 ? 'Stark.' : formatMonthRange(fromDayKey(eta.early), fromDayKey(eta.late))) : 'Tempo fehlt'}
       onPress={() => router.push({ pathname: '/profil', params: { bereich: 'ziel' } })}
     />
   );
@@ -326,6 +387,7 @@ function Stat({
 
 const styles = StyleSheet.create({
   buttons: { gap: space.sm, marginTop: space.xs },
+  note: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, marginTop: 2 },
   hero: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: space.sm },
   heroValue: { flexDirection: 'row', alignItems: 'baseline', gap: space.xs },
   pill: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6, marginBottom: 6 },

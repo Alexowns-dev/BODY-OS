@@ -333,7 +333,109 @@ CREATE INDEX idx_workout_sets_by_exercise ON workout_sets (exercise_id, complete
 CREATE INDEX idx_food_entries_by_food ON food_entries (food_id, eaten_at);
 `;
 
-export const migrations: readonly string[] = [v1, v2, v3, v4, v5, v6];
+/**
+ * v7: Coach mit Langzeitgedächtnis – Gespräche statt Endlos-Chat, Coach-Akte in Rubriken,
+ * Vereinbarungen mit Messgröße und wöchentliche Check-ins (subjektive Werte, die es sonst nirgends gibt).
+ */
+const v7 = `
+CREATE TABLE coach_conversations (
+  ${SYNC_COLUMNS},
+  kind TEXT NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat', 'checkin')),
+  title TEXT NOT NULL DEFAULT '',
+  started_at TEXT NOT NULL,
+  last_at TEXT NOT NULL
+);
+CREATE INDEX idx_coach_conversations_last ON coach_conversations (user_id, last_at);
+
+ALTER TABLE coach_messages ADD COLUMN conversation_id TEXT REFERENCES coach_conversations (id);
+-- JSON mit Modell, Kosten, Vorschlägen, Notizen – alles, was nur die Anzeige braucht.
+ALTER TABLE coach_messages ADD COLUMN meta TEXT NOT NULL DEFAULT '{}';
+CREATE INDEX idx_coach_messages_conversation ON coach_messages (conversation_id, created_at);
+
+-- Coach-Akte: kurze Fakten in festen Rubriken.
+ALTER TABLE coach_memory ADD COLUMN section TEXT NOT NULL DEFAULT 'sonstiges'
+  CHECK (section IN ('ziel', 'training', 'gesundheit', 'essen', 'alltag', 'motivation', 'sonstiges'));
+
+CREATE TABLE coach_agreements (
+  ${SYNC_COLUMNS},
+  text TEXT NOT NULL,
+  metric TEXT NOT NULL DEFAULT 'keine'
+    CHECK (metric IN ('protein_tage', 'kalorien_tage', 'trainings', 'eintrag_tage', 'keine')),
+  target REAL CHECK (target >= 0),
+  start_day TEXT NOT NULL,
+  due_day TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'done', 'missed', 'cancelled')),
+  closed_at TEXT
+);
+CREATE INDEX idx_coach_agreements_status ON coach_agreements (user_id, status, due_day);
+
+CREATE TABLE coach_checkins (
+  ${SYNC_COLUMNS},
+  week TEXT NOT NULL,
+  day TEXT NOT NULL,
+  sleep INTEGER CHECK (sleep BETWEEN 1 AND 5),
+  stress INTEGER CHECK (stress BETWEEN 1 AND 5),
+  hunger INTEGER CHECK (hunger BETWEEN 1 AND 5),
+  motivation INTEGER CHECK (motivation BETWEEN 1 AND 5),
+  note TEXT
+);
+CREATE UNIQUE INDEX idx_coach_checkins_week ON coach_checkins (user_id, week);
+`;
+
+const v8 = `
+-- Kurzfassung eines Gesprächs (ein Satz), damit der Coach in späteren Gesprächen anknüpfen kann.
+-- NULL = noch nicht zusammengefasst, '' = nichts Bleibendes.
+ALTER TABLE coach_conversations ADD COLUMN summary TEXT;
+
+-- Gemessener Verbrauch (aus Essen + Gewichtstrend), von dir als Grundlage fürs Kalorienziel übernommen.
+ALTER TABLE profile ADD COLUMN tdee_measured REAL;
+ALTER TABLE profile ADD COLUMN tdee_measured_at TEXT;
+`;
+
+/** v9: Einheit je Lebensmittel – Getränke in ml (Nährwerte dann pro 100 ml). */
+const v9 = `
+ALTER TABLE foods ADD COLUMN unit TEXT NOT NULL DEFAULT 'g' CHECK (unit IN ('g', 'ml'));
+${BASIC_FOODS.filter((b) => b.unit === 'ml')
+  .map((b) => `UPDATE foods SET unit = 'ml' WHERE source = 'seed' AND name = ${sql(b.name)};`)
+  .join('\n')}
+`;
+
+/** v10: Supplements – was du nimmst und wann du es genommen hast. */
+const v10 = `
+CREATE TABLE supplements (
+  ${SYNC_COLUMNS},
+  name TEXT NOT NULL,
+  dose TEXT,
+  position INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE supplement_intakes (
+  ${SYNC_COLUMNS},
+  supplement_id TEXT NOT NULL REFERENCES supplements (id),
+  day TEXT NOT NULL,
+  taken_at TEXT NOT NULL
+);
+CREATE INDEX idx_supplement_intakes ON supplement_intakes (user_id, supplement_id, taken_at);
+CREATE INDEX idx_supplement_intakes_day ON supplement_intakes (user_id, day);
+`;
+
+/**
+ * v11: Apple Health – Schlafphasen, Einschlaf-/Aufwachzeit, HRV und Schrittziel.
+ * sleep_manual = 1: Schlaf selbst eingetragen – der Abgleich mit Apple Health überschreibt ihn dann nicht.
+ */
+const v11 = `
+ALTER TABLE health_daily ADD COLUMN hrv_ms REAL CHECK (hrv_ms > 0);
+ALTER TABLE health_daily ADD COLUMN sleep_deep_min INTEGER CHECK (sleep_deep_min >= 0);
+ALTER TABLE health_daily ADD COLUMN sleep_rem_min INTEGER CHECK (sleep_rem_min >= 0);
+ALTER TABLE health_daily ADD COLUMN sleep_core_min INTEGER CHECK (sleep_core_min >= 0);
+ALTER TABLE health_daily ADD COLUMN sleep_awake_min INTEGER CHECK (sleep_awake_min >= 0);
+ALTER TABLE health_daily ADD COLUMN sleep_start TEXT;
+ALTER TABLE health_daily ADD COLUMN sleep_end TEXT;
+ALTER TABLE health_daily ADD COLUMN sleep_manual INTEGER NOT NULL DEFAULT 0 CHECK (sleep_manual IN (0, 1));
+UPDATE health_daily SET sleep_manual = 1 WHERE sleep_minutes IS NOT NULL;
+ALTER TABLE profile ADD COLUMN steps_goal INTEGER CHECK (steps_goal BETWEEN 1000 AND 40000);
+`;
+
+export const migrations: readonly string[] = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11];
 
 export const LATEST_VERSION = migrations.length;
 

@@ -9,7 +9,11 @@ import { parseOffProduct, type FoodDraft } from '@/domain/nutrition';
 const HEADERS: Record<string, string> =
   Platform.OS === 'web' ? {} : { 'User-Agent': 'BODY-OS/0.1 (private Fitness-App)' };
 
-const FIELDS = 'code,product_name,product_name_de,brands,nutriments,serving_quantity';
+const FIELDS = [
+  'code,product_name,product_name_de,brands,nutriments',
+  // Mengen und Einheit – damit Getränke in ml und mit ganzer Dose/Flasche erscheinen.
+  'serving_quantity,serving_quantity_unit,serving_size,quantity,product_quantity,product_quantity_unit,nutrition_data_per,categories_tags',
+].join(',');
 
 async function getJson(url: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const res = await fetch(url, { headers: HEADERS, signal });

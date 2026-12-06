@@ -4,7 +4,8 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { Group, ModalHeader, Row, Sheet, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { backupFileName, createBackup, dataCounts, parseBackup, restoreBackup, summarizeBackup, type Backup } from '@/db/backup';
-import { foodCsv, trainingCsv, weightsCsv } from '@/db/csv-export';
+import { foodCsv, healthCsv, trainingCsv, weightsCsv } from '@/db/csv-export';
+import { exportAppSettings, importAppSettings } from '@/features/app-settings';
 import { formatDayShort } from '@/lib/date';
 import { pickFile, shareTextFile } from '@/lib/files';
 import { haptic } from '@/lib/haptics';
@@ -41,7 +42,7 @@ export default function DataScreen() {
 
   const backup = () =>
     run(async () => {
-      const b = await createBackup(db);
+      const b = await createBackup(db, new Date(), exportAppSettings());
       await shareTextFile(backupFileName(), JSON.stringify(b), 'application/json');
       const now = new Date().toISOString();
       kv.set(LAST_BACKUP, now);
@@ -61,6 +62,7 @@ export default function DataScreen() {
     if (!b) return;
     run(async () => {
       await restoreBackup(db, b);
+      await importAppSettings(db, b.settings);
       reload();
       return 'Sicherung wiederhergestellt.';
     });
@@ -75,7 +77,7 @@ export default function DataScreen() {
 
       <Group
         title="Sicherung"
-        footer="Eine Datei mit allem: Profil, Gewicht, Training, Essen. Im Teilen-Menü „In Dateien sichern“ → iCloud Drive wählen – dann ist nichts verloren, auch wenn das iPhone es ist.">
+        footer="Eine Datei mit allem: Profil, Gewicht, Training, Essen, Schlaf, Coach-Gespräche und deine Einstellungen (ohne KI-Schlüssel – den trägst du nach einem Umzug neu ein). Im Teilen-Menü „In Dateien sichern“ → iCloud Drive wählen – dann ist nichts verloren, auch wenn das iPhone es ist.">
         <Row
           icon="share"
           area="today"
@@ -107,6 +109,13 @@ export default function DataScreen() {
           label="Essen"
           value={plural(counts?.foodEntries, 'Eintrag', 'Einträge')}
           onPress={() => csv('BODY-OS-Essen.csv', () => foodCsv(db))}
+        />
+        <Row
+          icon="heart"
+          area="today"
+          label="Gesundheit"
+          value="Schlaf, Schritte, Puls"
+          onPress={() => csv('BODY-OS-Gesundheit.csv', () => healthCsv(db))}
         />
       </Group>
 

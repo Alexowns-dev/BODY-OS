@@ -89,14 +89,14 @@ export default function FoodSearch() {
   const row = (f: Food) => {
     // Gemerkte Menge (zu dieser Mahlzeit, sonst zuletzt) – dann zeigt die Zeile kcal für genau diese Portion.
     const usual = f.usual ?? (f.lastAmountG ? { grams: f.lastAmountG, label: null } : null);
-    const amountText = usual ? usual.label ?? `${formatGram(usual.grams)} g` : null;
+    const amountText = usual ? usual.label ?? `${formatGram(usual.grams)} ${f.unit}` : null;
     return (
       <FoodItem
         key={f.id}
         name={f.name}
         sub={[f.brand, usual ? null : f.portions[0]?.label].filter(Boolean).join(' · ')}
         kcal={usual ? forAmount(f.per100, usual.grams).kcal : f.per100.kcal}
-        kcalHint={amountText ? `kcal · ${amountText}` : 'kcal/100 g'}
+        kcalHint={amountText ? `kcal · ${amountText}` : `kcal/100 ${f.unit}`}
         favorite={f.favorite}
         onPress={() => open(f.id)}
         onQuickAdd={usual ? () => quickAdd(f, usual.grams, usual.label) : undefined}

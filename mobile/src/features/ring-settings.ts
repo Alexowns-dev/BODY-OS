@@ -13,6 +13,7 @@ export const RING_COLOR: Record<RingMetric, string> = {
   fat: metricColors.fat,
   fiber: metricColors.fiber,
   sleep: metricColors.sleep,
+  steps: metricColors.steps,
 };
 
 const KEY = 'bodyos-rings';

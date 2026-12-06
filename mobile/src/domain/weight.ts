@@ -189,6 +189,45 @@ export function goalEta(
   return { day: addDays(today, Math.round(weeks * 7)), weeks };
 }
 
+/**
+ * Zieldatum als ehrliche Spanne: frühestens beim aktuellen Tempo, spätestens bei drei Vierteln davon –
+ * zum Ziel hin wird das Tempo meist langsamer.
+ */
+export function goalEtaRange(
+  trendKg: number,
+  goalKg: number,
+  perWeekKg: number | null,
+  today: string,
+): { early: string; late: string; weeks: number } | null {
+  const eta = goalEta(trendKg, goalKg, perWeekKg, today);
+  if (!eta) return null;
+  if (eta.weeks === 0) return { early: eta.day, late: eta.day, weeks: 0 };
+  const lateWeeks = eta.weeks / 0.75;
+  return { early: eta.day, late: addDays(today, Math.round(Math.min(lateWeeks, 520) * 7)), weeks: eta.weeks };
+}
+
+/** Ab dieser Abweichung vom Trend lohnt ein Satz zur Einordnung. */
+const NOTE_KG = 0.7;
+
+/**
+ * Ordnet die heutige Messung ein, wenn sie deutlich vom Trend abweicht – fast immer Wasser
+ * (Salz, Kohlenhydrate, hartes Training, Verdauung), nicht Fett. Nimmt Druck raus.
+ * Nur für eine Messung von heute oder gestern und mit genug Verlauf für einen verlässlichen Trend.
+ */
+export function weightNote(points: readonly DayWeight[], today: string): string | null {
+  if (points.length < 6) return null;
+  const latest = points[points.length - 1];
+  if (daysBetween(latest.day, today) > 1) return null;
+  const trend = forwardTrend(points);
+  const before = trend[trend.length - 2];
+  const diff = latest.kg - before;
+  if (Math.abs(diff) < Math.max(NOTE_KG, before * 0.007)) return null;
+  const when = latest.day === today ? 'Heute' : 'Gestern';
+  return diff > 0
+    ? `${when} ${formatSigned(diff)} kg über deinem Trend – fast sicher Wasser (Salz, Kohlenhydrate, hartes Training). So schnell legt niemand Fett zu; der Trend zählt.`
+    : `${when} ${formatSigned(diff)} kg unter deinem Trend – schön, aber meist Wasser. Der Trend zeigt, was wirklich passiert.`;
+}
+
 export type PaceRating = { label: string; tone: 'good' | 'warn' | 'neutral' };
 
 /** Ehrliche Einordnung des Tempos beim Abnehmen (in % Körpergewicht pro Woche). */

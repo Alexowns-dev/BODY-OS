@@ -6,7 +6,7 @@ import { formatSigned } from './weight.ts';
  *
  * Die Ringe zeigen schon, wo der Tag steht – hier steht deshalb nie eine Tageszahl,
  * sondern ein Muster aus den letzten sieben Tagen: das eine, was gerade am meisten bringt.
- * Regelbasiert, bis der KI-Coach (über Supabase) übernimmt. Ton: fordernd, aber fair.
+ * Regelbasiert und kostenlos – läuft auch ohne KI-Coach. Ton: fordernd, aber fair.
  */
 
 export type DayNutrition = {

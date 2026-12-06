@@ -182,3 +182,68 @@ export function suggestNext(
     reason: `Gleiches Gewicht, Ziel ${range.repMax} Wdh. in allen Sätzen`,
   };
 }
+
+// ---------- Pause und Stillstand ----------
+
+/** Lage einer Übung aus den letzten Einheiten (neueste zuerst). */
+export type ExerciseContext = {
+  /** Tage seit der letzten Einheit mit dieser Übung; null ohne Verlauf. */
+  daysSince: number | null;
+  /** Drei Einheiten in Folge mit gleichem Gewicht und ohne Fortschritt. */
+  stalled: boolean;
+};
+
+const dayMs = (day: string) => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)));
+
+/** Ab so vielen Tagen Pause startet die Übung leichter. */
+export const PAUSE_DAYS = 10;
+export const LONG_PAUSE_DAYS = 21;
+
+export function exerciseContext(sessions: readonly { day: string; sets: readonly LoggedSet[] }[], today: string): ExerciseContext {
+  const withWork = sessions
+    .map((s) => ({ day: s.day, work: s.sets.filter((x) => x.setType === 'work' && x.completed && (x.weightKg ?? 0) > 0) }))
+    .filter((s) => s.work.length > 0);
+  if (!withWork.length) return { daysSince: null, stalled: false };
+  const daysSince = Math.round((dayMs(today) - dayMs(withWork[0].day)) / 86_400_000);
+  let stalled = false;
+  if (withWork.length >= 3) {
+    const [a, , c] = withWork;
+    const top = (s: { work: LoggedSet[] }) => Math.max(...s.work.map((x) => x.weightKg ?? 0));
+    const sameWeight = withWork.slice(0, 3).every((s) => top(s) === top(a));
+    const best = (s: { work: LoggedSet[] }) => bestE1rm(s.work) ?? 0;
+    stalled = sameWeight && best(a) <= best(c) + 0.01;
+  }
+  return { daysSince, stalled };
+}
+
+/**
+ * Passt den Vorschlag an die Lage an – fürs Comeback wichtig:
+ * Nach 10+ Tagen Pause 10 % leichter (nach 3+ Wochen 20 %), bei Stillstand einmal 10 % leichter
+ * und dann neu steigern (Deload). Gewichte auf die nächste Stufe der Übung gerundet.
+ */
+export function adjustProgression(
+  p: Progression,
+  ctx: ExerciseContext,
+  opts: { stepKg: number; repMin?: number | null },
+): Progression {
+  if (!p.sets.length || ctx.daysSince === null) return p;
+  const step = opts.stepKg > 0 ? opts.stepKg : 2.5;
+  const lower = (factor: number) =>
+    p.sets.map((s) => ({
+      weightKg: s.weightKg === null ? null : Math.max(step, Math.round((s.weightKg * factor) / step) * step),
+      reps: opts.repMin ?? s.reps,
+    }));
+  if (ctx.daysSince >= PAUSE_DAYS) {
+    const long = ctx.daysSince >= LONG_PAUSE_DAYS;
+    return {
+      sets: lower(long ? 0.8 : 0.9),
+      reason: `Letztes Mal vor ${ctx.daysSince} Tagen → ${long ? 20 : 10} % leichter einsteigen`,
+    };
+  }
+  // Steigt das Gewicht ohnehin, ist es kein Stillstand.
+  const rising = p.reason?.includes('→ +') ?? false;
+  if (ctx.stalled && !rising) {
+    return { sets: lower(0.9), reason: '3× gleiches Gewicht ohne Fortschritt → einmal 10 % leichter, dann neu steigern' };
+  }
+  return p;
+}

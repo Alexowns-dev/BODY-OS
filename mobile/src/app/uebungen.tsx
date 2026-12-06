@@ -10,6 +10,7 @@ import { addExercise, getWorkout } from '@/db/workouts';
 import { deliverExercisePick } from '@/features/exercise-pick';
 import { AREAS, type Area } from '@/domain/exercise-catalog';
 import { formatDayShort } from '@/lib/date';
+import { usePushed } from '@/lib/navigation';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
 import { colors, radius, space, touch } from '@/theme/tokens';
@@ -20,6 +21,7 @@ export default function ExercisePicker() {
   const picking = mode === 'pick';
   const db = useDb();
   const insets = useSafeAreaInsets();
+  const pushed = usePushed();
   const [query, setQuery] = useState('');
   const [area, setArea] = useState<Area | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,12 +57,13 @@ export default function ExercisePicker() {
   };
 
   return (
-    <View style={[styles.root, { paddingTop: workoutId || picking ? space.lg : insets.top + space.sm }]}>
-      <View style={styles.header}>
+    <View style={[styles.root, { paddingTop: workoutId || picking || pushed ? space.lg : insets.top + space.sm }]}>
+      <View style={[styles.header, pushed && { gap: space.sm }]}>
+        {pushed ? <IconButton icon="chevronLeft" label="Zurück" onPress={() => router.back()} /> : null}
         <Text variant="title" style={{ flex: 1 }}>
           {workoutId || picking ? 'Übung hinzufügen' : 'Übungen'}
         </Text>
-        <IconButton icon="close" label="Schließen" onPress={() => router.back()} />
+        {pushed ? null : <IconButton icon="close" label="Schließen" onPress={() => router.back()} />}
       </View>
 
       <View style={styles.search}>

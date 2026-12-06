@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, IconButton, Text } from '@/components/ui';
 import { useDb } from '@/db';
-import { findFoodByBarcode, saveFood } from '@/db/food';
+import { findFoodByBarcode, refreshFoodUnit, saveFood } from '@/db/food';
 import { fetchOffProduct } from '@/features/open-food-facts';
 import { haptic } from '@/lib/haptics';
 import { closeModal } from '@/lib/navigation';
@@ -36,6 +36,15 @@ export default function FoodScan() {
     setStatus({ kind: 'looking', code });
     try {
       const known = await findFoodByBarcode(db, code);
+      // Früher in g gespeicherte Getränke einmal auffrischen (kurz, ohne zu blockieren, wenn offline).
+      if (known?.kind === 'off' && known.unit === 'g') {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 2500);
+        await fetchOffProduct(code, ctrl.signal)
+          .then((d) => (d ? refreshFoodUnit(db, known.id, d) : false))
+          .catch(() => false)
+          .finally(() => clearTimeout(timer));
+      }
       const foodId = known?.id ?? (await fetchOffProduct(code).then((d) => (d ? saveFood(db, d, 'off') : null)));
       if (foodId) {
         router.replace({ pathname: '/essen-menge', params: { foodId, meal: params.meal, day: params.day } });
