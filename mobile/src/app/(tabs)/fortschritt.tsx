@@ -492,7 +492,8 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth * 2,
     borderTopColor: colors.separator,
   },
-  stat: { flex: 1, gap: 2, paddingHorizontal: space.xs },
+  // Mittig: Wert, Beschriftung und Hinweis stehen ruhig unter- und zwischen den Trennlinien.
+  stat: { flex: 1, gap: 2, alignItems: 'center', paddingHorizontal: space.xs },
   statDivider: { width: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator, marginHorizontal: space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 50, paddingHorizontal: space.lg },
   rowTall: { minHeight: 58, paddingVertical: space.sm },

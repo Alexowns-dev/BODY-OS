@@ -443,7 +443,8 @@ const styles = StyleSheet.create({
   },
   legend: { flex: 1, gap: space.md },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  legendTrack: { height: 3, borderRadius: 2, marginTop: 5, overflow: 'hidden' },
+  // Endet auf Höhe des Karteninhalts (Kartenrand minus Innenabstand) – nicht ganz am Rand.
+  legendTrack: { height: 3, borderRadius: 2, marginTop: 5, marginRight: space.lg, overflow: 'hidden' },
   legendFill: { height: 3, borderRadius: 2 },
   // Punkt sitzt mittig auf der ersten Textzeile (Zeilenhöhe 20 → 7 px Abstand bei 6 px Punkt).
   insight: { color: colors.textMuted, lineHeight: 21 },
