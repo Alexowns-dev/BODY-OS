@@ -49,6 +49,13 @@ export function formatDuration(totalSeconds: number): string {
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
 }
 
+/** Kurz für enge Kacheln: „45 min“ oder „1:10 h“. */
+export function formatDurationShort(totalSeconds: number): string {
+  const minutes = Math.max(0, Math.round(totalSeconds / 60));
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')} h`;
+}
+
 // ---------- Kennzahlen ----------
 
 /** Geschätztes 1-Wiederholungs-Maximum nach Epley. */

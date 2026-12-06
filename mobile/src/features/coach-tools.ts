@@ -6,6 +6,7 @@ import { healthDays } from '@/db/health';
 import { searchExercises } from '@/db/exercises';
 import { listEntries, nutritionByDay } from '@/db/food';
 import { listWeights, toDaily } from '@/db/weights';
+import { watchDataFor, type WatchData } from '@/db/watch';
 import { exerciseHistory, getWorkout, workoutDays, workoutIdsBetween } from '@/db/workouts';
 import type { CoachShare } from '@/domain/coach-ai';
 import { formatWeek, shiftDay, weeklySummaries, weekStart, type FoodDay, type TrendPoint } from '@/domain/coach-insights';
@@ -27,6 +28,7 @@ import {
 } from '@/domain/coach-tools';
 import { formatSleep, healthAverages, healthDayLine } from '@/domain/health';
 import { sumNutrients } from '@/domain/nutrition';
+import { watchLine } from '@/domain/watch';
 import { addDays, forwardTrend } from '@/domain/weight';
 import { toDayKey } from '@/lib/date';
 
@@ -154,15 +156,19 @@ export async function runLookup(db: Db, name: string, input: unknown, share: Coa
     if (!r) return fail('Ungültiger Zeitraum – bitte „von“ und „bis“ als JJJJ-MM-TT.', 'Training');
     const limit = 25;
     const ids = await workoutIdsBetween(db, startOf(r.from), startOf(addDays(r.to, 1)), limit);
+    // Watch-Werte (Puls, Kalorien) gehören zu Gesundheit – nur mit dieser Freigabe.
+    const watch = share.health ? await watchDataFor(db, ids) : new Map<string, WatchData>();
     const list: CoachWorkout[] = [];
     for (const id of ids) {
       const w = await getWorkout(db, id);
       if (!w) continue;
+      const fromWatch = watch.get(id);
       list.push({
         day: toDayKey(new Date(w.startedAt)),
         title: w.title,
         minutes: w.endedAt ? Math.max(1, Math.round((Date.parse(w.endedAt) - Date.parse(w.startedAt)) / 60_000)) : 0,
         exercises: w.exercises.map((e) => ({ name: e.name, sets: e.sets.filter((s) => s.completed) })),
+        watch: fromWatch ? watchLine(fromWatch) : null,
       });
     }
     return { text: formatWorkouts(list, r, ids.length === limit), isError: false, label: `Training ${short(r.from)}–${short(r.to)}` };

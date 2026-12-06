@@ -179,7 +179,7 @@ export const PLAN_LIBRARY: readonly LibraryPlan[] = [
     name: 'Ganzkörper A/B/C',
     goal: 'comeback',
     daysPerWeek: 3,
-    summary: 'Jeder Muskel 3× pro Woche – ideal, um schnell wieder reinzukommen und Fett zu verlieren.',
+    summary: 'Jeder Muskel 3× pro Woche – ideal, um schnell wieder reinzukommen. Hält beim Abnehmen die Muskeln, das Fett geht übers Essen.',
     sessions: [FULL_A, FULL_B, FULL_C],
   },
   {

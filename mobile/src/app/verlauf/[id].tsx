@@ -1,13 +1,17 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AppState, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ExerciseBlock } from '@/components/training/ExerciseBlock';
+import { WatchCard } from '@/components/training/WatchCard';
 import { Button, Icon, Sheet, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { saveTemplateFromWorkout } from '@/db/templates';
+import { getWatchData } from '@/db/watch';
 import { discardWorkout, getWorkout, listWorkouts, workoutRecords } from '@/db/workouts';
-import { formatDuration, formatKg } from '@/domain/training';
+import { formatDurationShort, formatKg } from '@/domain/training';
+import { refreshWatch } from '@/features/health';
+import { useHealthSettings } from '@/features/health-settings';
 import { formatDayLong } from '@/lib/date';
 import { useLoad } from '@/lib/use-load';
 import { colors, radius, space, touch } from '@/theme/tokens';
@@ -19,16 +23,39 @@ export default function WorkoutDetail() {
   const [templateName, setTemplateName] = useState('');
   const [message, setMessage] = useState<string | null>(null);
 
-  const { data } = useLoad(async () => {
-    const [workout, records, summaries] = await Promise.all([
+  const health = useHealthSettings();
+  const { data, reload } = useLoad(async () => {
+    const [workout, records, summaries, watch] = await Promise.all([
       getWorkout(db, id),
       workoutRecords(db, id),
       listWorkouts(db, { ids: [id] }),
+      getWatchData(db, id),
     ]);
-    return { workout, records, summary: summaries[0] ?? null };
-  }, id);
+    return { workout, records, summary: summaries[0] ?? null, watch };
+  }, `${id}-${health.lastSyncAt}`);
 
   const workout = data?.workout;
+  const startedAt = workout?.startedAt;
+  const endedAt = workout?.endedAt ?? null;
+
+  // Watch-Training gezielt suchen: beim Öffnen und – kurz nach dem Training – sobald du zurück in die App kommst
+  // (z. B. nachdem du das Training auf der Watch beendet hast). Ohne Watch passiert einfach nichts.
+  useEffect(() => {
+    if (!startedAt || !endedAt || !health.enabled) return;
+    let alive = true;
+    const check = () =>
+      void refreshWatch(db, { startedAt, endedAt }).then((n) => {
+        if (alive && n > 0) reload();
+      });
+    check();
+    const recent = Date.now() - Date.parse(endedAt) < RECENT_MS;
+    const sub = recent ? AppState.addEventListener('change', (s) => s === 'active' && check()) : null;
+    return () => {
+      alive = false;
+      sub?.remove();
+    };
+  }, [db, startedAt, endedAt, health.enabled, reload]);
+
   const summary = data?.summary;
   const prCount = data?.records.size ?? 0;
   const recordIds = new Set(data?.records.keys() ?? []);
@@ -55,11 +82,13 @@ export default function WorkoutDetail() {
 
         {summary ? (
           <View style={styles.stats}>
-            <Stat label="Dauer" value={formatDuration(summary.durationS)} />
+            <Stat label="Dauer" value={formatDurationShort(summary.durationS)} />
             <Stat label="Sätze" value={String(summary.setCount)} />
             <Stat label="Volumen (kg)" value={formatKg(Math.round(summary.volumeKg))} />
           </View>
         ) : null}
+
+        {data?.watch ? <WatchCard w={data.watch} /> : null}
 
         {prCount > 0 ? (
           <View style={styles.prRow}>
@@ -155,6 +184,9 @@ export default function WorkoutDetail() {
     </>
   );
 }
+
+/** So lange nach dem Training schaut die Seite beim Zurückkommen nochmal nach dem Watch-Training. */
+const RECENT_MS = 6 * 3_600_000;
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (

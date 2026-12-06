@@ -8,7 +8,7 @@ import { useDb } from '@/db';
 import { addFoodEntry, getFood, lastPortions, setFavorite, setFoodUnit, type Portion } from '@/db/food';
 import { forAmount, formatGram, formatKcal, mealForHour, type FoodUnit, type Meal } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
-import { toDayKey } from '@/lib/date';
+import { dayParam } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { closeAllModals } from '@/lib/navigation';
 import { useLoad } from '@/lib/use-load';
@@ -23,7 +23,7 @@ const FOOD = areas.food;
 export default function FoodAmount() {
   const db = useDb();
   const params = useLocalSearchParams<{ foodId: string; meal?: string; day?: string }>();
-  const day = params.day ?? toDayKey(new Date());
+  const day = dayParam(params.day);
   const [meal, setMeal] = useState<Meal>(isMeal(params.meal) ? params.meal : mealForHour(new Date().getHours()));
   const [amount, setAmount] = useState<string | null>(null);
   const [portion, setPortion] = useState<string | null>(null);

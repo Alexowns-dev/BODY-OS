@@ -41,6 +41,21 @@ describe('Lebensmittel', () => {
     assert.equal(hits[0].portions[0].label, '1 Filet');
   });
 
+  it('kennt Ballaststoffe der Grundnahrungsmittel', async () => {
+    const db = await createTestDb();
+    const oats = (await searchFoods(db, 'Haferflocken')).find((f) => f.id === 'basic_haferflocken');
+    assert.equal(oats?.per100.fiber, 10);
+    assert.equal((await searchFoods(db, 'hahnchen'))[0].per100.fiber, 0);
+    // Jede Pflanze im Katalog hat einen Wert (Tippfehler im Namen würden hier auffallen).
+    for (const name of ['Vollkornbrot', 'Brokkoli', 'Mandeln', 'Linsen, gekocht', 'Kidneybohnen, abgetropft', 'Avocado']) {
+      assert.ok((BASIC_FOODS.find((b) => b.name === name)?.fiber ?? 0) > 0, name);
+    }
+    const id = await addFoodEntry(db, { foodId: 'basic_haferflocken', grams: 60, meal: 'breakfast', day: '2026-12-06' });
+    const [entry] = await listEntries(db, '2026-12-06');
+    assert.equal(entry.id, id);
+    assert.equal(entry.fiberG, 6);
+  });
+
   it('führt Getränke in ml und lässt die Einheit umstellen', async () => {
     const db = await createTestDb();
     const milk = (await searchFoods(db, 'Milch 1,5'))[0];

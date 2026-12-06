@@ -84,6 +84,8 @@ describe('Datensicherung', () => {
 describe('CSV-Export', () => {
   it('schreibt deutsches CSV mit Semikolon, Dezimalkomma und Escaping', async () => {
     assert.equal(toCsv(['a', 'b'], [[1.5, 'x;y']]), '﻿a;b\r\n1,5;"x;y"\r\n');
+    // Formeln aus fremden Namen werden zu Text; echte negative Zahlen bleiben Zahlen.
+    assert.equal(toCsv(['a', 'b', 'c'], [['=HYPERLINK("x")', -0.5, '@SUM']]), '﻿a;b;c\r\n"\'=HYPERLINK(""x"")";-0,5;\'@SUM\r\n');
     const db = await filledDb();
     const weights = (await weightsCsv(db)).split('\r\n');
     assert.equal(weights.length, 4);

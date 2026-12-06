@@ -50,6 +50,12 @@ export function toDayKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+/** Tag aus einem Link/Parameter – nur ein echtes Datum 'YYYY-MM-DD', sonst heute. */
+export function dayParam(value: unknown, now: Date = new Date()): string {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && toDayKey(fromDayKey(value)) === value) return value;
+  return toDayKey(now);
+}
+
 /** 'YYYY-MM-DD' → lokales Datum (Mitternacht Ortszeit). */
 export function fromDayKey(day: string): Date {
   const [y, m, d] = day.split('-').map(Number);

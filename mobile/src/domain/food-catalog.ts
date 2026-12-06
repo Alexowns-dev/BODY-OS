@@ -5,7 +5,50 @@
  */
 
 type P = { label: string; grams: number };
-export type BasicFood = { name: string; kcal: number; protein: number; carbs: number; fat: number; portions: P[]; unit?: 'ml' };
+export type BasicFood = {
+  name: string;
+  kcal: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  /** Ballaststoffe pro 100 g (gerundete Tabellenwerte; 0 = praktisch keine). */
+  fiber: number;
+  portions: P[];
+  unit?: 'ml';
+};
+
+/**
+ * Ballaststoffe pro 100 g. Fehlt ein Name hier, hat das Lebensmittel praktisch keine (Fleisch, Fisch,
+ * Milchprodukte, Öl, Zucker, Getränke).
+ */
+const FIBER: Record<string, number> = {
+  Haferflocken: 10,
+  'Reis, ungekocht': 1.4,
+  'Reis, gekocht': 0.4,
+  'Nudeln, ungekocht': 3,
+  'Nudeln, gekocht': 1.8,
+  'Kartoffeln, gekocht': 1.7,
+  'Süßkartoffel, gekocht': 3,
+  Vollkornbrot: 8,
+  Toastbrot: 3,
+  'Brötchen (Weizen)': 3,
+  'Wrap / Tortilla (Weizen)': 3,
+  Reiswaffel: 3,
+  Banane: 2,
+  Apfel: 2.4,
+  'Beeren, gemischt (TK)': 4,
+  Brokkoli: 3,
+  Paprika: 2,
+  Gurke: 0.5,
+  Tomate: 1.2,
+  'Salat, gemischt': 1.5,
+  Avocado: 7,
+  Erdnussbutter: 6,
+  Mandeln: 12,
+  'Linsen, gekocht': 8,
+  'Kidneybohnen, abgetropft': 6,
+  'Tofu natur': 2,
+};
 
 /** Getränke: Menge in ml, Nährwerte pro 100 ml. */
 const ml = (b: BasicFood): BasicFood => ({ ...b, unit: 'ml' });
@@ -16,6 +59,7 @@ const f = (name: string, kcal: number, protein: number, carbs: number, fat: numb
   protein,
   carbs,
   fat,
+  fiber: FIBER[name] ?? 0,
   portions,
 });
 

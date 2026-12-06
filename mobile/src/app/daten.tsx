@@ -4,8 +4,10 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { Group, ModalHeader, Row, Sheet, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { backupFileName, createBackup, dataCounts, parseBackup, restoreBackup, summarizeBackup, type Backup } from '@/db/backup';
-import { foodCsv, healthCsv, trainingCsv, weightsCsv } from '@/db/csv-export';
+import { foodCsv, healthCsv, trainingCsv, watchCount, watchCsv, weightsCsv } from '@/db/csv-export';
 import { exportAppSettings, importAppSettings } from '@/features/app-settings';
+import { syncHealth } from '@/features/health';
+import { getHealthSettings, setHealthSettings } from '@/features/health-settings';
 import { formatDayShort } from '@/lib/date';
 import { pickFile, shareTextFile } from '@/lib/files';
 import { haptic } from '@/lib/haptics';
@@ -24,7 +26,7 @@ export default function DataScreen() {
   const [note, setNote] = useState<Note>(null);
   const [pending, setPending] = useState<Backup | null>(null);
   const [lastBackup, setLastBackup] = useState(() => kv.get(LAST_BACKUP));
-  const { data: counts, reload } = useLoad(() => dataCounts(db));
+  const { data: counts, reload } = useLoad(async () => ({ ...(await dataCounts(db)), watch: await watchCount(db) }));
 
   const run = async (task: () => Promise<string | void>) => {
     setNote(null);
@@ -63,6 +65,11 @@ export default function DataScreen() {
     run(async () => {
       await restoreBackup(db, b);
       await importAppSettings(db, b.settings);
+      // Apple Health danach einmal voll abgleichen (ein Jahr) – holt auch die Watch-Werte zu den Einheiten neu.
+      if (getHealthSettings().enabled) {
+        setHealthSettings({ lastSyncAt: null });
+        void syncHealth(db, { force: true });
+      }
       reload();
       return 'Sicherung wiederhergestellt.';
     });
@@ -117,6 +124,14 @@ export default function DataScreen() {
           value="Schlaf, Schritte, Puls"
           onPress={() => csv('BODY-OS-Gesundheit.csv', () => healthCsv(db))}
         />
+        {counts?.watch ? (
+          <Row
+            icon="heart"
+            label="Watch-Trainings"
+            value={plural(counts.watch, 'Einheit', 'Einheiten')}
+            onPress={() => csv('BODY-OS-Watch-Trainings.csv', () => watchCsv(db))}
+          />
+        ) : null}
       </Group>
 
       {note ? (

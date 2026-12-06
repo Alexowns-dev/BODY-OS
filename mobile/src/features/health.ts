@@ -3,16 +3,27 @@ import { Platform } from 'react-native';
 
 import type { Db } from '@/db';
 import { importHealthDays, type HealthImport } from '@/db/health';
+import { clearWatchData, saveWatchData, sessionSpans, watchMatchKeys } from '@/db/watch';
 import { getWeight, importHealthWeights, setWeightHealthUuid } from '@/db/weights';
 import { nightsFromSamples } from '@/domain/health';
+import {
+  activitiesLabel,
+  assignWatchWorkouts,
+  combineWatch,
+  heartSeries,
+  watchKey,
+  watchWindow,
+  type WatchPart,
+  type WatchWorkout,
+} from '@/domain/watch';
 import { addDays } from '@/domain/weight';
 import { fromDayKey, toDayKey } from '@/lib/date';
 
 import { getHealthSettings, setHealthSettings } from './health-settings';
 
 /**
- * Apple Health: liest Schlaf (mit Phasen), Schritte, aktive Kalorien, Ruhepuls, HRV und Gewicht (z. B. von einer Waage).
- * Schreibt nur eins: dein in BODY OS eingetragenes Gewicht – damit es auch andere Apps sehen.
+ * Apple Health: liest Schlaf (mit Phasen), Schritte, aktive Kalorien, Ruhepuls, HRV, Gewicht (z. B. von einer Waage)
+ * und Watch-Trainings mit Puls – die werden deinen Einheiten zugeordnet. Schreibt nur eins: dein in BODY OS eingetragenes Gewicht – damit es auch andere Apps sehen.
  * Läuft nur in der echten iPhone-App (nicht in Expo Go, nicht im Web). Alles bleibt lokal in der App-Datenbank.
  */
 
@@ -25,6 +36,8 @@ const READ = [
   'HKQuantityTypeIdentifierRestingHeartRate',
   'HKQuantityTypeIdentifierHeartRateVariabilitySDNN',
   'HKQuantityTypeIdentifierBodyMass',
+  'HKWorkoutTypeIdentifier',
+  'HKQuantityTypeIdentifierHeartRate',
 ] as const;
 const WRITE = ['HKQuantityTypeIdentifierBodyMass'] as const;
 const AUTH = { toRead: READ, toShare: WRITE };
@@ -176,9 +189,139 @@ async function doSync(db: Db, { force = false, now = new Date() }: { force?: boo
       .map((w) => ({ uuid: w.uuid, measuredAt: w.startDate.toISOString(), kg: w.quantity })),
   );
 
-  const changed = (await importHealthDays(db, [...days.values()])) + newWeights;
+  // Watch-Trainings deinen Einheiten zuordnen. Ein Fehler hier darf den restlichen Abgleich nicht kippen.
+  let watchChanged = 0;
+  try {
+    watchChanged = await matchWatch(hk, db, from, now);
+  } catch {
+    // z. B. keine Erlaubnis für Trainings – dann bleiben die Einheiten ohne Watch-Werte.
+  }
+
+  const changed = (await importHealthDays(db, [...days.values()])) + newWeights + watchChanged;
   setHealthSettings({ lastSyncAt: now.toISOString() });
   return { status: 'ok', days: changed };
+}
+
+// ---------- Apple Watch ↔ Einheiten ----------
+
+/** Rand um die Einheiten beim Abfragen der Watch-Trainings – damit Grenzfälle richtig zugeordnet werden. */
+const WATCH_QUERY_EDGE_MS = 12 * 3_600_000;
+
+let watchQueue: Promise<unknown> = Promise.resolve();
+
+/** Läuft nacheinander (nie zwei Zuordnungen gleichzeitig – sonst doppelte Zeilen). */
+function queued<T>(task: () => Promise<T>): Promise<T> {
+  const run = watchQueue.then(task);
+  watchQueue = run.catch(() => undefined);
+  return run;
+}
+
+/** Statistik-Abfrage, die bei „keine Daten“ oder fehlender Erlaubnis einfach nichts liefert. */
+async function stat(
+  hk: HK,
+  id: 'HKQuantityTypeIdentifierHeartRate' | 'HKQuantityTypeIdentifierActiveEnergyBurned',
+  kinds: ('discreteAverage' | 'discreteMax' | 'discreteMin' | 'cumulativeSum')[],
+  unit: string,
+  start: number,
+  end: number,
+) {
+  try {
+    return await hk.queryStatisticsForQuantity(id, kinds, {
+      filter: { date: { startDate: new Date(start), endDate: new Date(end) } },
+      unit: unit as never,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ordnet die Watch-Trainings im Zeitraum deinen abgeschlossenen Einheiten zu und speichert Puls, Kalorien und
+ * Pulskurve. Unveränderte Zuordnungen werden übersprungen; ohne passendes Watch-Training bleibt die Einheit leer.
+ * Gibt zurück, bei wie vielen Einheiten sich etwas geändert hat.
+ */
+function matchWatch(hk: HK, db: Db, from: Date, to: Date): Promise<number> {
+  return queued(async () => {
+    const sessions = await sessionSpans(db, from.toISOString(), to.toISOString());
+    if (!sessions.length) return 0;
+    const qFrom = new Date(Math.min(...sessions.map((s) => s.start)) - WATCH_QUERY_EDGE_MS);
+    const qTo = new Date(Math.max(...sessions.map((s) => s.end)) + WATCH_QUERY_EDGE_MS);
+    const raw = await hk.queryWorkoutSamples({ limit: 0, filter: { date: { startDate: qFrom, endDate: qTo } } });
+    const workouts: WatchWorkout[] = raw
+      .filter((w) => w.sourceRevision?.source?.bundleIdentifier !== OWN_BUNDLE)
+      .map((w) => ({ uuid: w.uuid, start: w.startDate.getTime(), end: w.endDate.getTime(), activityType: Number(w.workoutActivityType) }))
+      .filter((w) => Number.isFinite(w.start) && Number.isFinite(w.end));
+
+    const assigned = assignWatchWorkouts(sessions, workouts);
+    const keys = await watchMatchKeys(db, sessions.map((s) => s.id));
+    let changed = 0;
+    for (const s of sessions) {
+      try {
+        const list = assigned.get(s.id);
+        if (!list) {
+          if (keys.has(s.id) && (await clearWatchData(db, s.id))) changed++;
+          continue;
+        }
+        const key = watchKey(s, list);
+        if (keys.get(s.id) === key) continue;
+
+        const parts: WatchPart[] = [];
+        const samples: { t: number; bpm: number }[] = [];
+        for (const w of list) {
+          const win = watchWindow(s, w);
+          if (!(win.end > win.start)) continue;
+          const hr = await stat(hk, 'HKQuantityTypeIdentifierHeartRate', ['discreteAverage', 'discreteMax', 'discreteMin'], 'count/min', win.start, win.end);
+          const energy = await stat(hk, 'HKQuantityTypeIdentifierActiveEnergyBurned', ['cumulativeSum'], 'kcal', win.start, win.end);
+          parts.push({
+            start: win.start,
+            end: win.end,
+            hrAvg: hr?.averageQuantity?.quantity ?? null,
+            hrMax: hr?.maximumQuantity?.quantity ?? null,
+            hrMin: hr?.minimumQuantity?.quantity ?? null,
+            kcal: energy?.sumQuantity?.quantity ?? null,
+          });
+          try {
+            const beats = await hk.queryQuantitySamples('HKQuantityTypeIdentifierHeartRate', {
+              limit: 0,
+              unit: 'count/min',
+              filter: { date: { startDate: new Date(win.start), endDate: new Date(win.end) } },
+            });
+            for (const b of beats) samples.push({ t: b.startDate.getTime(), bpm: b.quantity });
+          } catch {
+            // Ohne Pulskurve geht es auch.
+          }
+        }
+        const summary = combineWatch(parts);
+        if (!summary) {
+          if (keys.has(s.id) && (await clearWatchData(db, s.id))) changed++;
+          continue;
+        }
+        const series = heartSeries(samples, { start: summary.start, end: summary.end });
+        await saveWatchData(db, s.id, key, activitiesLabel(list.map((w) => w.activityType)), summary, series);
+        changed++;
+      } catch {
+        // Diese Einheit beim nächsten Abgleich nochmal versuchen.
+      }
+    }
+    return changed;
+  });
+}
+
+/**
+ * Sucht gezielt das Watch-Training zu einer Einheit (z. B. direkt nach dem Training oder beim Öffnen).
+ * Fragt nie nach Erlaubnis – das passiert nur beim Verbinden bzw. im normalen Abgleich.
+ */
+export async function refreshWatch(db: Db, session: { startedAt: string; endedAt: string | null }): Promise<number> {
+  const hk = healthKit();
+  if (!hk || !getHealthSettings().enabled || !session.endedAt) return 0;
+  try {
+    if ((await hk.getRequestStatusForAuthorization(AUTH)) === 1) return 0;
+    const from = new Date(Date.parse(session.startedAt) - 60_000);
+    const to = new Date(Date.parse(session.endedAt) + 60_000);
+    return await matchWatch(hk, db, from, to);
+  } catch {
+    return 0;
+  }
 }
 
 /**

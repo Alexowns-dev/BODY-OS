@@ -134,6 +134,8 @@ export type CoachWorkout = {
   title: string;
   minutes: number;
   exercises: { name: string; sets: CoachSet[] }[];
+  /** Zeile mit Puls/Kalorien aus der Apple Watch – nur mit Freigabe „Gesundheit“. */
+  watch?: string | null;
 };
 
 function setText(s: CoachSet): string {
@@ -165,7 +167,7 @@ export function formatWorkouts(list: readonly CoachWorkout[], r: DayRange, limit
       .map((e) => ({ name: e.name, text: setsText(e.sets) }))
       .filter((e) => e.text)
       .map((e) => `  ${e.name}: ${e.text}`);
-    return [`${wd(w.day)} ${w.day} · ${w.title} · ${w.minutes} Min`, ...ex].join('\n');
+    return [`${wd(w.day)} ${w.day} · ${w.title} · ${w.minutes} Min`, ...(w.watch ? [`  ${w.watch}`] : []), ...ex].join('\n');
   });
   return [head, ...lines, ...(limited ? ['(Nur die neuesten Einheiten – für ältere einen früheren Zeitraum abfragen.)'] : [])].join('\n');
 }

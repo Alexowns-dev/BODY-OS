@@ -39,7 +39,8 @@ export default function ExerciseDetail() {
 
   return (
     <ScrollView style={styles.root} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
-      <Stack.Screen options={{ title: exercise?.name ?? '' }} />
+      {/* Der Name steht groß auf der Seite – oben reicht „Übung“, sonst steht er doppelt. */}
+      <Stack.Screen options={{ title: 'Übung' }} />
       {exercise ? (
         <View style={{ gap: 4 }}>
           <Text variant="title">{exercise.name}</Text>

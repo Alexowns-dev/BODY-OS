@@ -2,9 +2,18 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { formatDayLong, formatDayShort, toDayKey } from './date.ts';
+import { dayParam, formatDayLong, formatDayShort, toDayKey } from './date.ts';
 
 describe('date', () => {
+  it('nimmt aus Links nur echte Tage, sonst heute', () => {
+    const now = new Date(2026, 11, 6, 12);
+    assert.equal(dayParam('2026-12-01', now), '2026-12-01');
+    assert.equal(dayParam('2026-02-30', now), '2026-12-06');
+    assert.equal(dayParam('quatsch', now), '2026-12-06');
+    assert.equal(dayParam(undefined, now), '2026-12-06');
+    assert.equal(dayParam(['2026-12-01'], now), '2026-12-06');
+  });
+
   it('formatiert deutsch', () => {
     assert.equal(formatDayLong(new Date(2026, 11, 4)), 'Freitag, 4. Dezember');
   });

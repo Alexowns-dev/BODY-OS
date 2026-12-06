@@ -8,7 +8,7 @@ import { useDb } from '@/db';
 import { addFoodEntry, favoriteFoods, foodsForMeal, saveFood, searchFoods, type Food } from '@/db/food';
 import { forAmount, formatGram, mealForHour, type FoodDraft, type Meal } from '@/domain/nutrition';
 import { searchOff } from '@/features/open-food-facts';
-import { toDayKey } from '@/lib/date';
+import { dayParam } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space } from '@/theme/tokens';
@@ -21,7 +21,7 @@ type Off = { state: 'idle' } | { state: 'loading' } | { state: 'done'; items: Fo
 export default function FoodSearch() {
   const db = useDb();
   const params = useLocalSearchParams<{ meal?: string; day?: string }>();
-  const day = params.day ?? toDayKey(new Date());
+  const day = dayParam(params.day);
   const [meal, setMeal] = useState<Meal>(isMeal(params.meal) ? params.meal : mealForHour(new Date().getHours()));
   const [query, setQuery] = useState('');
   const [off, setOff] = useState<Off>({ state: 'idle' });

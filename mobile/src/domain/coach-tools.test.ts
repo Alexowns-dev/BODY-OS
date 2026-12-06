@@ -62,6 +62,16 @@ describe('Training für den Coach', () => {
     assert.match(text, /Di 2026-11-10 · Ganzkörper A · 52 Min/);
     assert.match(text, /Bankdrücken: 80×8 ×2/);
     assert.match(formatWorkouts([], { from: '2026-11-08', to: '2026-11-14', clamped: false }, false), /Keine Einheiten/);
+    assert.doesNotMatch(text, /Watch/);
+  });
+
+  it('zeigt Watch-Werte unter der Einheit, wenn vorhanden', () => {
+    const text = formatWorkouts(
+      [{ day: '2026-11-10', title: 'Ganzkörper A', minutes: 52, exercises: [], watch: 'Watch: Krafttraining, 50 Min., Ø 121 / max 158 bpm' }],
+      { from: '2026-11-08', to: '2026-11-14', clamped: false },
+      false,
+    );
+    assert.match(text, /52 Min\n {2}Watch: Krafttraining, 50 Min\., Ø 121 \/ max 158 bpm/);
   });
 
   it('zeigt den Verlauf einer Übung mit e1RM', () => {

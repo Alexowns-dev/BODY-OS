@@ -441,7 +441,40 @@ ALTER TABLE body_weights ADD COLUMN health_uuid TEXT;
 CREATE INDEX idx_body_weights_health ON body_weights (health_uuid);
 `;
 
-export const migrations: readonly string[] = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12];
+/**
+ * v13: Apple-Watch-Werte je Einheit (aus Apple Health zugeordnet): Puls, aktive Kalorien, Pulskurve.
+ * Eine Zeile je Einheit; `match_key` merkt, aus welchen Watch-Trainings sie berechnet wurde.
+ */
+const v13 = `
+CREATE TABLE workout_health (
+  ${SYNC_COLUMNS},
+  workout_id TEXT NOT NULL REFERENCES workouts (id),
+  match_key TEXT NOT NULL,
+  activity TEXT,
+  start_at TEXT NOT NULL,
+  end_at TEXT NOT NULL,
+  duration_s INTEGER NOT NULL CHECK (duration_s >= 0),
+  hr_avg REAL CHECK (hr_avg > 0),
+  hr_max REAL CHECK (hr_max > 0),
+  hr_min REAL CHECK (hr_min > 0),
+  active_kcal REAL CHECK (active_kcal >= 0),
+  hr_series TEXT
+);
+CREATE UNIQUE INDEX idx_workout_health_workout ON workout_health (workout_id);
+`;
+
+/**
+ * v14: Ballaststoffe für die Grundnahrungsmittel (vorher leer – das Ballaststoff-Ziel blieb sonst bei 0 g).
+ * Ergänzt auch frühere Einträge dieser Lebensmittel, wenn dort noch kein Wert stand.
+ */
+const v14 = `
+${BASIC_FOODS.map((b) => `UPDATE foods SET fiber_100 = ${b.fiber} WHERE source = 'seed' AND name = ${sql(b.name)} AND fiber_100 IS NULL;`).join('\n')}
+UPDATE food_entries SET fiber_g = (
+  SELECT ROUND(f.fiber_100 * food_entries.amount_g / 10.0) / 10.0 FROM foods f WHERE f.id = food_entries.food_id
+) WHERE fiber_g IS NULL AND food_id IN (SELECT id FROM foods WHERE source = 'seed') AND amount_g IS NOT NULL;
+`;
+
+export const migrations: readonly string[] = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14];
 
 export const LATEST_VERSION = migrations.length;
 

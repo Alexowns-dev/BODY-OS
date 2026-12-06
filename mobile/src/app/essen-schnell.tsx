@@ -8,7 +8,7 @@ import { useDb } from '@/db';
 import { addQuickEntry, saveFood } from '@/db/food';
 import { formatGram, mealForHour, type FoodUnit, type Meal } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
-import { toDayKey } from '@/lib/date';
+import { dayParam } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { closeAllModals } from '@/lib/navigation';
 import { areas, colors, radius, space, touch } from '@/theme/tokens';
@@ -23,7 +23,7 @@ type Mode = 'quick' | 'custom';
 export default function QuickAdd() {
   const db = useDb();
   const params = useLocalSearchParams<{ meal?: string; day?: string; mode?: string; barcode?: string; name?: string }>();
-  const day = params.day ?? toDayKey(new Date());
+  const day = dayParam(params.day);
   const [mode, setMode] = useState<Mode>(params.mode === 'custom' ? 'custom' : 'quick');
   const [meal, setMeal] = useState<Meal>(isMeal(params.meal) ? params.meal : mealForHour(new Date().getHours()));
   const [f, setF] = useState({

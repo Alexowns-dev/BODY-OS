@@ -18,6 +18,7 @@ export const BACKUP_TABLES = [
   'template_exercises',
   'workouts',
   'workout_sets',
+  'workout_health',
   'strength_references',
   'foods',
   'food_entries',

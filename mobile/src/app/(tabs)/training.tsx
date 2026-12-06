@@ -6,7 +6,9 @@ import { Button, Card, EmptyState, Group, HeroDivider, Icon, Row, Screen, Sheet,
 import { useDb } from '@/db';
 import { getPlan } from '@/db/plan';
 import { deleteTemplate, listTemplates, type TemplateSummary } from '@/db/templates';
+import { watchDataFor } from '@/db/watch';
 import { getActiveWorkoutId, getWorkout, listWorkouts, startWorkout } from '@/db/workouts';
+import { useHealthSettings } from '@/features/health-settings';
 import { formatDayShort, formatTime } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
@@ -20,6 +22,7 @@ export default function TrainingScreen() {
   const [templateSheet, setTemplateSheet] = useState<TemplateSummary | null>(null);
   const [allHistory, setAllHistory] = useState(false);
 
+  const { lastSyncAt } = useHealthSettings();
   const { data, reload } = useLoad(async () => {
     const activeId = await getActiveWorkoutId(db);
     const [active, templates, history, plan] = await Promise.all([
@@ -28,8 +31,12 @@ export default function TrainingScreen() {
       listWorkouts(db, { limit: 20 }),
       getPlan(db),
     ]);
-    return { active, templates, history, plan };
-  });
+    const watch = await watchDataFor(
+      db,
+      history.map((w) => w.id),
+    );
+    return { active, templates, history, plan, watch };
+  }, lastSyncAt ?? '');
 
   const open = (id: string) => router.push({ pathname: '/einheit/[id]', params: { id } });
   const start = async (templateId?: string) => open(await startWorkout(db, { templateId }));
@@ -158,6 +165,7 @@ export default function TrainingScreen() {
               key={w.id}
               title={w.title}
               meta={formatDayShort(new Date(w.startedAt))}
+              pulse={data?.watch.get(w.id)?.hrAvg ?? null}
               trailing="chevron"
               onPress={() => router.push({ pathname: '/verlauf/[id]', params: { id: w.id } })}
             />
@@ -193,6 +201,7 @@ function sessionMeta(exercises: number, minutes: number) {
 function ItemRow({
   title,
   meta,
+  pulse = null,
   trailing,
   onPress,
   onLongPress,
@@ -202,6 +211,8 @@ function ItemRow({
 }: {
   title: string;
   meta: string;
+  /** Ø Puls aus der Apple Watch, falls eine lief. */
+  pulse?: number | null;
   trailing: 'play' | 'chevron';
   onPress: () => void;
   onLongPress?: () => void;
@@ -224,6 +235,14 @@ function ItemRow({
       <Text variant="body" numberOfLines={1} style={styles.rowTitle}>
         {title}
       </Text>
+      {pulse !== null ? (
+        <View style={styles.pulse} accessibilityLabel={`Durchschnittspuls ${Math.round(pulse)}`}>
+          <Icon name="heart" size={10} color={colors.danger} />
+          <Text variant="caption" tone="muted" style={styles.tabular}>
+            {Math.round(pulse)}
+          </Text>
+        </View>
+      ) : null}
       <Text variant="callout" tone="muted" numberOfLines={1}>
         {meta}
       </Text>
@@ -244,6 +263,8 @@ const styles = StyleSheet.create({
   dimmed: { opacity: 0.5 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingHorizontal: space.lg },
   rowTitle: { flex: 1 },
+  pulse: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  tabular: { fontVariant: ['tabular-nums'] },
   pressed: { backgroundColor: colors.surfacePressed },
   play: {
     width: 28,

@@ -11,7 +11,9 @@ const num = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
 
 function cell(v: Cell): string {
   if (v === null || v === undefined) return '';
-  const s = typeof v === 'number' ? num(v) : v;
+  // Text, der mit = + - @ beginnt, würde Excel als Formel ausführen (z. B. ein Produktname aus
+  // Open Food Facts) – ein vorangestelltes ' macht ihn zu reinem Text.
+  const s = typeof v === 'number' ? num(v) : /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
   return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -157,4 +159,49 @@ export async function healthCsv(db: Db): Promise<string> {
       r.hrv_ms,
     ]),
   );
+}
+
+/** Watch-Trainings je Einheit: Puls und aktive Kalorien aus Apple Health. */
+export async function watchCsv(db: Db): Promise<string> {
+  const rows = await db.getAllAsync<{
+    started_at: string;
+    title: string | null;
+    activity: string | null;
+    start_at: string;
+    end_at: string;
+    duration_s: number;
+    hr_avg: number | null;
+    hr_max: number | null;
+    active_kcal: number | null;
+  }>(
+    `SELECT w.started_at, w.title, h.activity, h.start_at, h.end_at, h.duration_s, h.hr_avg, h.hr_max, h.active_kcal
+     FROM workout_health h JOIN workouts w ON w.id = h.workout_id
+     WHERE h.user_id = ? AND h.deleted_at IS NULL AND w.deleted_at IS NULL
+     ORDER BY w.started_at`,
+    [LOCAL_USER_ID],
+  );
+  const round = (v: number | null) => (v === null ? null : Math.round(v));
+  return toCsv(
+    ['Datum', 'Training', 'Watch-Training', 'Watch Start', 'Watch Ende', 'Dauer (min)', 'Ø Puls', 'Max Puls', 'Aktive kcal'],
+    rows.map((r) => [
+      local(r.started_at),
+      r.title,
+      r.activity,
+      local(r.start_at),
+      local(r.end_at),
+      Math.round(r.duration_s / 60),
+      round(r.hr_avg),
+      round(r.hr_max),
+      round(r.active_kcal),
+    ]),
+  );
+}
+
+export async function watchCount(db: Db): Promise<number> {
+  const r = await db.getFirstAsync<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM workout_health h JOIN workouts w ON w.id = h.workout_id
+     WHERE h.user_id = ? AND h.deleted_at IS NULL AND w.deleted_at IS NULL`,
+    [LOCAL_USER_ID],
+  );
+  return r?.n ?? 0;
 }

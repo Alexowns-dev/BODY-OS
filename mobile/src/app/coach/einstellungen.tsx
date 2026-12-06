@@ -44,7 +44,7 @@ const SHARE_ROWS: { key: keyof CoachShare; icon: IconName; area: 'training' | 'f
   { key: 'food', icon: 'food', area: 'food', label: 'Essen', detail: 'Ziele, heute, 7 Tage; älteres bei Bedarf' },
   { key: 'weight', icon: 'scale', area: 'progress', label: 'Gewicht', detail: 'Trend, Tempo, Ziel; Verlauf bei Bedarf' },
   { key: 'body', icon: 'settings', area: 'today', label: 'Körperdaten', detail: 'Alter, Größe, Geschlecht, Alltag' },
-  { key: 'health', icon: 'heart', area: 'today', label: 'Gesundheit', detail: 'Schlaf, Schritte, Ruhepuls, HRV; Verlauf bei Bedarf' },
+  { key: 'health', icon: 'heart', area: 'today', label: 'Gesundheit', detail: 'Schlaf, Schritte, Ruhepuls, HRV, Puls im Training; Verlauf bei Bedarf' },
 ];
 
 /** KI-Coach: Zugang, Modell, Kosten und was der Coach sehen darf – alles an einem Ort. */

@@ -15,12 +15,18 @@ const READS: { icon: IconName; color: string; label: string; detail: string }[] 
   { icon: 'steps', color: areas.today.color, label: 'Schritte', detail: 'pro Tag' },
   { icon: 'flame', color: areas.food.color, label: 'Aktive Kalorien', detail: 'pro Tag' },
   { icon: 'heart', color: colors.danger, label: 'Ruhepuls & HRV', detail: 'von der Apple Watch – zeigen, wie erholt du bist' },
+  {
+    icon: 'training',
+    color: areas.training.color,
+    label: 'Watch-Trainings & Puls',
+    detail: 'startest du auf der Watch ein Training, stehen Puls und Kalorien danach bei deiner Einheit',
+  },
   { icon: 'scale', color: areas.progress.color, label: 'Gewicht', detail: 'Messungen deiner Waage kommen herein, deine Eingaben gehen hinaus' },
 ];
 
 type Note = { tone: 'accent' | 'danger' | 'muted'; text: string } | null;
 
-/** Apple Health & Watch: verbinden, abgleichen, erklären – nur lesen, nichts wird in Health geschrieben. */
+/** Apple Health & Watch: verbinden, abgleichen, erklären. Geschrieben wird nur dein Gewicht. */
 export default function AppleHealthScreen() {
   return (
     <PushedContext.Provider value>
@@ -90,7 +96,7 @@ function AppleHealth() {
 
       {!supported ? (
         <Text variant="callout" tone="muted" align="center">
-          Apple Health gibt es nur in der iPhone-App ab der nächsten App-Version (nicht in der Vorschau).
+          Apple Health gibt es nur in der iPhone-App, nicht in der Browser-Vorschau.
         </Text>
       ) : !settings.enabled ? (
         <Button title={busy ? 'Verbinde …' : 'Mit Apple Health verbinden'} disabled={busy} onPress={() => void run(() => connectHealth(db))} />
@@ -98,7 +104,7 @@ function AppleHealth() {
         <>
           <Group
             title="Abgleich"
-            footer="Passiert automatisch, wenn du die App öffnest. Beim ersten Mal holt BODY OS das letzte Jahr. Selbst eingetragener Schlaf hat Vorrang vor Apple Health.">
+            footer="Passiert automatisch, wenn du die App öffnest. Beim ersten Mal holt BODY OS das letzte Jahr. Selbst eingetragener Schlaf hat Vorrang vor Apple Health. Watch-Trainings werden der Einheit zugeordnet, die zur selben Zeit lief – ohne Watch bleibt die Einheit einfach ohne Puls.">
             <Row
               icon="restore"
               area="today"

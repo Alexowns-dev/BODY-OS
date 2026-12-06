@@ -8,7 +8,7 @@ import { GoalEditor, type GoalValues } from '@/components/food/GoalEditor';
 import { Button, ModalHeader, Segmented, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { updateProfile, type Profile } from '@/db/profile';
-import { addWeight } from '@/db/weights';
+import { addWeight, validateKg } from '@/db/weights';
 import { ACTIVITY_LEVELS, computeTargets, formatKcal, type ActivityLevel, type Sex } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
 import { formatWeight } from '@/domain/weight';
@@ -86,6 +86,11 @@ const TITLES: Record<Bereich, string> = {
 const isBereich = (v: unknown): v is Bereich => typeof v === 'string' && v in TITLES;
 
 const opt = (s: string) => (s.trim() === '' ? null : parseDecimal(s));
+/** Gewicht nur, wenn es plausibel ist – ein Tippfehler wie „10090“ soll keine 140.000-kcal-Vorschau ergeben. */
+const plausibleKg = (s: string) => {
+  const kg = opt(s);
+  return kg !== null && kg >= 20 && kg <= 400 ? kg : null;
+};
 
 /** „2026-12-05“ → „, übernommen am 05.12.“ */
 const measuredAt = (day: string | null) => (day ? `, übernommen am ${day.slice(8, 10)}.${day.slice(5, 7)}.` : '');
@@ -116,7 +121,7 @@ export default function ProfileScreen() {
     sex: f.sex,
     birthYear: opt(f.birthYear),
     heightCm: opt(f.height),
-    weightKg: data.weightKg ?? opt(f.weight),
+    weightKg: data.weightKg ?? plausibleKg(f.weight),
     goalWeightKg: opt(f.goal),
     activity: f.activity,
     tdeeOverride: data.profile.measuredTdee,
@@ -155,6 +160,9 @@ export default function ProfileScreen() {
         ].filter((m): m is string => m !== null);
         if (missing.length) throw new Error(`Für den Start fehlt noch: ${missing.join(', ')}.`);
       }
+      // Erst prüfen, dann speichern – sonst wäre das Profil gespeichert und nur das Gewicht abgelehnt.
+      const firstKg = show('du') && !data.weightKg ? opt(f.weight) : null;
+      if (firstKg !== null) validateKg(firstKg);
       const patch: Partial<Profile> = {};
       if (show('du')) {
         Object.assign(patch, {
@@ -183,8 +191,7 @@ export default function ProfileScreen() {
       }
       await updateProfile(db, patch);
       // Erstes Gewicht direkt hier – sonst wäre der Weg über „Wiegen“ nötig.
-      const kg = opt(f.weight);
-      if (show('du') && !data.weightKg && kg !== null) void saveWeightToHealth(db, await addWeight(db, kg));
+      if (firstKg !== null) void saveWeightToHealth(db, await addWeight(db, firstKg));
       haptic.success();
       closeModal();
     } catch (e) {
@@ -348,8 +355,9 @@ export default function ProfileScreen() {
           ) : (
             <>
               <Text variant="callout" tone="muted">
-                Für Vorschläge fehlt noch: {preview.missing.join(', ')}. Du kannst Kalorien und Protein trotzdem selbst
-                festlegen.
+                Für Vorschläge fehlt noch:{' '}
+                {preview.missing.map((m) => (m === 'Gewicht' && opt(f.weight) !== null ? 'Gewicht zwischen 20 und 400 kg' : m)).join(', ')}. Du
+                kannst Kalorien und Protein trotzdem selbst festlegen.
               </Text>
               <View style={styles.row2}>
                 <NumberField label="Kalorien" value={f.kcal} onChange={(kcal) => set({ kcal })} placeholder="z. B. 2200" />
