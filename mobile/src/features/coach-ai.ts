@@ -492,7 +492,7 @@ export type CoachOverview = {
   today: string;
   akte: AkteFact[];
   agreements: AgreementItem[];
-  checkin: { week: string; sunday: string; due: boolean; done: boolean };
+  checkin: { week: string; sunday: string; due: boolean; done: boolean; skipped: boolean };
   lastCheckin: Checkin | null;
   tdee: TdeeEstimate | null;
   patterns: string[];
@@ -563,7 +563,7 @@ export async function loadCoachOverview(db: Db, share: CoachShare = getCoachAi()
     today,
     akte,
     agreements,
-    checkin: { ...week, done: checkins.some((c) => c.week === week.week) },
+    checkin: { ...week, done: checkins.some((c) => c.week === week.week), skipped: kv.get(CHECKIN_SKIP_KEY) === week.week },
     lastCheckin,
     tdee,
     patterns: findPatterns({
@@ -685,7 +685,10 @@ export function overviewText(o: CoachOverview): string {
     ),
     lastCheckinText(o.lastCheckin),
   ];
-  if (o.checkin.due) parts.push(`Wochen-Check-in ${o.checkin.week.slice(5).replace('W', 'KW ')}: ${o.checkin.done ? 'erledigt' : 'fällig, noch nicht gemacht'}.`);
+  if (o.checkin.due) {
+    const state = o.checkin.done ? 'erledigt' : o.checkin.skipped ? 'diese Woche bewusst ausgelassen – nicht nachfragen' : 'offen (freiwillig)';
+    parts.push(`Wochen-Check-in ${o.checkin.week.slice(5).replace('W', 'KW ')}: ${state}.`);
+  }
   if (o.tdee) parts.push(tdeeText(o.tdee, o.targets?.kcal ?? null));
   if (o.lastWeek) parts.push(`Letzte Woche: ${formatWeek(o.lastWeek, o.targets?.proteinG ?? null)}.`);
   if (o.calorie) {
@@ -902,13 +905,24 @@ export async function appendCoachError(db: Db, text: string, detail?: string): P
 
 // ---------- Wochen-Check-in ----------
 
-/** Speichert den Check-in und startet dazu ein eigenes Gespräch, in dem der Coach die Woche auswertet. */
-export async function submitCheckin(db: Db, c: Checkin): Promise<void> {
+const CHECKIN_SKIP_KEY = 'bodyos-checkin-skip';
+
+/**
+ * Speichert den Check-in und startet dazu ein eigenes Gespräch, in dem der Coach die Woche auswertet.
+ * `measured`: was die App selbst weiß und deshalb nicht gefragt hat (z. B. der Schlaf der Woche).
+ */
+export async function submitCheckin(db: Db, c: Checkin, measured?: string | null): Promise<void> {
   await saveCheckin(db, c);
   touchCoachData();
   if (chatStore.get().pending) return;
   chatStore.set({ id: null, kind: 'checkin', title: '', messages: [], ready: true, pending: false });
-  void sendToCoach(db, checkinMessage(c), { kind: 'checkin', title: `Check-in ${c.week.slice(5).replace('W', 'KW ')}` });
+  void sendToCoach(db, checkinMessage(c, measured), { kind: 'checkin', title: `Check-in ${c.week.slice(5).replace('W', 'KW ')}` });
+}
+
+/** Check-in für diese Woche auslassen – die Karte verschwindet bis zur nächsten Woche, ohne Nachfragen. */
+export function skipCheckin(week: string): void {
+  kv.set(CHECKIN_SKIP_KEY, week);
+  touchCoachData();
 }
 
 // ---------- Vereinbarungen und Akte (von dir) ----------

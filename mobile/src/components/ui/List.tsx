@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { haptic } from '@/lib/haptics';
 import { areas, colors, radius, space, type Area } from '@/theme/tokens';
 
+import { CoachMark } from './CoachMark';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 
@@ -88,9 +89,13 @@ export function Row({
         onPress?.();
       }}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}>
-      <View style={[styles.rowIcon, { backgroundColor: tint?.soft ?? colors.surface2 }]}>
-        <Icon name={icon} size={15} color={tint?.color ?? colors.textMuted} />
-      </View>
+      {icon === 'coach' ? (
+        <CoachMark size={28} />
+      ) : (
+        <View style={[styles.rowIcon, { backgroundColor: tint?.soft ?? colors.surface2 }]}>
+          <Icon name={icon} size={15} color={tint?.color ?? colors.textMuted} />
+        </View>
+      )}
       <Text variant="body" style={{ flex: 1 }} numberOfLines={1}>
         {label}
       </Text>

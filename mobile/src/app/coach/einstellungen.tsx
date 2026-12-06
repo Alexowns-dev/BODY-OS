@@ -4,7 +4,7 @@ import { useCoachBase } from '@/lib/navigation';
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 
-import { Button, Group, Icon, ModalHeader, Row, Segmented, Sheet, Text, type IconName } from '@/components/ui';
+import { Button, CoachMark, Group, Icon, ModalHeader, Row, Segmented, Sheet, Text, type IconName } from '@/components/ui';
 import { useDb } from '@/db';
 import { deleteAllConversations, listAkte, listConversations } from '@/db/coach';
 import {
@@ -85,9 +85,7 @@ export default function CoachSettingsScreen() {
 
       {/* Kopf: Anbieter + Hauptschalter – auf einen Blick, ob der Coach läuft. */}
       <View style={styles.hero}>
-        <View style={styles.heroIcon}>
-          <Icon name="coach" size={22} color={COACH.color} />
-        </View>
+        <CoachMark size={44} glow />
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="headline">Claude von Anthropic</Text>
           <Text variant="caption" tone="muted" numberOfLines={1}>
@@ -471,15 +469,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.glassBorder,
     borderTopColor: colors.glassEdge,
-  },
-  heroIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 13,
-    borderCurve: 'continuous',
-    backgroundColor: COACH.soft,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   rowIcon: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   keyRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingHorizontal: space.md },

@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { haptic } from '@/lib/haptics';
 import { areas, colors, radius, space, touch, type Area } from '@/theme/tokens';
 
+import { CoachMark } from './CoachMark';
 import { Icon, type IconName } from './Icon';
 import { PressableScale } from './PressableScale';
 import { Text } from './Text';
@@ -73,9 +74,13 @@ export function IconButton({
         haptic.select();
         onPress();
       }}
-      style={[styles.iconButton, tint && { backgroundColor: tint.soft, borderColor: 'transparent' }]}
+      style={[
+        styles.iconButton,
+        tint && { backgroundColor: tint.soft, borderColor: 'transparent' },
+        icon === 'coach' && styles.coachButton,
+      ]}
       pressedStyle={!tint && styles.secondaryPressed}>
-      <Icon name={icon} size={20} color={tint?.color ?? colors.text} />
+      {icon === 'coach' ? <CoachMark size={34} glow /> : <Icon name={icon} size={20} color={tint?.color ?? colors.text} />}
     </PressableScale>
   );
 }
@@ -115,4 +120,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // Coach: die Kugel selbst ist der Knopf – ohne Kreis dahinter.
+  coachButton: { backgroundColor: 'transparent', borderColor: 'transparent' },
 });

@@ -109,7 +109,7 @@ export default function WeightEntry() {
           <Text variant="callout" tone="muted">
             {warn.kind === 'typo'
               ? 'Der Wert weicht stark von deiner letzten Messung ab – vielleicht ist das Komma verrutscht.'
-              : `${formatSigned(warn.diffKg)} kg ${warn.days === 1 ? 'seit der letzten Messung' : `in ${warn.days} Tagen`}. Kurzfristig ist das meist Wasser – stimmt der Wert?`}
+              : `${formatSigned(warn.diffKg)} kg ${warn.days === 1 ? 'seit der letzten Messung' : `in ${warn.days} Tagen`}. ${warn.days <= 7 ? 'Kurzfristig ist das meist Wasser – stimmt der Wert?' : 'Stimmt der Wert?'}`}
           </Text>
           <View style={styles.warnActions}>
             {warn.kind === 'typo' ? (

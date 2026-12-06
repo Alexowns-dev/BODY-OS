@@ -228,12 +228,21 @@ export function agreementsText(list: readonly AgreementView[]): string {
 
 export type Checkin = CheckinLite & { day: string; note: string | null };
 
-export const CHECKIN_QUESTIONS: readonly { key: 'sleep' | 'stress' | 'hunger' | 'motivation'; label: string; low: string; high: string }[] = [
-  { key: 'sleep', label: 'Wie hast du geschlafen?', low: 'schlecht', high: 'super' },
-  { key: 'stress', label: 'Wie war dein Stress?', low: 'entspannt', high: 'sehr hoch' },
-  { key: 'hunger', label: 'Wie war dein Hunger?', low: 'kaum', high: 'ständig' },
-  { key: 'motivation', label: 'Wie ist deine Motivation?', low: 'im Keller', high: 'voll da' },
+export type CheckinKey = 'sleep' | 'stress' | 'hunger' | 'motivation';
+
+/**
+ * Die Fragen, wichtigste zuerst. Jede ist freiwillig. Schlaf fragt der Check-in nur, wenn die App für die
+ * Woche keine Schlafdaten hat (Apple Health oder selbst eingetragen) – was gemessen ist, wird nicht erfragt.
+ */
+export const CHECKIN_QUESTIONS: readonly { key: CheckinKey; label: string; words: readonly [string, string, string, string, string] }[] = [
+  { key: 'motivation', label: 'Motivation', words: ['im Keller', 'eher wenig', 'okay', 'gut', 'voll da'] },
+  { key: 'stress', label: 'Stress', words: ['entspannt', 'wenig', 'mittel', 'hoch', 'sehr hoch'] },
+  { key: 'hunger', label: 'Hunger', words: ['kaum', 'wenig', 'normal', 'oft', 'ständig'] },
+  { key: 'sleep', label: 'Schlaf', words: ['schlecht', 'mäßig', 'okay', 'gut', 'super'] },
 ];
+
+/** Ab so vielen Nächten mit Schlafdaten in der Woche fragt der Check-in nicht nach Schlaf. */
+export const CHECKIN_SLEEP_NIGHTS = 3;
 
 /**
  * Welche Woche der Check-in auswertet: sonntags die laufende, montags und dienstags die vergangene.
@@ -245,9 +254,13 @@ export function checkinWeek(today: string): { week: string; sunday: string; due:
   return { week: isoWeekKey(sunday), sunday, due: wd === 6 || wd <= 1 };
 }
 
-export function checkinMessage(c: Checkin): string {
-  const base = `Wochen-Check-in ${c.week.slice(5).replace('W', 'KW ')}: ${checkinShort(c)}.`;
-  return c.note?.trim() ? `${base} Notiz: ${c.note.trim()}` : base;
+/** Nachricht an den Coach. `measured` = gemessene Ergänzung, z. B. der Schlaf der Woche aus den Daten. */
+export function checkinMessage(c: Checkin, measured?: string | null): string {
+  const scores = checkinShort(c);
+  const parts = [`Wochen-Check-in ${c.week.slice(5).replace('W', 'KW ')}: ${scores || 'ohne Einschätzung'}.`];
+  if (measured) parts.push(`${measured}.`);
+  if (c.note?.trim()) parts.push(`Notiz: ${c.note.trim()}`);
+  return parts.join(' ');
 }
 
 export function lastCheckinText(c: Checkin | null): string {

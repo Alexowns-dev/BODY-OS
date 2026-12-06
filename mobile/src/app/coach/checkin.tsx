@@ -1,53 +1,73 @@
-import { useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Pressable, StyleSheet, TextInput, View, type ScrollViewInstance } from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, ModalHeader, Segmented, Text } from '@/components/ui';
+import { Button, Icon, ModalHeader, Text } from '@/components/ui';
 import { useDb } from '@/db';
+import { healthDays } from '@/db/health';
 import { shiftDay } from '@/domain/coach-insights';
-import { CHECKIN_QUESTIONS, checkinWeek, type Checkin } from '@/domain/coach-memory';
-import { submitCheckin } from '@/features/coach-ai';
+import { CHECKIN_QUESTIONS, CHECKIN_SLEEP_NIGHTS, checkinWeek, type Checkin, type CheckinKey } from '@/domain/coach-memory';
+import { formatSleep } from '@/domain/health';
+import { submitCheckin, useCoachAi } from '@/features/coach-ai';
 import { toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
+import { useKeyboardInset } from '@/lib/keyboard';
 import { closeModal } from '@/lib/navigation';
-import { areas, colors, radius, space } from '@/theme/tokens';
+import { useLoad } from '@/lib/use-load';
+import { areas, colors, metricColors, radius, space } from '@/theme/tokens';
 
 const COACH = areas.coach;
-
-type Score = '0' | '1' | '2' | '3' | '4' | '5';
-const SCORES: { value: Score; label: string }[] = ['1', '2', '3', '4', '5'].map((v) => ({ value: v as Score, label: v }));
+const LEVELS = [1, 2, 3, 4, 5] as const;
+/** Höhe der Leiste mit dem Knopf (ohne Abstand unten) – so weit endet der Inhalt darüber. */
+const BAR_HEIGHT = 50 + space.md * 2;
 
 const dm = (day: string) => `${day.slice(8, 10)}.${day.slice(5, 7)}.`;
 
-/** Wochen-Check-in: vier Einschätzungen und eine Notiz – der Coach wertet danach die Woche aus. */
+type Scores = Record<CheckinKey, number | null>;
+
+/**
+ * Wochen-Check-in, bewusst kurz: drei Einschätzungen, jede freiwillig, plus eine optionale Notiz.
+ * Schlaf wird nur gefragt, wenn die App für die Woche keine Schlafdaten hat – was gemessen ist, erfragt sie nicht.
+ * Der Knopf sitzt fest unten und fährt mit der Tastatur hoch; die Notiz bleibt dabei sichtbar.
+ */
 export default function CoachCheckinScreen() {
   const db = useDb();
+  const insets = useSafeAreaInsets();
+  const { share } = useCoachAi();
   const today = toDayKey(new Date());
   const w = checkinWeek(today);
-  const [scores, setScores] = useState<Record<(typeof CHECKIN_QUESTIONS)[number]['key'], Score>>({
-    sleep: '0',
-    stress: '0',
-    hunger: '0',
-    motivation: '0',
-  });
+  const monday = shiftDay(w.sunday, -6);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const [scores, setScores] = useState<Scores>({ sleep: null, stress: null, hunger: null, motivation: null });
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
-  const complete = Object.values(scores).every((v) => v !== '0');
+
+  // Schlaf der Woche aus den Daten – nur, wenn der Coach Gesundheitsdaten sehen darf.
+  const { data: nights } = useLoad(async () => {
+    const days = await healthDays(db, monday, w.sunday);
+    return days.map((d) => d.sleepMinutes).filter((m): m is number => m !== null && m > 0);
+  }, w.sunday);
+  const sleepKnown = share.health && (nights?.length ?? 0) >= CHECKIN_SLEEP_NIGHTS;
+  const measured =
+    sleepKnown && nights
+      ? `Schlaf laut Daten: Ø ${formatSleep(nights.reduce((a, b) => a + b, 0) / nights.length)} an ${nights.length} Nächten`
+      : null;
+  const questions = CHECKIN_QUESTIONS.filter((q) => q.key !== 'sleep' || (nights !== undefined && !sleepKnown));
+
+  const restBottom = Math.max(insets.bottom, space.md);
+  const keyboard = useKeyboardInset(() => scroll.current?.scrollToEnd({ animated: true }));
+  const barStyle = useAnimatedStyle(() => ({ paddingBottom: Math.max(restBottom, keyboard.value + space.sm) }));
+  const spacerStyle = useAnimatedStyle(() => ({ height: BAR_HEIGHT + Math.max(restBottom, keyboard.value + space.sm) }));
+
+  const answered = Object.values(scores).some((v) => v !== null) || note.trim().length > 0;
 
   async function save() {
-    if (!complete || saving) return;
+    if (!answered || saving) return;
     setSaving(true);
-    const n = (v: Score) => Number(v);
-    const c: Checkin = {
-      week: w.week,
-      day: today,
-      sleep: n(scores.sleep),
-      stress: n(scores.stress),
-      hunger: n(scores.hunger),
-      motivation: n(scores.motivation),
-      note: note.trim() || null,
-    };
+    const c: Checkin = { week: w.week, day: today, ...scores, sleep: sleepKnown ? null : scores.sleep, note: note.trim() || null };
     try {
-      await submitCheckin(db, c);
+      await submitCheckin(db, c, measured);
       haptic.success();
       closeModal();
     } catch {
@@ -57,73 +77,173 @@ export default function CoachCheckinScreen() {
   }
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-      <ModalHeader title="Wochen-Check-in" back />
-      <Text variant="callout" tone="muted" style={{ marginTop: -space.md }}>
-        {w.week.slice(5).replace('W', 'KW ')} · {dm(shiftDay(w.sunday, -6))}–{dm(w.sunday)} · dauert eine Minute
-      </Text>
+    <View style={styles.root}>
+      <Animated.ScrollView
+        ref={scroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive">
+        <ModalHeader title="Wochen-Check-in" back />
+        <View style={styles.intro}>
+          <Text variant="callout" tone="muted">
+            {w.week.slice(5).replace('W', 'KW ')} · {dm(monday)}–{dm(w.sunday)}
+          </Text>
+          <Text variant="body" style={{ lineHeight: 22 }}>
+            Tippe nur, was passt – alles ist freiwillig. Den Rest kennt die App schon aus deinen Einträgen.
+          </Text>
+        </View>
 
-      {CHECKIN_QUESTIONS.map((q) => (
-        <View key={q.key} style={styles.question}>
-          <Text variant="headline">{q.label}</Text>
-          <Segmented
-            options={SCORES}
-            value={scores[q.key]}
-            onChange={(v) => setScores((s) => ({ ...s, [q.key]: v }))}
-            color={COACH.color}
-            accessibilityLabel={q.label}
-          />
-          <View style={styles.scale}>
-            <Text variant="caption" tone="faint">
-              1 = {q.low}
-            </Text>
-            <Text variant="caption" tone="faint">
-              5 = {q.high}
+        <View style={styles.panel}>
+          {questions.map((q, i) => (
+            <ScoreRow
+              key={q.key}
+              label={q.label}
+              words={q.words}
+              value={scores[q.key]}
+              first={i === 0}
+              onChange={(v) => setScores((s) => ({ ...s, [q.key]: v }))}
+            />
+          ))}
+        </View>
+
+        {measured ? (
+          <View style={styles.measured}>
+            <Icon name="moon" size={15} color={metricColors.sleep} />
+            <Text variant="caption" tone="muted" style={{ flex: 1 }}>
+              {measured.replace('Schlaf laut Daten: ', 'Schlaf kommt aus deinen Daten: ')} – danach fragen wir nicht.
             </Text>
           </View>
+        ) : null}
+
+        <View style={styles.noteBox}>
+          <Text variant="caption" tone="faint" style={styles.noteLabel}>
+            NOTIZ · OPTIONAL
+          </Text>
+          <TextInput
+            value={note}
+            onChangeText={setNote}
+            placeholder="Etwas Besonderes? Krank, Urlaub, viel Arbeit …"
+            placeholderTextColor={colors.textFaint}
+            multiline
+            maxLength={400}
+            style={styles.note}
+            accessibilityLabel="Notiz zur Woche"
+          />
         </View>
-      ))}
 
-      <View style={styles.question}>
-        <Text variant="headline">Was war los?</Text>
-        <TextInput
-          value={note}
-          onChangeText={setNote}
-          placeholder="Optional – z. B. viel Arbeit, krank, Urlaub, gut gelaufen …"
-          placeholderTextColor={colors.textFaint}
-          multiline
-          maxLength={400}
-          style={styles.note}
-          accessibilityLabel="Notiz zur Woche"
+        <Animated.View style={spacerStyle} />
+      </Animated.ScrollView>
+
+      <Animated.View style={[styles.bar, barStyle]}>
+        <Button
+          title={saving ? 'Speichere …' : 'Auswerten lassen'}
+          disabled={!answered || saving}
+          onPress={() => void save()}
         />
-      </View>
+      </Animated.View>
+    </View>
+  );
+}
 
-      <View style={{ gap: space.sm }}>
-        <Button title={saving ? 'Speichere …' : 'Speichern & auswerten'} icon="flag" disabled={!complete || saving} onPress={() => void save()} />
-        <Text variant="caption" tone="muted" align="center">
-          Danach schaut dein Coach auf die Woche und schlägt einen Fokus vor.
+/** Eine Einschätzung als Pegel aus fünf Stufen; nochmal tippen nimmt sie zurück. */
+function ScoreRow({
+  label,
+  words,
+  value,
+  first,
+  onChange,
+}: {
+  label: string;
+  words: readonly string[];
+  value: number | null;
+  first: boolean;
+  onChange: (v: number | null) => void;
+}) {
+  return (
+    <View style={[styles.question, !first && styles.questionBorder]}>
+      <View style={styles.questionHead}>
+        <Text variant="headline">{label}</Text>
+        <Text variant="callout" style={{ color: value ? COACH.color : colors.textFaint, fontWeight: value ? '600' : '400' }}>
+          {value ? words[value - 1] : 'antippen'}
         </Text>
       </View>
-    </ScrollView>
+      <View style={styles.levels} accessibilityRole="radiogroup" accessibilityLabel={label}>
+        {LEVELS.map((n) => {
+          const on = value !== null && n <= value;
+          const current = value === n;
+          return (
+            <Pressable
+              key={n}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: current }}
+              accessibilityLabel={`${n} von 5: ${words[n - 1]}`}
+              hitSlop={{ top: 8, bottom: 8 }}
+              onPress={() => {
+                haptic.select();
+                onChange(current ? null : n);
+              }}
+              style={[styles.level, on && { backgroundColor: COACH.color, opacity: current ? 1 : 0.4 }]}
+            />
+          );
+        })}
+      </View>
+      <View style={styles.scale}>
+        <Text variant="caption" tone="faint">
+          {words[0]}
+        </Text>
+        <Text variant="caption" tone="faint">
+          {words[4]}
+        </Text>
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: space.lg, paddingBottom: 64, gap: space.xl },
-  question: { gap: space.sm },
-  scale: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: space.xs },
+  content: { paddingHorizontal: space.lg, paddingTop: space.lg, gap: space.lg },
+  intro: { gap: space.xs, marginTop: -space.sm },
+  panel: {
+    backgroundColor: colors.glass,
+    borderRadius: radius.card,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.glassBorder,
+    paddingHorizontal: space.lg,
+  },
+  question: { gap: space.sm + 2, paddingVertical: space.lg },
+  questionBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },
+  questionHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  levels: { flexDirection: 'row', gap: 6 },
+  level: { flex: 1, height: 12, borderRadius: radius.pill, backgroundColor: 'rgba(255, 255, 255, 0.08)' },
+  scale: { flexDirection: 'row', justifyContent: 'space-between' },
+  measured: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.xs, marginTop: -space.xs },
+  noteBox: {
+    backgroundColor: colors.glass,
+    borderRadius: radius.card,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.glassBorder,
+    paddingTop: space.md,
+  },
+  noteLabel: { paddingHorizontal: space.lg, letterSpacing: 0.6 },
   note: {
     color: colors.text,
     fontSize: 16,
     lineHeight: 21,
-    minHeight: 88,
-    padding: space.md,
+    minHeight: 76,
+    paddingHorizontal: space.lg,
+    paddingTop: space.sm,
+    paddingBottom: space.md,
     textAlignVertical: 'top',
-    backgroundColor: colors.glass,
-    borderRadius: radius.card - 4,
-    borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassBorder,
+  },
+  bar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: space.lg,
+    paddingTop: space.md,
+    backgroundColor: colors.bg,
   },
 });

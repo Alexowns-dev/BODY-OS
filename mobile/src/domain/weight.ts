@@ -208,24 +208,46 @@ export function goalEtaRange(
 
 /** Ab dieser Abweichung vom Trend lohnt ein Satz zur Einordnung. */
 const NOTE_KG = 0.7;
+/** Die Messung davor darf höchstens so alt sein – sonst ist der Trend kein Maßstab für „heute“. */
+const NOTE_MAX_GAP_DAYS = 7;
+/** So viele Messungen braucht der aktuelle Abschnitt, damit der Trend verlässlich ist. */
+const NOTE_MIN_POINTS = 6;
 
 /**
  * Ordnet die heutige Messung ein, wenn sie deutlich vom Trend abweicht – fast immer Wasser
  * (Salz, Kohlenhydrate, hartes Training, Verdauung), nicht Fett. Nimmt Druck raus.
- * Nur für eine Messung von heute oder gestern und mit genug Verlauf für einen verlässlichen Trend.
+ * Nur für eine Messung von heute oder gestern, mit einer Messung in der Woche davor und genug Verlauf im
+ * aktuellen Abschnitt. Nach einer Pause (z. B. zwei Monate nicht gewogen) sagt ein Unterschied nichts über Wasser.
  */
 export function weightNote(points: readonly DayWeight[], today: string): string | null {
-  if (points.length < 6) return null;
+  if (points.length < NOTE_MIN_POINTS) return null;
   const latest = points[points.length - 1];
   if (daysBetween(latest.day, today) > 1) return null;
+  if (daysBetween(points[points.length - 2].day, latest.day) > NOTE_MAX_GAP_DAYS) return null;
+  const [segStart] = segments(points).at(-1) ?? [0];
+  if (points.length - segStart < NOTE_MIN_POINTS) return null;
   const trend = forwardTrend(points);
   const before = trend[trend.length - 2];
   const diff = latest.kg - before;
   if (Math.abs(diff) < Math.max(NOTE_KG, before * 0.007)) return null;
   const when = latest.day === today ? 'Heute' : 'Gestern';
   return diff > 0
-    ? `${when} ${formatSigned(diff)} kg über deinem Trend – fast sicher Wasser (Salz, Kohlenhydrate, hartes Training). So schnell legt niemand Fett zu; der Trend zählt.`
+    ? `${when} ${formatSigned(diff)} kg über deinem Trend – meist Wasser (Salz, Kohlenhydrate, hartes Training). Ein einzelner Tag sagt wenig, der Trend zählt.`
     : `${when} ${formatSigned(diff)} kg unter deinem Trend – schön, aber meist Wasser. Der Trend zeigt, was wirklich passiert.`;
+}
+
+/**
+ * Nach einer längeren Wiege-Pause (> GAP_DAYS) beginnt der Trend neu. Solange der neue Abschnitt kurz ist,
+ * sagt das ehrlich ein Satz – statt Sprünge zu deuten, die über Wochen entstanden sind.
+ */
+export function weightPauseNote(points: readonly DayWeight[]): string | null {
+  const segs = segments(points);
+  if (segs.length < 2) return null;
+  const [start, end] = segs[segs.length - 1];
+  if (end - start >= NOTE_MIN_POINTS) return null;
+  const weeks = Math.round(daysBetween(points[start - 1].day, points[start].day) / 7);
+  const first = end - start === 1;
+  return `${first ? 'Erste Messung' : 'Neu gestartet'} nach ${weeks} Wochen Pause – der Trend baut sich ab hier neu auf und wird mit jeder Messung genauer.`;
 }
 
 export type PaceRating = { label: string; tone: 'good' | 'warn' | 'neutral' };

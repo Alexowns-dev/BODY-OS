@@ -1,5 +1,6 @@
 export { Button, IconButton } from './Button';
 export { Card } from './Card';
+export { CoachMark } from './CoachMark';
 export { EmptyState } from './EmptyState';
 export { Icon, type IconName } from './Icon';
 export { Screen } from './Screen';

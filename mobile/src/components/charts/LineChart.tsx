@@ -23,6 +23,11 @@ type Props = {
   formatT: (t: number) => string;
   /** Ändert sich der Schlüssel (z. B. Zeitraum), blendet das Diagramm neu ein. */
   animationKey?: string;
+  /**
+   * Ab diesem Abstand (ms) zwischen zwei Werten wird die Linie unterbrochen und nur gestrichelt verbunden –
+   * eine durchgezogene Linie über Wochen ohne Messung würde einen Verlauf zeigen, den es nicht gab.
+   */
+  gapMs?: number;
 };
 
 const tickLabel = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
@@ -37,7 +42,7 @@ function niceStep(range: number, ticks: number): number {
 }
 
 /** Schlankes Liniendiagramm mit Antippen/Ziehen zum Ablesen einzelner Werte. */
-export function LineChart({ points, line, color: colorProp, goal, height = 200, formatY, formatT, animationKey }: Props) {
+export function LineChart({ points, line, color: colorProp, goal, height = 200, formatY, formatT, animationKey, gapMs }: Props) {
   // SVG braucht feste Farbwerte (Hell/Dunkel wird hier aufgelöst).
   const r = useResolveColor();
   const color = r(colorProp);
@@ -69,11 +74,24 @@ export function LineChart({ points, line, color: colorProp, goal, height = 200, 
   const x = (t: number) => PAD.left + (t1 === t0 ? innerW / 2 : ((t - t0) / (t1 - t0)) * innerW);
   const y = (v: number) => PAD.top + (1 - (v - min) / (max - min)) * innerH;
 
-  const path = series.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.t).toFixed(1)},${y(p.y).toFixed(1)}`).join(' ');
-  const area =
-    series.length > 1
-      ? `${path} L${x(series[series.length - 1].t).toFixed(1)},${PAD.top + innerH} L${x(series[0].t).toFixed(1)},${PAD.top + innerH} Z`
-      : '';
+  // Abschnitte ohne große Lücke: jeder bekommt eine eigene Linie und Fläche.
+  const parts: (typeof series)[number][][] = [];
+  for (const p of series) {
+    const cur = parts[parts.length - 1];
+    if (cur && !(gapMs !== undefined && p.t - cur[cur.length - 1].t > gapMs)) cur.push(p);
+    else parts.push([p]);
+  }
+  const pathOf = (seg: readonly ChartPoint[]) =>
+    seg.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.t).toFixed(1)},${y(p.y).toFixed(1)}`).join(' ');
+  const path = parts.map(pathOf).join(' ');
+  const area = parts
+    .filter((seg) => seg.length > 1)
+    .map(
+      (seg) =>
+        `${pathOf(seg)} L${x(seg[seg.length - 1].t).toFixed(1)},${PAD.top + innerH} L${x(seg[0].t).toFixed(1)},${PAD.top + innerH} Z`,
+    )
+    .join(' ');
+  const bridges = parts.slice(1).map((seg, i) => ({ from: parts[i][parts[i].length - 1], to: seg[0] }));
   const ticks: number[] = [];
   for (let v = min; v <= max + 1e-9; v += step) ticks.push(v);
 
@@ -166,6 +184,26 @@ export function LineChart({ points, line, color: colorProp, goal, height = 200, 
                   <Circle key={p.t} cx={x(p.t)} cy={y(p.y)} r={2.2} fill={svg.textMuted} fillOpacity={0.55} />
                 ))
               : null}
+
+            {bridges.map((b) => (
+              <Line
+                key={b.to.t}
+                x1={x(b.from.t)}
+                y1={y(b.from.y)}
+                x2={x(b.to.t)}
+                y2={y(b.to.y)}
+                stroke={color}
+                strokeOpacity={0.45}
+                strokeWidth={1.5}
+                strokeDasharray="2 5"
+                strokeLinecap="round"
+              />
+            ))}
+            {parts
+              .filter((seg) => seg.length === 1)
+              .map((seg) => (
+                <Circle key={`solo-${seg[0].t}`} cx={x(seg[0].t)} cy={y(seg[0].y)} r={3} fill={color} />
+              ))}
 
             <Path d={path} stroke={color} strokeWidth={2.5} fill="none" strokeLinejoin="round" strokeLinecap="round" />
 

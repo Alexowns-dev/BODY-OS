@@ -1,11 +1,11 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Dimensions, Keyboard, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
-import Animated, { Easing, FadeIn, FadeInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { AppState, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
+import Animated, { FadeIn, FadeInDown, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CoachOrb, ThinkingDots } from '@/components/coach/CoachOrb';
-import { Button, Card, Group, Icon, IconButton, PressableScale, Segmented, Sheet, Text } from '@/components/ui';
+import { Button, Card, Group, Icon, IconButton, PressableScale, Segmented, Sheet, Text, type IconName } from '@/components/ui';
 import { useDb } from '@/db';
 import { latestConversation } from '@/db/coach';
 import { budget, formatCents, formatUsd, modelLabel, type ChatMessage, type FoodLogDraft } from '@/domain/coach-ai';
@@ -25,6 +25,7 @@ import {
   openCoach,
   resumeConversation,
   sendToCoach,
+  skipCheckin,
   snoozeCalorieSuggestion,
   startNewConversation,
   summarizePending,
@@ -39,6 +40,7 @@ import {
 import { loadToday } from '@/features/today';
 import { formatTime, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
+import { useKeyboardInset } from '@/lib/keyboard';
 import { closeModal } from '@/lib/navigation';
 import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space } from '@/theme/tokens';
@@ -47,11 +49,11 @@ const COACH = areas.coach;
 const FOOD = areas.food;
 
 /** Einstiege: Fragen gehen direkt raus, „Essen eintragen“ füllt nur das Feld vor (zum Weiterschreiben oder Diktieren). */
-const STARTERS: { label: string; send?: string; prefill?: string }[] = [
-  { label: 'Essen eintragen', prefill: 'Ich habe gegessen: ' },
-  { label: 'Was esse ich heute noch?', send: 'Was soll ich heute noch essen?' },
-  { label: 'Wie lief meine Woche?', send: 'Wie lief meine Woche?' },
-  { label: 'Was trainiere ich als Nächstes?', send: 'Was trainiere ich als Nächstes, und worauf achte ich?' },
+const STARTERS: { label: string; icon: IconName; color: string; send?: string; prefill?: string }[] = [
+  { label: 'Essen eintragen', icon: 'food', color: areas.food.color, prefill: 'Ich habe gegessen: ' },
+  { label: 'Was esse ich heute noch?', icon: 'flame', color: areas.food.color, send: 'Was soll ich heute noch essen?' },
+  { label: 'Wie lief meine Woche?', icon: 'progress', color: areas.progress.color, send: 'Wie lief meine Woche?' },
+  { label: 'Was trainiere ich als Nächstes?', icon: 'training', color: areas.training.color, send: 'Was trainiere ich als Nächstes, und worauf achte ich?' },
 ];
 
 // Gleiche Kurznamen wie im Bearbeiten-Fenster des Essen-Tabs.
@@ -61,33 +63,6 @@ const MEAL_SHORT: { value: Meal; label: string }[] = [
   { value: 'dinner', label: 'Abend' },
   { value: 'snack', label: 'Snack' },
 ];
-
-/**
- * Wie weit die Tastatur unten in den Bildschirm ragt. Eigene Messung statt KeyboardAvoidingView:
- * Im iOS-Modal ist das Blatt nach unten versetzt, dort rechnet KeyboardAvoidingView zu wenig ein.
- * Das Blatt reicht bis zum unteren Rand – die Überdeckung ist also Fensterhöhe minus Tastatur-Oberkante.
- */
-function useKeyboardInset(onShow: () => void) {
-  const inset = useSharedValue(0);
-  const onShowRef = useRef(onShow);
-  useEffect(() => {
-    onShowRef.current = onShow;
-  });
-  useEffect(() => {
-    if (Platform.OS !== 'ios') return; // Android verkleinert das Fenster selbst.
-    const move = (screenY: number, duration: number) => {
-      const h = Math.max(0, Dimensions.get('window').height - screenY);
-      inset.value = withTiming(h, { duration: duration || 250, easing: Easing.bezier(0.17, 0.59, 0.4, 0.77) });
-    };
-    const subs = [
-      Keyboard.addListener('keyboardWillChangeFrame', (e) => move(e.endCoordinates.screenY, e.duration)),
-      Keyboard.addListener('keyboardWillHide', (e) => move(Dimensions.get('window').height, e.duration)),
-      Keyboard.addListener('keyboardDidShow', () => onShowRef.current()),
-    ];
-    return () => subs.forEach((s) => s.remove());
-  }, [inset]);
-  return inset;
-}
 
 /** Nach so langer Abwesenheit (App im Hintergrund) beginnt der Coach wieder mit einer leeren Seite. */
 const AWAY_RESET_MS = 10 * 60_000;
@@ -170,7 +145,13 @@ export default function CoachScreen() {
   }
 
   const openSettings = () => router.push('/coach/einstellungen');
-  const checkinDue = !!(ready && overview?.checkin.due && !overview.checkin.done && !(busy && chat.kind === 'checkin'));
+  const checkinDue = !!(
+    ready &&
+    overview?.checkin.due &&
+    !overview.checkin.done &&
+    !overview.checkin.skipped &&
+    !(busy && chat.kind === 'checkin')
+  );
   const agreements = overview ? visibleAgreements(overview) : [];
 
   return (
@@ -225,31 +206,39 @@ export default function CoachScreen() {
                 {resume ? (
                   <PressableScale
                     accessibilityRole="button"
+                    accessibilityLabel={`Gespräch fortsetzen: ${resumeTitle(resume)}`}
                     onPress={() => {
                       haptic.select();
                       void resumeConversation(db, resume.id, resume.kind, resume.title);
                     }}
                     style={styles.resume}
                     pressedStyle={{ backgroundColor: colors.glassPressed }}>
-                    <Icon name="history" size={16} color={COACH.color} />
-                    <Text variant="callout" numberOfLines={1} style={{ flex: 1 }}>
-                      {resume.kind === 'checkin' ? 'Wochen-Check-in' : resume.title || 'Letztes Gespräch'}
-                    </Text>
-                    <Text variant="caption" tone="faint">
-                      {threadStart(resume.lastAt)}
-                    </Text>
+                    <View style={styles.resumeIcon}>
+                      <Icon name="history" size={15} color={COACH.color} />
+                    </View>
+                    <View style={styles.resumeText}>
+                      <Text variant="callout" numberOfLines={1} style={{ fontWeight: '600' }}>
+                        {resumeTitle(resume)}
+                      </Text>
+                      <Text variant="caption" tone="muted" numberOfLines={1}>
+                        Weitermachen · {threadStart(resume.lastAt)}
+                      </Text>
+                    </View>
+                    <Icon name="chevron" size={13} color={colors.textFaint} />
                   </PressableScale>
                 ) : null}
-                <View style={styles.chips}>
+                <View style={styles.tiles}>
                   {STARTERS.map((st) => (
                     <PressableScale
                       key={st.label}
                       accessibilityRole="button"
                       onPress={() => starter(st)}
-                      style={[styles.chip, st.prefill ? styles.chipFood : null]}
+                      style={styles.tile}
                       pressedStyle={{ backgroundColor: colors.glassPressed }}>
-                      {st.prefill ? <Icon name="food" size={15} color={FOOD.color} /> : null}
-                      <Text variant="callout">{st.label}</Text>
+                      <Icon name={st.icon} size={17} color={st.color} />
+                      <Text variant="callout" style={styles.tileText} numberOfLines={2}>
+                        {st.label}
+                      </Text>
                     </PressableScale>
                   ))}
                 </View>
@@ -451,18 +440,28 @@ function threadStart(at: string): string {
   return `${day === toDayKey(new Date()) ? 'heute' : dayLabel(day)}, ${formatTime(d)}`;
 }
 
+/** Freiwillig und schnell wegzutippen – ausgelassen fragt die App diese Woche nicht mehr. */
 function CheckinCard({ week }: { week: string }) {
   return (
     <Card label={`Wochen-Check-in · ${week.slice(5).replace('W', 'KW ')}`} icon="flag" area="coach">
       <Text variant="headline">Wie lief deine Woche?</Text>
       <Text variant="callout" tone="muted" style={{ lineHeight: 21 }}>
-        Vier kurze Fragen – dann wertet dein Coach die Woche mit dir aus und ihr legt einen Fokus fest.
+        Drei Taps, eine halbe Minute. Dein Coach wertet die Woche aus und schlägt einen Fokus vor.
       </Text>
-      <View style={{ marginTop: space.sm }}>
-        <Button title="Check-in starten" icon="flag" onPress={() => router.push('/coach/checkin')} />
+      <View style={styles.checkinActions}>
+        <View style={{ flex: 1 }}>
+          <Button title="Diesmal nicht" variant="secondary" size="compact" onPress={() => skipCheckin(week)} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button title="Starten" size="compact" onPress={() => router.push('/coach/checkin')} />
+        </View>
       </View>
     </Card>
   );
+}
+
+function resumeTitle(r: { kind: 'chat' | 'checkin'; title: string }): string {
+  return r.kind === 'checkin' ? 'Wochen-Check-in' : r.title || 'Letztes Gespräch';
 }
 
 /** Kalorienziel an den gemessenen Verbrauch anpassen – höchstens einmal pro Woche, du entscheidest. */
@@ -539,7 +538,7 @@ function todoHint(checkin: boolean, calorie: boolean, agreements: AgreementItem[
   const ask = agreements.some((a) => a.status === 'active' && a.outcome === 'ask');
   const running = agreements.filter((a) => a.status === 'active' && a.outcome === 'active').length;
   const parts = [
-    checkin ? 'Check-in ausfüllen' : null,
+    checkin ? 'kurzer Check-in, wenn du magst' : null,
     calorie ? 'Kalorienziel übernehmen oder ablehnen' : null,
     ask ? 'abgelaufene Vereinbarung beantworten' : null,
     running ? `${running === 1 ? 'deine Vereinbarung' : 'deine Vereinbarungen'} diese Woche umsetzen – die App zählt mit` : null,
@@ -748,35 +747,40 @@ const styles = StyleSheet.create({
   },
   content: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xl, gap: space.lg },
   section: { gap: 2, marginTop: space.sm, marginBottom: -space.xs },
-  hero: { alignItems: 'center', gap: space.xs, paddingTop: space.lg, paddingBottom: space.lg },
+  hero: { alignItems: 'center', gap: space.md, paddingTop: space.md, paddingBottom: space.sm },
   heroText: { fontSize: 18, lineHeight: 26, fontWeight: '500', color: colors.text, paddingHorizontal: space.lg },
   ask: { gap: space.md },
   resume: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.md,
     paddingHorizontal: space.md,
-    minHeight: 48,
-    borderRadius: radius.field,
+    paddingVertical: space.md,
+    borderRadius: radius.card,
     borderCurve: 'continuous',
     ...glass,
   },
+  resumeIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: COACH.soft, alignItems: 'center', justifyContent: 'center' },
+  resumeText: { flex: 1, gap: 1 },
+  checkinActions: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
   agRow: { paddingHorizontal: space.md, paddingVertical: space.md },
   agHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   agEnd: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' },
   bar: { height: 6, borderRadius: 3, backgroundColor: colors.surface2, overflow: 'hidden' },
   barFill: { height: 6, borderRadius: 3, backgroundColor: COACH.color },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.sm },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: space.md,
-    paddingVertical: 9,
-    borderRadius: radius.pill,
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  tile: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    minHeight: 84,
+    justifyContent: 'space-between',
+    gap: space.sm,
+    padding: space.md,
+    borderRadius: radius.card,
+    borderCurve: 'continuous',
     ...glass,
   },
-  chipFood: { borderColor: FOOD.soft },
+  tileText: { lineHeight: 19 },
   userRow: { alignItems: 'flex-end', paddingLeft: space.xxl },
   userBubble: {
     paddingHorizontal: space.md,

@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { areas, radius, space, type Area } from '@/theme/tokens';
 
+import { CoachMark } from './CoachMark';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 
@@ -17,9 +18,13 @@ export function EmptyState({ icon, title, message, area = 'today' }: Props) {
   const tint = areas[area];
   return (
     <View style={styles.row}>
-      <View style={[styles.badge, { backgroundColor: tint.soft }]}>
-        <Icon name={icon} size={20} color={tint.color} />
-      </View>
+      {icon === 'coach' ? (
+        <CoachMark size={40} />
+      ) : (
+        <View style={[styles.badge, { backgroundColor: tint.soft }]}>
+          <Icon name={icon} size={20} color={tint.color} />
+        </View>
+      )}
       <View style={styles.text}>
         <Text variant="headline">{title}</Text>
         <Text variant="callout" tone="muted">

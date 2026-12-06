@@ -4,6 +4,7 @@ import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { haptic } from '@/lib/haptics';
 import { areas, colors, radius, space, type Area } from '@/theme/tokens';
 
+import { CoachMark } from './CoachMark';
 import { Icon, type IconName } from './Icon';
 import { PressableScale } from './PressableScale';
 import { Text } from './Text';
@@ -26,7 +27,9 @@ export function Card({ children, label, icon, area, onPress, style }: Props) {
     <>
       {label ? (
         <View style={styles.header}>
-          {icon ? (
+          {icon === 'coach' ? (
+            <CoachMark size={22} />
+          ) : icon ? (
             <View style={[styles.badge, { backgroundColor: tint?.soft ?? colors.surface2 }]}>
               <Icon name={icon} size={13} color={tint?.color ?? colors.textMuted} />
             </View>

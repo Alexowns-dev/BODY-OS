@@ -121,7 +121,7 @@ function Thread({ id }: { id: string }) {
 
       {c && !current ? (
         <View style={{ marginTop: space.md }}>
-          <Button title="Gespräch fortsetzen" icon="coach" variant="secondary" disabled={chat.pending} onPress={() => void resume()} />
+          <Button title="Gespräch fortsetzen" variant="secondary" disabled={chat.pending} onPress={() => void resume()} />
         </View>
       ) : null}
 

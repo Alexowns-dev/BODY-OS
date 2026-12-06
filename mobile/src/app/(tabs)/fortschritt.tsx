@@ -18,12 +18,14 @@ import {
   dayToTime,
   formatSigned,
   formatWeight,
+  GAP_DAYS,
   goalEtaRange,
   RANGES,
   rangeStart,
   ratePace,
   smoothTrend,
   weightNote,
+  weightPauseNote,
   weightStats,
   type Range,
 } from '@/domain/weight';
@@ -33,6 +35,9 @@ import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
 const BLUE = areas.progress.color;
+const DAY_MS = 86_400_000;
+/** Bis zu diesem Abstand zeigt die Messungsliste den Unterschied zur Messung davor. */
+const DIFF_MAX_MS = 14 * DAY_MS;
 const dayLabel = (t: number) => formatDayCompact(fromDayKey(new Date(t).toISOString().slice(0, 10)));
 
 export default function ProgressScreen() {
@@ -88,12 +93,14 @@ export default function ProgressScreen() {
             .slice(0, 3)
             .map((e, i, arr) => {
               const prev = arr[i + 1];
+              // Unterschied nur zu einer nahen Messung – nach Wochen Pause wäre „+4 kg“ ohne Zusammenhang irreführend.
+              const close = prev && new Date(e.measuredAt).getTime() - new Date(prev.measuredAt).getTime() <= DIFF_MAX_MS;
               return (
                 <View key={e.id} style={styles.row}>
                   <Text variant="body" style={{ flex: 1 }}>
                     {formatDayShort(new Date(e.measuredAt))}
                   </Text>
-                  {prev ? (
+                  {close ? (
                     <Text variant="caption" tone="faint" style={styles.tabular}>
                       {formatSigned(e.kg - prev.kg)}
                     </Text>
@@ -238,7 +245,7 @@ function WeightCard({
   const points = idx.map((i) => ({ t: dayToTime(daily[i].day), y: daily[i].kg }));
   const line = idx.map((i) => ({ t: dayToTime(daily[i].day), y: trend[i] }));
   const pace = ratePace(stats.perWeekPct);
-  const note = weightNote(daily, today);
+  const note = weightNote(daily, today) ?? weightPauseNote(daily);
   // Eine einzelne Messung ergibt keine Kurve – dann lieber ein ruhiger Satz statt eines verlorenen Punkts.
   const enough = daily.length >= 2;
 
@@ -263,7 +270,7 @@ function WeightCard({
         {pace ? pace.label : `Zuletzt gewogen am ${formatDayCompact(fromDayKey(stats.latest.day))}`}
       </Text>
       {note ? (
-        <View style={styles.note}>
+        <View style={[styles.note, { backgroundColor: areas.progress.soft }]}>
           <Icon name="scale" size={14} color={BLUE} />
           <Text variant="caption" tone="muted" style={{ flex: 1, lineHeight: 17 }}>
             {note}
@@ -291,6 +298,7 @@ function WeightCard({
               formatY={(v) => `${formatWeight(v)} kg`}
               formatT={dayLabel}
               animationKey={range}
+              gapMs={GAP_DAYS * DAY_MS}
             />
           ) : (
             <Text variant="callout" tone="muted" style={styles.chartEmpty} align="center">
@@ -342,9 +350,9 @@ function GoalTile({
   const left = Math.abs(trendKg - goal);
   return (
     <Stat
-      label={`Ziel ${formatWeight(goal)}`}
+      label={eta?.weeks === 0 ? `Ziel ${formatWeight(goal)}` : `Noch bis ${formatWeight(goal)}`}
       value={eta?.weeks === 0 ? 'Erreicht' : `${formatWeight(left)} kg`}
-      hint={eta ? (eta.weeks === 0 ? 'Stark.' : formatMonthRange(fromDayKey(eta.early), fromDayKey(eta.late))) : 'Tempo fehlt'}
+      hint={eta ? (eta.weeks === 0 ? 'Stark.' : formatMonthRange(fromDayKey(eta.early), fromDayKey(eta.late))) : 'Prognose folgt'}
       onPress={() => router.push({ pathname: '/profil', params: { bereich: 'ziel' } })}
     />
   );
@@ -387,7 +395,16 @@ function Stat({
 
 const styles = StyleSheet.create({
   buttons: { gap: space.sm, marginTop: space.xs },
-  note: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, marginTop: 2 },
+  note: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: space.sm,
+    marginTop: space.xs,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm + 2,
+    borderRadius: radius.field,
+    borderCurve: 'continuous',
+  },
   hero: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: space.sm },
   heroValue: { flexDirection: 'row', alignItems: 'baseline', gap: space.xs },
   pill: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6, marginBottom: 6 },

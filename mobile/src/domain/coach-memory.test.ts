@@ -122,6 +122,14 @@ describe('Wochen-Check-in', () => {
   it('formuliert die Nachricht an den Coach', () => {
     const msg = checkinMessage({ week: '2026-W49', day: '2026-12-06', sleep: 3, stress: 4, hunger: 2, motivation: 4, note: ' Viel Arbeit ' });
     assert.equal(msg, 'Wochen-Check-in KW 49: Schlaf 3/5, Stress 4/5, Hunger 2/5, Motivation 4/5. Notiz: Viel Arbeit');
+    // Alles freiwillig: ohne Einschätzung, mit gemessenem Schlaf statt Frage.
+    const lean = checkinMessage(
+      { week: '2026-W49', day: '2026-12-06', sleep: null, stress: null, hunger: null, motivation: 4, note: null },
+      'Schlaf laut Daten: Ø 7:10 an 5 Nächten',
+    );
+    assert.equal(lean, 'Wochen-Check-in KW 49: Motivation 4/5. Schlaf laut Daten: Ø 7:10 an 5 Nächten.');
+    const empty = checkinMessage({ week: '2026-W49', day: '2026-12-06', sleep: null, stress: null, hunger: null, motivation: null, note: 'Urlaub' });
+    assert.equal(empty, 'Wochen-Check-in KW 49: ohne Einschätzung. Notiz: Urlaub');
   });
 });
 

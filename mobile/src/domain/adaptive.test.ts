@@ -6,7 +6,7 @@ import { parseSummary, summariesText, transcriptForSummary } from './coach-ai.ts
 import { calibratedTdee, type TdeeEstimate } from './coach-insights.ts';
 import { computeTargets } from './nutrition.ts';
 import { adjustProgression, exerciseContext, suggestNext, type LoggedSet } from './training.ts';
-import { goalEtaRange, weightNote, type DayWeight } from './weight.ts';
+import { goalEtaRange, weightNote, weightPauseNote, type DayWeight } from './weight.ts';
 
 // Alle Werte sind erfundene Testwerte.
 const work = (weightKg: number, reps: number): LoggedSet => ({ weightKg, reps, setType: 'work', completed: true });
@@ -58,12 +58,32 @@ describe('Gewicht einordnen', () => {
   ];
 
   it('erklärt Sprünge als Wasser – nur bei deutlicher Abweichung', () => {
-    assert.match(weightNote(series(101.4), '2026-12-05') ?? '', /^Heute \+1,4 kg über deinem Trend – fast sicher Wasser/);
+    assert.match(weightNote(series(101.4), '2026-12-05') ?? '', /^Heute \+1,4 kg über deinem Trend – meist Wasser/);
     assert.match(weightNote(series(98.9), '2026-12-05') ?? '', /unter deinem Trend/);
     assert.equal(weightNote(series(100.3), '2026-12-05'), null);
     assert.match(weightNote(series(101.4), '2026-12-06') ?? '', /^Gestern/);
     assert.equal(weightNote(series(101.4), '2026-12-09'), null);
     assert.equal(weightNote(series(101.4).slice(-3), '2026-12-05'), null);
+  });
+
+  it('sagt nach einer Wiege-Pause nichts über Wasser', () => {
+    // Viele Messungen bis September, dann erst wieder im Dezember: Der Unterschied ist kein Wasser-Sprung.
+    const old = Array.from({ length: 10 }, (_, i) => ({ day: `2026-09-${String(15 + i).padStart(2, '0')}`, kg: 116 }));
+    assert.equal(weightNote([...old, { day: '2026-12-06', kg: 120 }], '2026-12-06'), null);
+    // Kurz vor der neuen Messung zwar eine, aber der neue Abschnitt hat noch zu wenig Verlauf.
+    assert.equal(weightNote([...old, { day: '2026-12-01', kg: 118 }, { day: '2026-12-06', kg: 120 }], '2026-12-06'), null);
+    // Letzte Messung davor mehr als eine Woche her.
+    const gap = [...series(100).slice(0, 7), { day: '2026-12-13', kg: 101.6 }];
+    assert.equal(weightNote(gap, '2026-12-13'), null);
+  });
+
+  it('sagt nach einer Pause ehrlich, dass der Trend neu beginnt', () => {
+    const old = Array.from({ length: 10 }, (_, i) => ({ day: `2026-09-${String(15 + i).padStart(2, '0')}`, kg: 116 }));
+    assert.match(weightPauseNote([...old, { day: '2026-12-06', kg: 120 }]) ?? '', /^Erste Messung nach 10 Wochen Pause/);
+    assert.match(weightPauseNote([...old, { day: '2026-12-01', kg: 118 }, { day: '2026-12-06', kg: 120 }]) ?? '', /^Neu gestartet/);
+    assert.equal(weightPauseNote(old), null);
+    const later = Array.from({ length: 6 }, (_, i) => ({ day: `2026-12-0${i + 1}`, kg: 120 }));
+    assert.equal(weightPauseNote([...old, ...later]), null);
   });
 
   it('nennt das Zieldatum als Spanne', () => {
