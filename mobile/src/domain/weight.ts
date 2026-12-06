@@ -1,7 +1,9 @@
 /**
  * Gewicht & Trend – reine Logik ohne Datenbank, mit Tests (weight.test.ts).
  *
- * Trend wie Happy Scale (siehe SPORTLERAKTE.md): exponentiell geglättet mit α ≈ 0,17.
+ * Trend wie Happy Scale (siehe SPORTLERAKTE.md): exponentiell geglättet mit α ≈ 0,17 pro Tag.
+ * Wer nicht täglich wiegt, bekommt pro Messung entsprechend mehr Gewicht (α über die Tage seit der letzten
+ * Messung) – sonst hinkt der Trend bei wöchentlichem Wiegen Wochen hinterher.
  * - Fürs Diagramm: vorwärts **und** rückwärts geglättet → ruhige Linie ohne Verzögerung.
  * - Für „heute“: nur vorwärts → der Wert ändert sich nicht rückwirkend.
  * Lange Lücken werden nicht überbrückt: Nach einer Pause beginnt der Trend neu.
@@ -56,10 +58,23 @@ function segments(points: readonly DayWeight[]): [number, number][] {
   return out;
 }
 
-function ema(values: readonly number[], alpha: number): number[] {
+/**
+ * Exponentielle Glättung mit Tagesbezug: Liegen zwischen zwei Messungen `g` Tage,
+ * zählt die neue Messung so viel wie `g` tägliche Schritte zusammen (1 − (1 − α)^g).
+ */
+function ema(values: readonly number[], gaps: readonly number[], alpha: number): number[] {
   const out: number[] = [];
-  for (const v of values) out.push(out.length === 0 ? v : out[out.length - 1] + alpha * (v - out[out.length - 1]));
+  values.forEach((v, i) => {
+    if (i === 0) return out.push(v);
+    const a = 1 - (1 - alpha) ** Math.max(1, gaps[i]);
+    out.push(out[i - 1] + a * (v - out[i - 1]));
+  });
   return out;
+}
+
+/** Tage seit der vorherigen Messung (erste: 1). */
+function dayGaps(points: readonly DayWeight[]): number[] {
+  return points.map((p, i) => (i === 0 ? 1 : daysBetween(points[i - 1].day, p.day)));
 }
 
 /**
@@ -101,7 +116,10 @@ export function checkWeight(kg: number, last: DayWeight | null, day: string): We
 /** Vorwärts-Trend (für „heute“ und Tempo). Gleiche Länge wie `points`. */
 export function forwardTrend(points: readonly DayWeight[], alpha = TREND_ALPHA): number[] {
   const out: number[] = [];
-  for (const [a, b] of segments(points)) out.push(...ema(dampOutliers(points.slice(a, b).map((p) => p.kg)), alpha));
+  for (const [a, b] of segments(points)) {
+    const seg = points.slice(a, b);
+    out.push(...ema(dampOutliers(seg.map((p) => p.kg)), dayGaps(seg), alpha));
+  }
   return out;
 }
 
@@ -109,8 +127,12 @@ export function forwardTrend(points: readonly DayWeight[], alpha = TREND_ALPHA):
 export function smoothTrend(points: readonly DayWeight[], alpha = TREND_ALPHA): number[] {
   const out: number[] = [];
   for (const [a, b] of segments(points)) {
-    const forward = ema(dampOutliers(points.slice(a, b).map((p) => p.kg)), alpha);
-    out.push(...ema(forward.reverse(), alpha).reverse());
+    const seg = points.slice(a, b);
+    const gaps = dayGaps(seg);
+    const forward = ema(dampOutliers(seg.map((p) => p.kg)), gaps, alpha);
+    // Rückwärts: der Abstand zur jeweils späteren Messung.
+    const backGaps = [1, ...gaps.slice(1).reverse()];
+    out.push(...ema(forward.reverse(), backGaps, alpha).reverse());
   }
   return out;
 }

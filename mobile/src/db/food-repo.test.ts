@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { blsFoods, searchBls } from '../domain/bls.ts';
 import { BASIC_FOODS } from '../domain/food-catalog.ts';
 import {
   addEstimatedEntry,
@@ -20,6 +21,8 @@ import {
   listEntries,
   nutritionByDay,
   recentFoods,
+  getFood,
+  saveBlsFood,
   saveFood,
   searchFoods,
   setFavorite,
@@ -86,6 +89,39 @@ describe('Lebensmittel', () => {
     assert.equal(a, b);
     assert.equal((await findFoodByBarcode(db, '400'))?.kind, 'off');
     await assert.rejects(saveFood(db, { ...draft, barcode: null, per100: { kcal: 100, protein: 80, carbs: 30, fat: 5 } }, 'custom'), /mehr als 100 g/);
+  });
+
+  it('erkennt einen Barcode mit und ohne führende Null (UPC-A = EAN-13 mit 0) – auch offline', async () => {
+    const db = await createTestDb();
+    const draft = { name: 'TEST Erdnussbutter', brand: null, barcode: '012345678905', per100: { kcal: 600, protein: 25, carbs: 15, fat: 50 }, portions: [], unit: 'g' as const };
+    const id = await saveFood(db, draft, 'off');
+    assert.equal((await findFoodByBarcode(db, '0012345678905'))?.id, id, 'als EAN-13 gescannt');
+    assert.equal((await findFoodByBarcode(db, '12345678905'))?.id, id);
+    assert.equal(await findFoodByBarcode(db, '112345678905'), null, 'andere Ziffern bleiben ein anderes Produkt');
+    assert.equal(await findFoodByBarcode(db, '0000'), null);
+    // Kein Doppel, wenn dasselbe Produkt in anderer Schreibweise nochmal gespeichert wird.
+    assert.equal(await saveFood(db, { ...draft, barcode: '0012345678905' }, 'off'), id);
+  });
+
+  it('übernimmt ein BLS-Lebensmittel erst beim Antippen – mit fester ID, ohne Doppel', async () => {
+    const db = await createTestDb();
+    const oats = searchBls('haferflocken', 1)[0];
+    assert.equal((await searchFoods(db, '', 500)).length, BASIC_FOODS.length, 'vorher nicht in der Liste');
+    const id = await saveBlsFood(db, oats);
+    assert.equal(id, `bls_${oats.code}`);
+    assert.equal(await saveBlsFood(db, oats), id, 'zweimal antippen = derselbe Eintrag');
+    const food = await getFood(db, id);
+    assert.ok(food);
+    assert.equal(food.kind, 'basic');
+    assert.equal(food.per100.kcal, oats.per100.kcal);
+    assert.equal(food.per100.fiber, oats.per100.fiber);
+    await addFoodEntry(db, { foodId: id, grams: 60, meal: 'breakfast', day: '2026-01-05' });
+    assert.equal((await dayTotals(db, '2026-01-05')).kcal, Math.round(oats.per100.kcal * 0.6));
+    assert.equal((await searchFoods(db, 'hafer flocken'))[0].id, id, 'danach in der eigenen Suche');
+    assert.ok((await searchFoods(db, 'haferflocken')).some((f) => f.id === id), 'auch zusammengeschrieben');
+    const juice = blsFoods().find((f) => f.name === 'Apfelsaft');
+    assert.ok(juice);
+    assert.equal((await getFood(db, await saveBlsFood(db, juice)))?.unit, 'ml');
   });
 
   it('Favoriten und zuletzt gegessen', async () => {

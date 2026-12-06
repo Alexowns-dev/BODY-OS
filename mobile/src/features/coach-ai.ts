@@ -99,6 +99,7 @@ import {
   type Checkin,
 } from '@/domain/coach-memory';
 import { healthSummaryText } from '@/domain/health';
+import { LABEL_PROMPT, LABEL_SYSTEM, LABEL_TOOL, LABEL_TOOL_NAME, parseLabelReading, type LabelReading } from '@/domain/label-reading';
 import { ACTIVITY_LEVELS, computeTargets, formatGram, formatKcal, sumNutrients, type Meal, type Per100 } from '@/domain/nutrition';
 import { addDays, weightStats } from '@/domain/weight';
 import { deleteApiKey, getApiKey, setApiKey } from '@/lib/api-key';
@@ -674,6 +675,52 @@ export async function summarizePending(db: Db): Promise<void> {
   } finally {
     summarizing = false;
   }
+}
+
+/**
+ * Nährwert-Foto: schickt nur dieses eine Foto (JPEG, Base64) an Claude – ohne deine Daten – und bekommt die Werte
+ * pro 100 g/ml zurück. Braucht den eingeschalteten Coach und zählt wie jede Anfrage aufs Monatslimit (ca. 0,5 Cent).
+ */
+export async function readNutritionLabel(jpegBase64: string): Promise<LabelReading> {
+  const s = getCoachAi();
+  if (!s.enabled) throw new CoachAiError('off');
+  const key = await getApiKey();
+  if (!key) throw new CoachAiError('nokey');
+  const month = monthKey(new Date());
+  if (budget(currentUsage(usageStore.get(), month), s.limitUsd).blocked) throw new CoachAiError('limit');
+  const body: Anthropic.MessageCreateParamsNonStreaming = {
+    // Zahlen genau ablesen ist die ganze Aufgabe – deshalb Sonnet statt Haiku.
+    model: AI_MODELS.sonnet.id,
+    max_tokens: 400,
+    system: LABEL_SYSTEM,
+    tools: [LABEL_TOOL],
+    tool_choice: { type: 'tool', name: LABEL_TOOL_NAME },
+    messages: [
+      {
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpegBase64 } },
+          { type: 'text', text: LABEL_PROMPT },
+        ],
+      },
+    ],
+  };
+  let res: Response;
+  try {
+    res = await request('/messages', key, { method: 'POST', body: JSON.stringify(body) });
+  } catch {
+    throw new CoachAiError('network');
+  }
+  if (!res.ok) {
+    const f = await failureInfo(res);
+    throw new CoachAiError(f.kind, f.detail);
+  }
+  const message = (await res.json()) as Anthropic.Message;
+  usageStore.set(addUsage(usageStore.get(), month, costUsd(message.model, message.usage)));
+  if (message.stop_reason === 'refusal') throw new CoachAiError('refusal');
+  const use = message.content.find((b) => b.type === 'tool_use' && b.name === LABEL_TOOL_NAME);
+  if (!use || use.type !== 'tool_use') throw new CoachAiError('other', `keine Werte (${message.stop_reason ?? '–'})`);
+  return parseLabelReading(use.input);
 }
 
 /** Langzeit-Teil des Datenpakets – geht bei jeder Frage mit, bleibt durch feste Grenzen klein. */

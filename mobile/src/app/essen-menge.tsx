@@ -6,7 +6,7 @@ import { MEAL_SHORT, isMeal } from '@/components/food/FoodItem';
 import { Button, IconButton, ModalHeader, Segmented, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { addFoodEntry, getFood, lastPortions, setFavorite, setFoodUnit, type Portion } from '@/db/food';
-import { forAmount, formatGram, formatKcal, mealForHour, type FoodUnit, type Meal } from '@/domain/nutrition';
+import { defaultPortion, forAmount, formatGram, formatKcal, mealForHour, type FoodUnit, type Meal } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
 import { dayParam } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
@@ -47,7 +47,8 @@ export default function FoodAmount() {
 
   // Gemerkte Menge: zuerst die von genau dieser Mahlzeit, sonst die letzte überhaupt.
   const remembered: Portion | null = data?.portions.byMeal[meal] ?? data?.portions.last ?? null;
-  const fallback: Portion = food.portions[0] ? { grams: food.portions[0].grams, label: food.portions[0].label } : { grams: 100, label: null };
+  const first = defaultPortion(food.portions, food.unit);
+  const fallback: Portion = first ? { grams: first.grams, label: first.label } : { grams: 100, label: null };
   const preset = remembered ?? fallback;
   const text = amount ?? formatGram(preset.grams);
   const grams = parseDecimal(text);

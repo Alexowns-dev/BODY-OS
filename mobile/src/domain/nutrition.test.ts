@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 
 import {
   computeTargets,
+  defaultPortion,
   kcalShare,
   forAmount,
   mealForHour,
@@ -167,6 +168,33 @@ describe('Open Food Facts', () => {
   it('verwirft Produkte ohne Kalorien oder Namen', () => {
     assert.equal(parseOffProduct({ product_name: 'x', nutriments: {} }), null);
     assert.equal(parseOffProduct({ nutriments: { 'energy-kcal_100g': 100 } }), null);
+  });
+
+  it('Startmenge: nie eine große ganze Packung, kleine Becher und Dosen schon', () => {
+    const pack = (grams: number) => ({ label: `Ganze Packung (${grams} g)`, grams });
+    assert.equal(defaultPortion([pack(400)], 'g'), null, '400-g-Glas → 100 g');
+    assert.equal(defaultPortion([pack(150)], 'g')?.grams, 150, 'Joghurtbecher');
+    assert.equal(defaultPortion([pack(1000), { label: '1 Portion (30 g)', grams: 30 }], 'g')?.grams, 30);
+    assert.equal(defaultPortion([{ label: 'Ganze Packung (330 ml)', grams: 330 }], 'ml')?.grams, 330, 'Dose');
+    assert.equal(defaultPortion([], 'g'), null);
+  });
+
+  it('verwirft unmögliche Nährwerte aus der offenen Datenbank (Tippfehler dort)', () => {
+    const p = (n: Record<string, number | string>) => parseOffProduct({ product_name: 'TEST Riegel', nutriments: n });
+    assert.equal(p({ 'energy-kcal_100g': 1650 }), null, 'kJ als kcal eingetragen');
+    assert.equal(p({ 'energy-kcal_100g': 400, proteins_100g: 120 }), null);
+    assert.equal(p({ 'energy-kcal_100g': 400, proteins_100g: 40, carbs_100g: 0, carbohydrates_100g: 50, fat_100g: 20 }), null);
+    assert.equal(p({ 'energy-kcal_100g': -5 }), null, 'negativ = keine Angabe');
+    // Grenzfälle, die stimmen: reines Öl, Wasser/Cola Zero mit 0 kcal, Werte als Text mit Komma.
+    assert.equal(p({ 'energy-kcal_100g': 900, fat_100g: 100 })?.per100.fat, 100);
+    assert.equal(p({ 'energy-kcal_100g': 0 })?.per100.kcal, 0);
+    assert.deepEqual(p({ 'energy-kcal_100g': '52,5', proteins_100g: '0,3', fiber_100g: 250 })?.per100, {
+      kcal: 52.5,
+      protein: 0.3,
+      carbs: 0,
+      fat: 0,
+      fiber: null,
+    });
   });
   it('Makroziele: manuelle Werte haben Vorrang, Abweichung wird gezeigt statt versteckt', () => {
     const base = {

@@ -204,13 +204,15 @@ export const CALIBRATE_MAX_STEP = 250;
 
 /**
  * Neuer Verbrauchswert für die Zielberechnung, wenn der gemessene deutlich vom bisherigen abweicht.
- * Bewegt sich höchstens 250 kcal pro Schritt, damit ein Ausreißer-Monat nicht alles umwirft.
+ * Geht pro Schritt die Hälfte des Unterschieds, höchstens 250 kcal: Jede Messung schwankt (Wasser,
+ * vergessene Einträge) – in halben Schritten mitteln sich die Wochen, statt dem Rauschen hinterherzulaufen.
+ * Simuliert über ein Jahr (long-run.test.ts): nach etwa 3 Wochen eingelernt, danach deutlich ruhiger.
  */
 export function calibratedTdee(estimate: TdeeEstimate, currentTdee: number): number | null {
   if (!estimate.ok) return null;
   const diff = estimate.kcal - currentTdee;
   if (Math.abs(diff) < CALIBRATE_MIN_KCAL) return null;
-  const step = Math.max(-CALIBRATE_MAX_STEP, Math.min(CALIBRATE_MAX_STEP, diff));
+  const step = Math.max(-CALIBRATE_MAX_STEP, Math.min(CALIBRATE_MAX_STEP, diff / 2));
   return Math.round((currentTdee + step) / 10) * 10;
 }
 
@@ -231,7 +233,7 @@ export type CalorieSuggestion = {
 
 export function calorieSuggestionText(s: CalorieSuggestion): string {
   const was = s.basis === 'formel' ? 'geschätzt waren' : 'zuletzt angesetzt waren';
-  const capped = s.newTdee !== s.measuredKcal ? ` Ich gehe in Etappen vor (höchstens ${CALIBRATE_MAX_STEP} kcal pro Woche).` : '';
+  const capped = s.newTdee !== s.measuredKcal ? ` Ich gehe in Etappen vor (je die Hälfte des Unterschieds, höchstens ${CALIBRATE_MAX_STEP} kcal pro Woche).` : '';
   return (
     `Gemessen verbrauchst du ca. ${formatKcal(s.measuredKcal)} kcal am Tag (${s.loggedDays} Tage Essen, Trend ${formatSigned(s.trendChangeKg)} kg in 4 Wochen) – ` +
     `${was} ${formatKcal(s.currentTdee)} kcal.${capped}`

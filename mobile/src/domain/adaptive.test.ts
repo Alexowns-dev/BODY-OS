@@ -98,11 +98,11 @@ describe('Gewicht einordnen', () => {
 describe('Kalorienziel nachjustieren', () => {
   const est = (kcal: number): TdeeEstimate => ({ ok: true, kcal, loggedDays: 24, windowDays: 28, trendChangeKg: -0.4, confidence: 'hoch' });
 
-  it('schlägt erst ab 100 kcal Abweichung vor und geht in Etappen', () => {
+  it('schlägt erst ab 100 kcal Abweichung vor und geht in halben Etappen (höchstens 250 kcal)', () => {
     assert.equal(calibratedTdee(est(2950), 2900), null);
-    assert.equal(calibratedTdee(est(2700), 2900), 2700);
+    assert.equal(calibratedTdee(est(2700), 2900), 2800);
     assert.equal(calibratedTdee(est(2400), 2900), 2650);
-    assert.equal(calibratedTdee(est(3300), 2900), 3150);
+    assert.equal(calibratedTdee(est(3300), 2900), 3100);
     assert.equal(calibratedTdee({ ok: false, reason: 'x' }, 2900), null);
   });
 

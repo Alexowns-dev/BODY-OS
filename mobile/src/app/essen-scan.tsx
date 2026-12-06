@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, IconButton, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { findFoodByBarcode, refreshFoodUnit, saveFood } from '@/db/food';
+import { coachReady, useCoachAi } from '@/features/coach-ai';
 import { fetchOffProduct } from '@/features/open-food-facts';
 import { haptic } from '@/lib/haptics';
 import { closeModal } from '@/lib/navigation';
@@ -27,6 +28,7 @@ export default function FoodScan() {
   const [status, setStatus] = useState<Status>({ kind: 'scanning' });
   const [manual, setManual] = useState('');
   const busy = useRef(false);
+  const ai = useCoachAi();
 
   const lookup = async (raw: string) => {
     const code = raw.replace(/\D/g, '');
@@ -59,6 +61,20 @@ export default function FoodScan() {
   const retry = () => {
     busy.current = false;
     setStatus({ kind: 'scanning' });
+  };
+
+  // Nicht gefunden: mit KI-Coach zuerst das Nährwert-Foto (schneller als abtippen), sonst selbst anlegen.
+  const createButtons = (code: string) => {
+    const go = (pathname: '/essen-etikett' | '/essen-schnell') =>
+      router.replace({ pathname, params: { meal: params.meal, day: params.day, mode: 'custom', barcode: code } });
+    return coachReady(ai) ? (
+      <>
+        <Button title="Nährwerte abfotografieren" icon="camera" onPress={() => go('/essen-etikett')} />
+        <Button title="Selbst eintragen" variant="secondary" onPress={() => go('/essen-schnell')} />
+      </>
+    ) : (
+      <Button title="Selbst anlegen" onPress={() => go('/essen-schnell')} />
+    );
   };
 
   const granted = permission?.granted === true;
@@ -99,22 +115,8 @@ export default function FoodScan() {
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={[styles.panel, { paddingBottom: insets.bottom + space.lg }]}>
-          {permission && !granted ? (
-            <>
-              <Text variant="headline">Kamera für den Barcode</Text>
-              <Text variant="callout" tone="muted">
-                BODY OS braucht die Kamera nur zum Scannen. Es werden keine Fotos gespeichert.
-              </Text>
-              {permission.canAskAgain ? (
-                <Button title="Kamera erlauben" onPress={requestPermission} />
-              ) : (
-                <Text variant="callout" tone="warn">
-                  Bitte in den iPhone-Einstellungen unter BODY OS bzw. Expo Go die Kamera erlauben.
-                </Text>
-              )}
-              {manualInput}
-            </>
-          ) : status.kind === 'looking' ? (
+          {/* Erst das Ergebnis der Suche – auch ohne Kamera (Nummer eingetippt), sonst bliebe die Seite stumm. */}
+          {status.kind === 'looking' ? (
             <View style={styles.row}>
               <ActivityIndicator color={areas.food.color} />
               <Text variant="callout">Suche {status.code} …</Text>
@@ -123,17 +125,10 @@ export default function FoodScan() {
             <>
               <Text variant="headline">Produkt nicht gefunden</Text>
               <Text variant="callout" tone="muted">
-                {status.code} ist noch nicht in der offenen Datenbank. Leg es einmal an – beim nächsten Scan ist es da.
+                {status.code} fehlt in der offenen Datenbank oder hat dort keine brauchbaren Nährwerte. Leg es einmal an – beim
+                nächsten Scan ist es da.
               </Text>
-              <Button
-                title="Selbst anlegen"
-                onPress={() =>
-                  router.replace({
-                    pathname: '/essen-schnell',
-                    params: { meal: params.meal, day: params.day, mode: 'custom', barcode: status.code },
-                  })
-                }
-              />
+              {createButtons(status.code)}
               <Button title="Nochmal scannen" variant="secondary" onPress={retry} />
             </>
           ) : status.kind === 'error' ? (
@@ -154,6 +149,21 @@ export default function FoodScan() {
                 }
               />
               <Button title="Nochmal versuchen" variant="secondary" onPress={retry} />
+            </>
+          ) : permission && !granted ? (
+            <>
+              <Text variant="headline">Kamera für den Barcode</Text>
+              <Text variant="callout" tone="muted">
+                BODY OS braucht die Kamera nur zum Scannen. Es werden keine Fotos gespeichert.
+              </Text>
+              {permission.canAskAgain ? (
+                <Button title="Kamera erlauben" onPress={requestPermission} />
+              ) : (
+                <Text variant="callout" tone="warn">
+                  Bitte in den iPhone-Einstellungen unter BODY OS bzw. Expo Go die Kamera erlauben.
+                </Text>
+              )}
+              {manualInput}
             </>
           ) : (
             <>

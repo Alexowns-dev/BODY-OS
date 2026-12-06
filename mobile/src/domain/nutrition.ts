@@ -256,6 +256,18 @@ export function formatAmount(value: number, unit: FoodUnit): string {
   return `${formatGram(value)} ${unit}`;
 }
 
+/** Größte ganze Packung (fest), die noch als Startmenge taugt – z. B. Joghurtbecher oder Riegel. */
+const WHOLE_PACK_DEFAULT_MAX_G = 250;
+
+/**
+ * Startmenge beim Eintragen: die erste Portion – aber nie eine große ganze Packung (z. B. 400-g-Glas Nutella
+ * = über 2.000 kcal mit einem schnellen Tipp). Getränke bis 0,5 l bleiben (Dose/Flasche trinkt man meist ganz).
+ * null = keine passende Portion → 100 g/ml.
+ */
+export function defaultPortion<P extends { label: string; grams: number }>(portions: readonly P[], unit: FoodUnit): P | null {
+  return portions.find((p) => !(unit === 'g' && p.label.startsWith('Ganze Packung') && p.grams > WHOLE_PACK_DEFAULT_MAX_G)) ?? null;
+}
+
 /** Passt die Einheit in einer Portionsbezeichnung an: „1 Portion (125 g)“ → „1 Portion (125 ml)“. */
 export function relabelPortion(label: string, unit: FoodUnit): string {
   return label.replace(/\((\d[\d.,]*)\s*(g|ml)\)$/, `($1 ${unit})`);
@@ -305,7 +317,7 @@ function cleanBrand(brands: unknown): string | null {
 
 /**
  * Produkt aus Open Food Facts (Suche oder Barcode) → Entwurf.
- * null, wenn Name oder Kalorien fehlen – lieber nichts als falsche Werte.
+ * null, wenn Name oder Kalorien fehlen oder die Werte unmöglich sind – lieber nichts als falsche Werte.
  */
 export function parseOffProduct(p: Record<string, unknown>): FoodDraft | null {
   const name = [p.product_name_de, p.product_name, p.generic_name_de].find(
@@ -318,6 +330,12 @@ export function parseOffProduct(p: Record<string, unknown>): FoodDraft | null {
     kcal = kj === null ? null : Math.round(kj / 4.184);
   }
   if (!name || kcal === null) return null;
+  const protein = num(n['proteins_100g']) ?? 0;
+  const carbs = num(n['carbohydrates_100g']) ?? 0;
+  const fat = num(n['fat_100g']) ?? 0;
+  // Offene Datenbank, offene Fehler: kJ als kcal eingetragen oder Werte über 100 g pro 100 g.
+  // Lieber „nicht gefunden“ (dann selbst anlegen) als falsche Zahlen im Tagebuch.
+  if (kcal > 950 || protein > 100 || carbs > 100 || fat > 100 || protein + carbs + fat > 101) return null;
 
   const unit = offUnit(p);
   const ok = (v: number | null): v is number => v !== null && v > 0 && v <= 2000;
@@ -337,10 +355,14 @@ export function parseOffProduct(p: Record<string, unknown>): FoodDraft | null {
     barcode: typeof p.code === 'string' && p.code !== '' ? p.code : null,
     per100: {
       kcal,
-      protein: num(n['proteins_100g']) ?? 0,
-      carbs: num(n['carbohydrates_100g']) ?? 0,
-      fat: num(n['fat_100g']) ?? 0,
-      fiber: num(n['fiber_100g']),
+      protein,
+      carbs,
+      fat,
+      // Ballaststoffe nur, wenn plausibel – sonst lieber unbekannt.
+      fiber: (() => {
+        const f = num(n['fiber_100g']);
+        return f !== null && f <= 100 ? f : null;
+      })(),
     },
     portions,
     unit,

@@ -41,6 +41,7 @@ export const icons = {
   play: { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' },
   list: { ios: 'list.bullet', android: 'list', web: 'list' },
   barcode: { ios: 'barcode.viewfinder', android: 'barcode_scanner', web: 'barcode_scanner' },
+  camera: { ios: 'camera.fill', android: 'photo_camera', web: 'photo_camera' },
   star: { ios: 'star', android: 'star_outline', web: 'star_outline' },
   starFill: { ios: 'star.fill', android: 'star', web: 'star' },
   bolt: { ios: 'bolt.fill', android: 'bolt', web: 'bolt' },

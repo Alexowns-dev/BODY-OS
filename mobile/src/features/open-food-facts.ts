@@ -15,8 +15,10 @@ const FIELDS = [
   'serving_quantity,serving_quantity_unit,serving_size,quantity,product_quantity,product_quantity_unit,nutrition_data_per,categories_tags',
 ].join(',');
 
-async function getJson(url: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
+async function getJson(url: string, signal?: AbortSignal): Promise<Record<string, unknown> | null> {
   const res = await fetch(url, { headers: HEADERS, signal });
+  // 404 = Produkt unbekannt – das ist eine Antwort, kein Verbindungsproblem.
+  if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Open Food Facts antwortet nicht (${res.status}).`);
   return (await res.json()) as Record<string, unknown>;
 }
@@ -25,6 +27,7 @@ async function getJson(url: string, signal?: AbortSignal): Promise<Record<string
 export async function searchOff(query: string, signal?: AbortSignal): Promise<FoodDraft[]> {
   const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(query)}&langs=de&page_size=25&fields=${FIELDS}`;
   const json = await getJson(url, signal);
+  if (!json) return [];
   const hits = Array.isArray(json.hits) ? (json.hits as Record<string, unknown>[]) : [];
   return hits.map(parseOffProduct).filter((d): d is FoodDraft => d !== null);
 }
@@ -34,7 +37,7 @@ export async function fetchOffProduct(barcode: string, signal?: AbortSignal): Pr
   const clean = barcode.replace(/\D/g, '');
   if (clean.length < 6) return null;
   const json = await getJson(`https://world.openfoodfacts.org/api/v2/product/${clean}?fields=${FIELDS}`, signal);
-  if (json.status !== 1 || typeof json.product !== 'object' || json.product === null) return null;
+  if (!json || json.status !== 1 || typeof json.product !== 'object' || json.product === null) return null;
   const draft = parseOffProduct(json.product as Record<string, unknown>);
   return draft ? { ...draft, barcode: draft.barcode ?? clean } : null;
 }

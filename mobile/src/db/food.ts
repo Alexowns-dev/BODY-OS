@@ -1,3 +1,4 @@
+import { blsDraft, blsFoodId, type BlsFood } from '../domain/bls.ts';
 import type { DayNutrition } from '../domain/insight.ts';
 import {
   forAmount,
@@ -108,7 +109,9 @@ export async function searchFoods(db: Db, query: string, limit = 30): Promise<Fo
   return rows
     .map((r) => {
       const name = normalize(`${r.name} ${r.brand ?? ''}`);
-      if (!words.every((w) => name.includes(w))) return null;
+      // Auch zusammengeschrieben: „hahnchenbrust“ findet „Hähnchen Brust, gegrillt“.
+      const compact = name.replace(/[^a-z0-9]/g, '');
+      if (!words.every((w) => name.includes(w) || compact.includes(w))) return null;
       const prefix = words.some((w) => name.startsWith(w) || name.includes(` ${w}`)) ? 1 : 0;
       return { r, score: r.favorite * 100 + Math.min(r.uses, 50) * 2 + prefix * 10 };
     })
@@ -202,10 +205,16 @@ export async function getFood(db: Db, id: string): Promise<Food | null> {
   return row ? toFood(row) : null;
 }
 
+/**
+ * Sucht ein gespeichertes Produkt per Barcode. Führende Nullen zählen nicht: Dasselbe Produkt kommt je nach
+ * Scanner als UPC-A (12 Stellen) oder als EAN-13 mit vorangestellter 0 – beides ist derselbe Code.
+ */
 export async function findFoodByBarcode(db: Db, barcode: string): Promise<Food | null> {
+  const key = barcode.replace(/\D/g, '').replace(/^0+/, '');
+  if (!key) return null;
   const row = await db.getFirstAsync<FoodRow>(
-    `SELECT ${FOOD_COLUMNS} FROM foods f WHERE f.barcode = ? AND f.user_id = ? AND f.deleted_at IS NULL`,
-    [barcode, LOCAL_USER_ID],
+    `SELECT ${FOOD_COLUMNS} FROM foods f WHERE ltrim(f.barcode, '0') = ? AND f.user_id = ? AND f.deleted_at IS NULL`,
+    [key, LOCAL_USER_ID],
   );
   return row ? toFood(row) : null;
 }
@@ -221,7 +230,7 @@ function validatePer100(p: Per100) {
 }
 
 /** Speichert ein Lebensmittel (Open Food Facts oder eigenes). Barcode-Produkte werden nur einmal angelegt. */
-export async function saveFood(db: Db, draft: FoodDraft, origin: 'off' | 'custom'): Promise<string> {
+export async function saveFood(db: Db, draft: FoodDraft, origin: 'off' | 'custom' | 'label_photo'): Promise<string> {
   if (draft.name.trim().length < 2) throw new Error('Bitte einen Namen eingeben.');
   validatePer100(draft.per100);
   if (draft.barcode) {
@@ -246,6 +255,32 @@ export async function saveFood(db: Db, draft: FoodDraft, origin: 'off' | 'custom
       JSON.stringify(draft.portions),
       draft.unit,
       origin,
+    ],
+  );
+  return id;
+}
+
+/**
+ * Lebensmittel aus dem Bundeslebensmittelschlüssel in die eigene Liste übernehmen – erst beim Antippen,
+ * mit fester ID pro BLS-Code (kein Doppel, frühere Einträge bleiben verknüpft). Zählt wie ein Grundnahrungsmittel.
+ */
+export async function saveBlsFood(db: Db, food: BlsFood): Promise<string> {
+  const draft = blsDraft(food);
+  validatePer100(draft.per100);
+  const id = blsFoodId(food.code);
+  await db.runAsync(
+    `INSERT OR IGNORE INTO foods (id, user_id, source, name, kcal_100, protein_100, carbs_100, fat_100, fiber_100, portions, unit, origin)
+     VALUES (?, ?, 'seed', ?, ?, ?, ?, ?, ?, '[]', ?, 'custom')`,
+    [
+      id,
+      LOCAL_USER_ID,
+      draft.name,
+      draft.per100.kcal,
+      draft.per100.protein,
+      draft.per100.carbs,
+      draft.per100.fat,
+      draft.per100.fiber ?? null,
+      draft.unit,
     ],
   );
   return id;

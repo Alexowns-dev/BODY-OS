@@ -5,7 +5,8 @@ import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'reac
 import { FoodItem, MEAL_SHORT, isMeal } from '@/components/food/FoodItem';
 import { Icon, ModalHeader, PressableScale, Segmented, Text, type IconName } from '@/components/ui';
 import { useDb } from '@/db';
-import { addFoodEntry, favoriteFoods, foodsForMeal, saveFood, searchFoods, type Food } from '@/db/food';
+import { addFoodEntry, favoriteFoods, foodsForMeal, saveBlsFood, saveFood, searchFoods, type Food } from '@/db/food';
+import { BLS_SOURCE, blsFoodId, searchBls, type BlsFood } from '@/domain/bls';
 import { forAmount, formatGram, mealForHour, type FoodDraft, type Meal } from '@/domain/nutrition';
 import { searchOff } from '@/features/open-food-facts';
 import { dayParam } from '@/lib/date';
@@ -17,7 +18,10 @@ const FOOD = areas.food;
 
 type Off = { state: 'idle' } | { state: 'loading' } | { state: 'done'; items: FoodDraft[] } | { state: 'error'; message: string };
 
-/** Lebensmittel finden: zuletzt gegessen, Favoriten, Grundnahrungsmittel – und Marken über Open Food Facts. */
+/**
+ * Lebensmittel finden: zuletzt gegessen, Favoriten, deine Lebensmittel – dazu rund 7.100 Lebensmittel und Gerichte
+ * aus dem Bundeslebensmittelschlüssel (offline) und Marken über Open Food Facts.
+ */
 export default function FoodSearch() {
   const db = useDb();
   const params = useLocalSearchParams<{ meal?: string; day?: string }>();
@@ -47,6 +51,9 @@ export default function FoodSearch() {
     };
   }, `${q}|${meal}`);
 
+  // Bundeslebensmittelschlüssel: liegt in der App, also sofort beim Tippen – ohne was schon in deiner Liste steht.
+  const bls = q.length >= 2 ? searchBls(q, 25).filter((b) => !data?.local.some((f) => f.id === blsFoodId(b.code))) : [];
+
   // Marken & Fertigprodukte: erst nach kurzer Tipp-Pause suchen, alte Anfragen abbrechen.
   useEffect(() => {
     if (q.length < 3) return;
@@ -69,6 +76,15 @@ export default function FoodSearch() {
   const openOff = async (draft: FoodDraft) => {
     try {
       open(await saveFood(db, draft, 'off'));
+    } catch (e) {
+      haptic.error();
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const openBls = async (food: BlsFood) => {
+    try {
+      open(await saveBlsFood(db, food));
     } catch (e) {
       haptic.error();
       setError(e instanceof Error ? e.message : String(e));
@@ -174,6 +190,25 @@ export default function FoodSearch() {
           <Section title={q ? 'Deine Lebensmittel' : 'Grundnahrungsmittel'}>{data.local.map(row)}</Section>
         ) : null}
 
+        {bls.length ? (
+          <Section title="Lebensmittel & Gerichte">
+            {bls.map((b) => {
+              // „Hähnchen Brust, ohne Haut, gegrillt“: vorne der Name, darunter die Zubereitung – so wird nichts Wichtiges abgeschnitten.
+              const [head, ...rest] = b.name.split(', ');
+              return (
+                <FoodItem
+                  key={b.code}
+                  name={head}
+                  sub={rest.join(', ')}
+                  kcal={b.per100.kcal}
+                  kcalHint={`kcal/100 ${b.unit}`}
+                  onPress={() => openBls(b)}
+                />
+              );
+            })}
+          </Section>
+        ) : null}
+
         {showOff ? (
           <Section title="Marken & Produkte">
             {off.state === 'loading' || off.state === 'idle' ? (
@@ -200,14 +235,19 @@ export default function FoodSearch() {
           </Section>
         ) : null}
 
-        {q && q.length < 3 && !data?.local.length ? (
+        {q && q.length < 3 && !data?.local.length && !bls.length ? (
           <Text variant="callout" tone="muted" style={styles.hint}>
             Weiter tippen für Marken und Produkte …
           </Text>
         ) : null}
-        {showOff && off.state === 'done' ? (
+        {bls.length || (showOff && off.state === 'done') ? (
           <Text variant="caption" tone="faint" style={styles.hint}>
-            Produktdaten: Open Food Facts (offene Datenbank, Werte ohne Gewähr).
+            {[
+              bls.length ? `Lebensmittel & Gerichte: ${BLS_SOURCE}, gerundet.` : null,
+              showOff && off.state === 'done' ? 'Produktdaten: Open Food Facts (offene Datenbank, Werte ohne Gewähr).' : null,
+            ]
+              .filter(Boolean)
+              .join(' ')}
           </Text>
         ) : null}
       </ScrollView>

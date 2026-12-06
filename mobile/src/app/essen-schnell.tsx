@@ -6,8 +6,10 @@ import { MEAL_SHORT, isMeal } from '@/components/food/FoodItem';
 import { Button, ModalHeader, Segmented, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { addQuickEntry, saveFood } from '@/db/food';
+import type { LabelReading } from '@/domain/label-reading';
 import { formatGram, mealForHour, type FoodUnit, type Meal } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
+import { coachReady, useCoachAi } from '@/features/coach-ai';
 import { dayParam } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { closeAllModals } from '@/lib/navigation';
@@ -16,26 +18,47 @@ import { areas, colors, radius, space, touch } from '@/theme/tokens';
 const FOOD = areas.food;
 type Mode = 'quick' | 'custom';
 
+type Read = Extract<LabelReading, { ok: true }>;
+
+/** Vom Nährwert-Foto mitgegebene Werte (JSON im Link) – alles andere wird ignoriert. */
+function readParam(raw: string | undefined): Read | null {
+  if (!raw) return null;
+  try {
+    const r = JSON.parse(raw) as Read;
+    return r && r.ok === true && typeof r.per100?.kcal === 'number' ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 13.5 → „13,5“ fürs Eingabefeld. */
+const field = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n).replace('.', ','));
+
 /**
  * „Schnell“: nur Kalorien (+ Protein), wenn du auswärts isst und schätzen musst.
  * „Eigenes“: Lebensmittel mit Nährwerten pro 100 g anlegen (z. B. von der Packung) – danach immer in der Suche.
+ * Vom Nährwert-Foto kommend ist alles vorausgefüllt; gespeichert wird erst, wenn du es bestätigst.
  */
 export default function QuickAdd() {
   const db = useDb();
-  const params = useLocalSearchParams<{ meal?: string; day?: string; mode?: string; barcode?: string; name?: string }>();
+  const params = useLocalSearchParams<{ meal?: string; day?: string; mode?: string; barcode?: string; name?: string; label?: string }>();
   const day = dayParam(params.day);
-  const [mode, setMode] = useState<Mode>(params.mode === 'custom' ? 'custom' : 'quick');
+  const ai = useCoachAi();
+  const [read] = useState(() => readParam(params.label));
+  const [mode, setMode] = useState<Mode>(params.mode === 'custom' || read ? 'custom' : 'quick');
   const [meal, setMeal] = useState<Meal>(isMeal(params.meal) ? params.meal : mealForHour(new Date().getHours()));
+  const readPortion = read?.portions.find((p) => p.label.startsWith('1 Portion'));
   const [f, setF] = useState({
-    name: params.name ?? '',
-    brand: '',
-    kcal: '',
-    protein: '',
-    carbs: '',
-    fat: '',
-    portion: '',
+    name: read?.name ?? params.name ?? '',
+    brand: read?.brand ?? '',
+    kcal: field(read?.per100.kcal),
+    protein: field(read?.per100.protein),
+    carbs: field(read?.per100.carbs),
+    fat: field(read?.per100.fat),
+    fiber: field(read?.per100.fiber),
+    portion: field(readPortion?.grams),
   });
-  const [unit, setUnit] = useState<FoodUnit>('g');
+  const [unit, setUnit] = useState<FoodUnit>(read?.unit ?? 'g');
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<typeof f>) => {
     setError(null);
@@ -56,18 +79,26 @@ export default function QuickAdd() {
       }
       const [protein, carbs, fat] = [num(f.protein), num(f.carbs), num(f.fat)];
       if (protein === null || carbs === null || fat === null) throw new Error('Bitte gültige Zahlen eingeben.');
+      const fiber = f.fiber.trim() ? parseDecimal(f.fiber) : null;
+      if (f.fiber.trim() && fiber === null) throw new Error('Bitte gültige Zahlen eingeben.');
       const portion = f.portion.trim() ? parseDecimal(f.portion) : null;
+      // Vom Foto: die ganze Packung als zweite Menge mitnehmen (Einheit wie jetzt gewählt).
+      const pack = read?.portions.find((p) => p.label.startsWith('Ganze Packung') && p.grams !== portion);
+      const portions = [
+        ...(portion && portion > 0 ? [{ label: `1 Portion (${formatGram(portion)} ${unit})`, grams: portion }] : []),
+        ...(pack ? [{ label: `Ganze Packung (${formatGram(pack.grams)} ${unit})`, grams: pack.grams }] : []),
+      ];
       const foodId = await saveFood(
         db,
         {
           name: f.name,
           brand: f.brand.trim() || null,
           barcode: params.barcode ?? null,
-          per100: { kcal, protein, carbs, fat },
-          portions: portion && portion > 0 ? [{ label: `1 Portion (${formatGram(portion)} ${unit})`, grams: portion }] : [],
+          per100: { kcal, protein, carbs, fat, fiber },
+          portions,
           unit,
         },
-        'custom',
+        read ? 'label_photo' : 'custom',
       );
       haptic.success();
       router.replace({ pathname: '/essen-menge', params: { foodId, meal, day } });
@@ -86,7 +117,35 @@ export default function QuickAdd() {
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets>
       <ModalHeader title={quick ? 'Schnelleintrag' : 'Eigenes Lebensmittel'} />
-      {params.barcode ? null : (
+      {read ? (
+        <View style={styles.readNote}>
+          <Text variant="callout" style={{ fontWeight: '600' }}>
+            Vom Foto abgelesen
+          </Text>
+          <Text variant="caption" tone="muted">
+            Bitte kurz mit der Packung vergleichen – die Werte gelten pro 100 {read.unit}.
+          </Text>
+          {read.warning ? (
+            <Text variant="caption" tone="warn">
+              {read.warning}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+      {!quick && !read && coachReady(ai) ? (
+        <Button
+          title="Nährwerte abfotografieren"
+          icon="camera"
+          variant="secondary"
+          onPress={() =>
+            router.replace({
+              pathname: '/essen-etikett',
+              params: { meal, day, barcode: params.barcode, name: f.name.trim() || undefined },
+            })
+          }
+        />
+      ) : null}
+      {params.barcode || read ? null : (
         <Segmented
           options={[
             { value: 'quick', label: 'Nur Kalorien' },
@@ -141,7 +200,10 @@ export default function QuickAdd() {
             <Field label="Kohlenhydrate" unit="g" value={f.carbs} onChange={(carbs) => set({ carbs })} placeholder="0" />
             <Field label="Fett" unit="g" value={f.fat} onChange={(fat) => set({ fat })} placeholder="0" />
           </View>
-          <Field label="Portion (optional)" unit={unit} value={f.portion} onChange={(portion) => set({ portion })} placeholder="z. B. 45" />
+          <View style={styles.row}>
+            <Field label="Ballaststoffe (optional)" unit="g" value={f.fiber} onChange={(fiber) => set({ fiber })} placeholder="–" />
+            <Field label="Portion (optional)" unit={unit} value={f.portion} onChange={(portion) => set({ portion })} placeholder="z. B. 45" />
+          </View>
         </>
       ) : (
         <Text variant="caption" tone="muted">
@@ -203,6 +265,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.lg, gap: space.md, paddingBottom: 64 },
   row: { flexDirection: 'row', gap: space.sm },
+  readNote: { gap: 4, padding: space.md, borderRadius: radius.field, backgroundColor: FOOD.soft },
   field: { flex: 1, gap: 4 },
   inputRow: {
     flexDirection: 'row',
