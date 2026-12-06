@@ -134,9 +134,11 @@ function WeightHero({ daily, stats, today }: { daily: Daily; stats: Stats | null
           </Text>
         </View>
         {stats.perWeekKg !== null ? (
-          <Text variant="callout" align="center" style={{ color: BLUE, fontWeight: '600' }}>
-            {formatSigned(stats.perWeekKg)} kg pro Woche
-          </Text>
+          <View style={[styles.pacePill, { backgroundColor: areas.progress.soft }]}>
+            <Text variant="callout" style={{ color: BLUE, fontWeight: '600' }}>
+              {formatSigned(stats.perWeekKg)} kg pro Woche
+            </Text>
+          </View>
         ) : null}
         <Text variant="caption" tone="muted" align="center" style={styles.heroText}>
           {pace ? pace.label : `Zuletzt gewogen am ${formatDayCompact(fromDayKey(stats.latest.day))} · Tempo ab etwa einer Woche`}
@@ -388,9 +390,11 @@ function StrengthRow({ s }: { s: StrengthSummary }) {
           {formatKg(Math.round(s.lastE1rm))} kg
         </Text>
         {s.sessions > 1 ? (
-          <Text variant="caption" style={{ color: pct > 0 ? colors.accent : colors.textMuted }}>
-            {pct === 0 ? '± 0 %' : `${pct > 0 ? '+' : '−'}${Math.abs(pct)} %`}
-          </Text>
+          <View style={[styles.changePill, { backgroundColor: pct > 0 ? colors.accentSoft : colors.surface2 }]}>
+            <Text variant="caption" style={{ color: pct > 0 ? colors.accent : colors.textMuted, fontWeight: '600' }}>
+              {pct === 0 ? '± 0 %' : `${pct > 0 ? '+' : '−'}${Math.abs(pct)} %`}
+            </Text>
+          </View>
         ) : (
           <Text variant="caption" tone="faint">
             Start
@@ -465,8 +469,10 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     backgroundColor: colors.accentSoft,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(63, 214, 138, 0.28)',
+    borderColor: 'rgba(63, 214, 138, 0.4)',
   },
+  pacePill: { paddingHorizontal: space.md, paddingVertical: 3, borderRadius: radius.pill, marginTop: 2 },
+  changePill: { paddingHorizontal: 7, paddingVertical: 1, borderRadius: radius.pill },
   addButtonPressed: { backgroundColor: 'rgba(63, 214, 138, 0.22)' },
   addLabel: { color: colors.accent, fontWeight: '600' },
   note: {

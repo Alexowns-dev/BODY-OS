@@ -10,7 +10,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { Text } from '@/components/ui/Text';
-import { colors, radius, space } from '@/theme/tokens';
+import { areas, colors, radius, space, type Area } from '@/theme/tokens';
 
 /**
  * Nur für die Browser-Vorschau während der Entwicklung: imitiert die iOS-Tableiste.
@@ -23,16 +23,16 @@ export default function TabsLayoutWeb() {
       <TabList asChild>
         <Bar>
           <TabTrigger name="index" href="/" asChild>
-            <TabButton icon="today" label="Heute" />
+            <TabButton icon="today" label="Heute" area="today" />
           </TabTrigger>
           <TabTrigger name="training" href="/training" asChild>
-            <TabButton icon="training" label="Training" />
+            <TabButton icon="training" label="Training" area="training" />
           </TabTrigger>
           <TabTrigger name="essen" href="/essen" asChild>
-            <TabButton icon="food" label="Essen" />
+            <TabButton icon="food" label="Essen" area="food" />
           </TabTrigger>
           <TabTrigger name="fortschritt" href="/fortschritt" asChild>
-            <TabButton icon="progress" label="Fortschritt" />
+            <TabButton icon="progress" label="Fortschritt" area="progress" />
           </TabTrigger>
         </Bar>
       </TabList>
@@ -48,11 +48,13 @@ function TabButton({
   isFocused,
   icon,
   label,
+  area,
   // Der Slot-Ref ist für eine View typisiert, nicht für Pressable – wird hier nicht gebraucht.
   ref: _ref,
   ...props
-}: TabTriggerSlotProps & { icon: IconName; label: string }) {
-  const color = isFocused ? colors.accent : colors.textMuted;
+}: TabTriggerSlotProps & { icon: IconName; label: string; area: Area }) {
+  // Wie auf dem iPhone: der aktive Tab in der Farbe seines Bereichs.
+  const color = isFocused ? areas[area].color : colors.textMuted;
   return (
     <Pressable {...props} style={styles.button}>
       <Icon name={icon} size={22} color={color} />

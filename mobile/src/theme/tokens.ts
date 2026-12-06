@@ -5,6 +5,13 @@
 
 export type Scheme = 'dark';
 
+/** Hex-Farbe (#RRGGBB) mit Deckkraft – z. B. für leicht eingefärbte Ring-Spuren. Andere Formate bleiben unverändert. */
+export function withAlpha(color: string, alpha: number): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (!m) return color;
+  return `rgba(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}, ${alpha})`;
+}
+
 /** Früher Hell/Dunkel – BODY OS ist jetzt bewusst nur dunkel. Bleibt für SVG/Symbole als Durchreiche. */
 export function resolveColor(color: string, _scheme?: Scheme): string {
   return color;
@@ -24,7 +31,7 @@ export const colors = {
   glassPressed: 'rgba(255, 255, 255, 0.085)',
   glassBorder: 'rgba(255, 255, 255, 0.08)',
   /** Oberkante etwas heller – wirkt wie Lichtkante bei Glas. */
-  glassEdge: 'rgba(255, 255, 255, 0.14)',
+  glassEdge: 'rgba(255, 255, 255, 0.17)',
   border: 'rgba(255, 255, 255, 0.07)',
   /** Trennlinien in Listen und Karten – etwas deutlicher als Ränder. */
   separator: 'rgba(255, 255, 255, 0.11)',

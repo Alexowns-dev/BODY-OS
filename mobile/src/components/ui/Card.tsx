@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { haptic } from '@/lib/haptics';
 import { areas, colors, radius, space, type Area } from '@/theme/tokens';
@@ -20,13 +21,16 @@ type Props = {
   onPress?: () => void;
   /** Langes Drücken, z. B. „Heute“ anpassen. */
   onLongPress?: () => void;
+  /** Hauch der Bereichsfarbe oben rechts – nur für besondere Karten (z. B. Coach). */
+  glow?: boolean;
   style?: StyleProp<ViewStyle>;
 };
 
-export function Card({ children, label, icon, area, onPress, onLongPress, style }: Props) {
+export function Card({ children, label, icon, area, onPress, onLongPress, glow, style }: Props) {
   const tint = area ? areas[area] : null;
   const content = (
     <>
+      {glow && tint ? <CornerGlow color={tint.color} /> : null}
       {label ? (
         <View style={styles.header}>
           {icon === 'coach' ? (
@@ -46,7 +50,7 @@ export function Card({ children, label, icon, area, onPress, onLongPress, style 
     </>
   );
 
-  if (!onPress && !onLongPress) return <View style={[styles.card, style]}>{content}</View>;
+  if (!onPress && !onLongPress) return <View style={[styles.card, glow && styles.clip, style]}>{content}</View>;
 
   return (
     <PressableScale
@@ -73,14 +77,35 @@ export function Card({ children, label, icon, area, onPress, onLongPress, style 
       delayLongPress={450}
       // Nur zum langen Drücken: kaum sichtbares Nachgeben statt Antipp-Gefühl.
       scaleTo={onPress ? undefined : 0.99}
-      style={[styles.card, style]}
+      style={[styles.card, glow && styles.clip, style]}
       pressedStyle={onPress ? styles.pressed : undefined}>
       {content}
     </PressableScale>
   );
 }
 
+/** Weicher Farbschein in der Ecke – liegt hinter dem Inhalt und fängt keine Berührungen ab. */
+function CornerGlow({ color }: { color: string }) {
+  // Eindeutige ID – im Browser teilen sich alle SVGs einen Namensraum.
+  const id = `card-glow-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  return (
+    <View style={styles.glow} pointerEvents="none">
+      <Svg width="100%" height="100%">
+        <Defs>
+          <RadialGradient id={id} cx="50%" cy="50%" r="50%">
+            <Stop offset="0" stopColor={color} stopOpacity={0.16} />
+            <Stop offset="1" stopColor={color} stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill={`url(#${id})`} />
+      </Svg>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  clip: { overflow: 'hidden' },
+  glow: { position: 'absolute', top: -70, right: -50, width: 200, height: 160 },
   card: {
     // Dezentes Glas wie im Training-Tab: der Hintergrund-Schein scheint leicht durch.
     backgroundColor: colors.glass,

@@ -1,14 +1,24 @@
+import { usePathname } from 'expo-router';
 import { NativeTabs } from 'expo-router/native-tabs';
 
 import { icons } from '@/components/ui/Icon';
-import { colors } from '@/theme/tokens';
+import { areas, colors } from '@/theme/tokens';
 import { useResolveColor } from '@/theme/use-color';
+
+/** Der aktive Tab leuchtet in der Farbe seines Bereichs – passend zum Schimmer oben auf der Seite. */
+function tabTint(pathname: string): string {
+  if (pathname.startsWith('/training')) return areas.training.color;
+  if (pathname.startsWith('/essen')) return areas.food.color;
+  if (pathname.startsWith('/fortschritt')) return areas.progress.color;
+  return colors.accent;
+}
 
 /** Native iOS-Tableiste. Web-Vorschau: siehe _layout.web.tsx. */
 export default function TabsLayout() {
   const r = useResolveColor();
+  const pathname = usePathname();
   return (
-    <NativeTabs tintColor={r(colors.accent)} labelStyle={{ color: r(colors.textMuted) }}>
+    <NativeTabs tintColor={r(tabTint(pathname))} labelStyle={{ color: r(colors.textMuted) }}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Heute</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={icons.today.ios} md={icons.today.android} />

@@ -13,7 +13,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 
-import { colors } from '@/theme/tokens';
+import { withAlpha } from '@/theme/tokens';
 import { useResolveColor } from '@/theme/use-color';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -24,6 +24,7 @@ const ANIMATE = Platform.OS !== 'web';
 export type Ring = {
   progress: number;
   color: string;
+  /** Unausgefüllter Teil – ohne Angabe ein Hauch der Ringfarbe. */
   track?: string;
   /** Ziel heute erreicht – der Ring leuchtet einmal kurz auf. */
   celebrate?: boolean;
@@ -107,7 +108,7 @@ function RingArc({
   glow: SharedValue<number>;
 }) {
   const r = useResolveColor();
-  const ring = { ...raw, color: r(raw.color), track: r(raw.track ?? colors.track) };
+  const ring = { ...raw, color: r(raw.color), track: r(raw.track ?? withAlpha(raw.color, 0.15)) };
   const circumference = 2 * Math.PI * radius;
   const target = Math.max(0, Math.min(1, ring.progress));
   const props = useAnimatedProps(() => {

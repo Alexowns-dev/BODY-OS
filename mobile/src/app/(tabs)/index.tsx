@@ -28,7 +28,7 @@ import { formatDayLong, formatDayShort, formatMonthRange, fromDayKey, toDayKey }
 import { haptic } from '@/lib/haptics';
 import { kv } from '@/lib/kv';
 import { useLoad } from '@/lib/use-load';
-import { areas, colors, radius, space } from '@/theme/tokens';
+import { areas, colors, radius, space, withAlpha } from '@/theme/tokens';
 
 /** Farbe je Kennzahl – gleiche Farbe in Ring, Legende und Essen-Tab. */
 const TONE: Record<RingView['tone'], string> = { ...RING_COLOR, over: colors.warn };
@@ -270,7 +270,6 @@ function Legend({ view }: { view: RingView }) {
         router.push(HREF[view.metric]);
       }}
       style={({ pressed }) => [styles.legendRow, pressed && { opacity: 0.6 }]}>
-      <View style={[styles.legendBar, { backgroundColor: TONE[view.tone] }, view.missing && { opacity: 0.35 }]} />
       <View style={{ flex: 1 }}>
         <Text variant="metricSmall" numberOfLines={1} tone={view.missing ? 'faint' : 'default'}>
           {view.value}
@@ -284,6 +283,15 @@ function Legend({ view }: { view: RingView }) {
         <Text variant="caption" tone="muted" numberOfLines={1}>
           {view.label}
         </Text>
+        {/* Dünner Balken in Ringfarbe: der Stand auf einen Blick, auch ohne den Ring zu lesen. */}
+        <View style={[styles.legendTrack, { backgroundColor: withAlpha(TONE[view.tone], 0.15) }]}>
+          <View
+            style={[
+              styles.legendFill,
+              { backgroundColor: TONE[view.tone], width: `${Math.round(Math.max(0, Math.min(1, view.progress)) * 100)}%` },
+            ]}
+          />
+        </View>
       </View>
     </Pressable>
   );
@@ -292,7 +300,7 @@ function Legend({ view }: { view: RingView }) {
 /** Begrüßung plus ein Wochenmuster – die Tageszahlen stehen schon in den Ringen darüber. */
 function BriefCard({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
   return (
-    <Card label="Coach" icon="coach" area="coach" onPress={() => router.push('/coach')} onLongPress={onEdit}>
+    <Card label="Coach" icon="coach" area="coach" glow onPress={() => router.push('/coach')} onLongPress={onEdit}>
       <Text variant="headline">{d.greeting}</Text>
       <Text variant="callout" style={styles.insight}>
         {d.insight.text}
@@ -330,14 +338,17 @@ function NextSession({ session, onEdit }: { session: PlanSessionInfo; onEdit: ()
             {session.exerciseNames.length} Übungen · ca. {session.minutes} Min
           </Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${session.name} starten`}
-          hitSlop={8}
-          onPress={start}
-          style={({ pressed }) => [styles.play, pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] }]}>
-          <Icon name="play" size={18} color={colors.onAccent} />
-        </Pressable>
+        {/* Zarter grüner Hof: die Hauptaktion der Karte, ohne lauter zu werden. */}
+        <View style={styles.playHalo}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${session.name} starten`}
+            hitSlop={8}
+            onPress={start}
+            style={({ pressed }) => [styles.play, pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] }]}>
+            <Icon name="play" size={18} color={colors.onAccent} />
+          </Pressable>
+        </View>
       </View>
     </Card>
   );
@@ -432,10 +443,12 @@ const styles = StyleSheet.create({
   },
   legend: { flex: 1, gap: space.md },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  legendBar: { width: 3, height: 32, borderRadius: 2 },
+  legendTrack: { height: 3, borderRadius: 2, marginTop: 5, overflow: 'hidden' },
+  legendFill: { height: 3, borderRadius: 2 },
   // Punkt sitzt mittig auf der ersten Textzeile (Zeilenhöhe 20 → 7 px Abstand bei 6 px Punkt).
   insight: { color: colors.textMuted, lineHeight: 21 },
   sessionRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  playHalo: { padding: 4, borderRadius: radius.pill, backgroundColor: colors.accentSoft },
   play: {
     width: 44,
     height: 44,
