@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Button, ModalHeader, Segmented, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { addWeight, dayToMeasuredAt, latestWeight } from '@/db/weights';
+import { saveWeightToHealth } from '@/features/health';
 import { parseDecimal } from '@/domain/training';
 import { addDays, checkWeight, formatSigned, formatWeight, type WeightCheck } from '@/domain/weight';
 import { haptic } from '@/lib/haptics';
@@ -40,7 +41,8 @@ export default function WeightEntry() {
         return;
       }
       const measuredAt = when === 'heute' ? nowIso() : dayToMeasuredAt(day);
-      await addWeight(db, value, measuredAt);
+      const id = await addWeight(db, value, measuredAt);
+      void saveWeightToHealth(db, id);
       haptic.success();
       closeModal();
     } catch (e) {

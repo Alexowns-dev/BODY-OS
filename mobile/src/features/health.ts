@@ -1,7 +1,9 @@
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 import type { Db } from '@/db';
 import { importHealthDays, type HealthImport } from '@/db/health';
+import { getWeight, importHealthWeights, setWeightHealthUuid } from '@/db/weights';
 import { nightsFromSamples } from '@/domain/health';
 import { addDays } from '@/domain/weight';
 import { fromDayKey, toDayKey } from '@/lib/date';
@@ -9,7 +11,8 @@ import { fromDayKey, toDayKey } from '@/lib/date';
 import { getHealthSettings, setHealthSettings } from './health-settings';
 
 /**
- * Apple Health: liest Schlaf (mit Phasen), Schritte, aktive Kalorien, Ruhepuls und HRV – nur lesen, nie schreiben.
+ * Apple Health: liest Schlaf (mit Phasen), Schritte, aktive Kalorien, Ruhepuls, HRV und Gewicht (z. B. von einer Waage).
+ * Schreibt nur eins: dein in BODY OS eingetragenes Gewicht – damit es auch andere Apps sehen.
  * Läuft nur in der echten iPhone-App (nicht in Expo Go, nicht im Web). Alles bleibt lokal in der App-Datenbank.
  */
 
@@ -21,7 +24,11 @@ const READ = [
   'HKQuantityTypeIdentifierActiveEnergyBurned',
   'HKQuantityTypeIdentifierRestingHeartRate',
   'HKQuantityTypeIdentifierHeartRateVariabilitySDNN',
+  'HKQuantityTypeIdentifierBodyMass',
 ] as const;
+const WRITE = ['HKQuantityTypeIdentifierBodyMass'] as const;
+const AUTH = { toRead: READ, toShare: WRITE };
+const OWN_BUNDLE = Constants.expoConfig?.ios?.bundleIdentifier ?? 'de.bodyos.app';
 
 /** Beim ersten Verbinden so weit zurück; danach nur die letzten Tage (Watch-Daten kommen oft verspätet). */
 const FIRST_IMPORT_DAYS = 365;
@@ -53,7 +60,7 @@ export function healthSupported(): boolean {
 export async function connectHealth(db: Db): Promise<SyncResult> {
   const hk = healthKit();
   if (!hk) throw new Error('Apple Health gibt es nur in der iPhone-App.');
-  await hk.requestAuthorization({ toRead: READ });
+  await hk.requestAuthorization(AUTH);
   setHealthSettings({ enabled: true });
   return syncHealth(db, { force: true });
 }
@@ -86,9 +93,12 @@ async function doSync(db: Db, { force = false, now = new Date() }: { force?: boo
   if (!hk || !settings.enabled) return { status: 'skipped' };
   if (!force && settings.lastSyncAt && now.getTime() - Date.parse(settings.lastSyncAt) < MIN_GAP_MS) return { status: 'skipped' };
 
-  // Noch nie gefragt (z. B. nach Wiederherstellen auf neuem iPhone): nicht abfragen, sonst stürzt HealthKit ab.
-  const status = await hk.getRequestStatusForAuthorization({ toRead: READ });
-  if (status === 1 /* shouldRequest */) return { status: 'permission' };
+  // Neue Werte seit dem letzten Verbinden (z. B. nach einem App-Update): einmal nachfragen.
+  // Ohne Nachfrage abfragen ließe HealthKit abstürzen.
+  if ((await hk.getRequestStatusForAuthorization(AUTH)) === 1 /* shouldRequest */) {
+    await hk.requestAuthorization(AUTH);
+    if ((await hk.getRequestStatusForAuthorization(AUTH)) === 1) return { status: 'permission' };
+  }
 
   const today = toDayKey(now);
   const span = settings.lastSyncAt ? RECENT_DAYS : FIRST_IMPORT_DAYS;
@@ -153,7 +163,51 @@ async function doSync(db: Db, { force = false, now = new Date() }: { force?: boo
     };
   }
 
-  const changed = await importHealthDays(db, [...days.values()]);
+  // Gewicht von Waagen und anderen Apps – was BODY OS selbst eingetragen hat, kennt es schon.
+  const weights = await hk.queryQuantitySamples('HKQuantityTypeIdentifierBodyMass', {
+    limit: 0,
+    unit: 'kg',
+    filter: { date: { startDate: from, endDate: now } },
+  });
+  const newWeights = await importHealthWeights(
+    db,
+    weights
+      .filter((w) => w.sourceRevision?.source?.bundleIdentifier !== OWN_BUNDLE)
+      .map((w) => ({ uuid: w.uuid, measuredAt: w.startDate.toISOString(), kg: w.quantity })),
+  );
+
+  const changed = (await importHealthDays(db, [...days.values()])) + newWeights;
   setHealthSettings({ lastSyncAt: now.toISOString() });
   return { status: 'ok', days: changed };
+}
+
+/**
+ * Trägt eine in BODY OS eingegebene Messung in Apple Health ein (nur wenn verbunden). Fehler bleiben still –
+ * z. B. wenn du das Schreiben in der Health-App nicht erlaubt hast; in BODY OS ist die Messung trotzdem gespeichert.
+ */
+export async function saveWeightToHealth(db: Db, weightId: string): Promise<void> {
+  const hk = healthKit();
+  if (!hk || !getHealthSettings().enabled) return;
+  try {
+    const w = await getWeight(db, weightId);
+    if (!w || w.healthUuid || w.source !== 'manual') return;
+    const at = new Date(w.measuredAt);
+    const sample = await hk.saveQuantitySample('HKQuantityTypeIdentifierBodyMass', 'kg', w.kg, at, at);
+    if (sample?.uuid) await setWeightHealthUuid(db, weightId, sample.uuid);
+  } catch {
+    // Kein Schreibrecht oder Health gerade nicht erreichbar.
+  }
+}
+
+/** Löscht die zugehörige Messung in Apple Health – geht nur bei Messungen, die BODY OS selbst eingetragen hat. */
+export async function deleteWeightFromHealth(db: Db, weightId: string): Promise<void> {
+  const hk = healthKit();
+  if (!hk || !getHealthSettings().enabled) return;
+  try {
+    const w = await getWeight(db, weightId);
+    if (!w?.healthUuid || w.source !== 'manual') return;
+    await hk.deleteObjects('HKQuantityTypeIdentifierBodyMass', { uuid: w.healthUuid });
+  } catch {
+    // Nicht kritisch.
+  }
 }

@@ -5,6 +5,7 @@ import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { Sheet, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { deleteWeight, listWeights, type WeightEntry } from '@/db/weights';
+import { deleteWeightFromHealth } from '@/features/health';
 import { formatSigned, formatWeight } from '@/domain/weight';
 import { formatDayShort, formatTime } from '@/lib/date';
 import { useLoad } from '@/lib/use-load';
@@ -71,7 +72,10 @@ export default function WeightHistory() {
             label: 'Messung löschen',
             tone: 'danger',
             onPress: async () => {
-              if (selected) await deleteWeight(db, selected.id);
+              if (selected) {
+                await deleteWeight(db, selected.id);
+                void deleteWeightFromHealth(db, selected.id);
+              }
               setSelected(null);
               reload();
             },

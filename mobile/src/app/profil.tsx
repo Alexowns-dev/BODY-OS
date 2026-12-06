@@ -13,6 +13,7 @@ import { ACTIVITY_LEVELS, computeTargets, formatKcal, type ActivityLevel, type S
 import { parseDecimal } from '@/domain/training';
 import { formatWeight } from '@/domain/weight';
 import { resetMeasuredTdee } from '@/features/coach-ai';
+import { saveWeightToHealth } from '@/features/health';
 import { loadTargets } from '@/features/targets';
 import { haptic } from '@/lib/haptics';
 import { closeModal } from '@/lib/navigation';
@@ -183,7 +184,7 @@ export default function ProfileScreen() {
       await updateProfile(db, patch);
       // Erstes Gewicht direkt hier – sonst wäre der Weg über „Wiegen“ nötig.
       const kg = opt(f.weight);
-      if (show('du') && !data.weightKg && kg !== null) await addWeight(db, kg);
+      if (show('du') && !data.weightKg && kg !== null) void saveWeightToHealth(db, await addWeight(db, kg));
       haptic.success();
       closeModal();
     } catch (e) {

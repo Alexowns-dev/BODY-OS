@@ -435,7 +435,13 @@ UPDATE health_daily SET sleep_manual = 1 WHERE sleep_minutes IS NOT NULL;
 ALTER TABLE profile ADD COLUMN steps_goal INTEGER CHECK (steps_goal BETWEEN 1000 AND 40000);
 `;
 
-export const migrations: readonly string[] = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11];
+/** v12: Gewicht ↔ Apple Health – Kennung der Health-Messung (eingetragen oder von der Waage übernommen). */
+const v12 = `
+ALTER TABLE body_weights ADD COLUMN health_uuid TEXT;
+CREATE INDEX idx_body_weights_health ON body_weights (health_uuid);
+`;
+
+export const migrations: readonly string[] = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12];
 
 export const LATEST_VERSION = migrations.length;
 

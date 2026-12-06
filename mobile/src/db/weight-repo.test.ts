@@ -6,7 +6,17 @@ import { healthCsv } from './csv-export.ts';
 import { getSleep, getSleepDetail, getSteps, healthDays, importHealthDays, setSleep } from './health.ts';
 import { EMPTY_PROFILE, getProfile, updateProfile } from './profile.ts';
 import { createTestDb } from './test-db.ts';
-import { addWeight, dayToMeasuredAt, deleteWeight, importWeights, listWeights, toDaily } from './weights.ts';
+import {
+  addWeight,
+  dayToMeasuredAt,
+  deleteWeight,
+  getWeight,
+  importHealthWeights,
+  importWeights,
+  listWeights,
+  setWeightHealthUuid,
+  toDaily,
+} from './weights.ts';
 
 // Erfundene Testwerte – keine echten Messungen.
 describe('Gewichte', () => {
@@ -124,5 +134,33 @@ describe('Apple Health', () => {
     const db = await createTestDb();
     assert.equal(await importHealthDays(db, [{ day: '2026-12-04', steps: null }]), 0);
     assert.deepEqual(await healthDays(db, '2026-12-01', '2026-12-05'), []);
+  });
+});
+
+describe('Gewicht aus Apple Health', () => {
+  // Erfundene Testwerte.
+  it('übernimmt Waagen-Messungen ohne Doppelungen', async () => {
+    const db = await createTestDb();
+    const own = await addWeight(db, 90, '2026-12-04T06:00:00.000Z');
+    await setWeightHealthUuid(db, own, 'HK-OWN');
+    const list = [
+      { uuid: 'HK-OWN', measuredAt: '2026-12-04T06:00:00.000Z', kg: 90 },
+      { uuid: 'HK-TIPP', measuredAt: '2026-12-04T06:05:00.000Z', kg: 90.05 },
+      { uuid: 'HK-SCALE', measuredAt: '2026-12-05T06:10:00.000Z', kg: 89.6 },
+    ];
+    assert.equal(await importHealthWeights(db, list), 1);
+    assert.equal(await importHealthWeights(db, list), 0);
+    const all = await listWeights(db);
+    assert.deepEqual(all.map((w) => [w.kg, w.source]), [[90, 'manual'], [89.6, 'healthkit']]);
+    assert.equal((await getWeight(db, own))?.healthUuid, 'HK-OWN');
+  });
+
+  it('holt eine in BODY OS gelöschte Messung nicht zurück', async () => {
+    const db = await createTestDb();
+    await importHealthWeights(db, [{ uuid: 'HK-1', measuredAt: '2026-12-05T06:00:00.000Z', kg: 88 }]);
+    const [w] = await listWeights(db);
+    await deleteWeight(db, w.id);
+    assert.equal(await importHealthWeights(db, [{ uuid: 'HK-1', measuredAt: '2026-12-05T06:00:00.000Z', kg: 88 }]), 0);
+    assert.equal((await listWeights(db)).length, 0);
   });
 });

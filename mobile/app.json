@@ -58,8 +58,8 @@
       [
         "@kingstinct/react-native-healthkit",
         {
-          "NSHealthShareUsageDescription": "BODY OS liest Schlaf, Schritte, aktive Kalorien, Ruhepuls und HRV, um dir Erholung und Alltag neben Training und Ernährung zu zeigen. Die Daten bleiben auf deinem iPhone – außer du gibst sie für Fragen an den KI-Coach frei.",
-          "NSHealthUpdateUsageDescription": "BODY OS liest deine Werte aus Apple Health nur und schreibt nichts hinein.",
+          "NSHealthShareUsageDescription": "BODY OS liest Schlaf, Schritte, aktive Kalorien, Ruhepuls, HRV und Gewicht, um dir Erholung und Alltag neben Training und Ernährung zu zeigen. Die Daten bleiben auf deinem iPhone – außer du gibst sie für Fragen an den KI-Coach frei.",
+          "NSHealthUpdateUsageDescription": "BODY OS trägt dein Gewicht in Apple Health ein, wenn du dich in BODY OS wiegst – so sehen es auch andere Apps.",
           "background": false
         }
       ]

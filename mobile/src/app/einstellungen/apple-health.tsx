@@ -15,6 +15,7 @@ const READS: { icon: IconName; color: string; label: string; detail: string }[] 
   { icon: 'steps', color: areas.today.color, label: 'Schritte', detail: 'pro Tag' },
   { icon: 'flame', color: areas.food.color, label: 'Aktive Kalorien', detail: 'pro Tag' },
   { icon: 'heart', color: colors.danger, label: 'Ruhepuls & HRV', detail: 'von der Apple Watch – zeigen, wie erholt du bist' },
+  { icon: 'scale', color: areas.progress.color, label: 'Gewicht', detail: 'Messungen deiner Waage kommen herein, deine Eingaben gehen hinaus' },
 ];
 
 type Note = { tone: 'accent' | 'danger' | 'muted'; text: string } | null;
@@ -68,8 +69,8 @@ function AppleHealth() {
           <Icon name="heart" size={26} color={colors.danger} />
         </View>
         <Text variant="callout" tone="muted" align="center">
-          BODY OS liest deine Werte aus Apple Health – von iPhone und Apple Watch. Es schreibt nichts hinein. Die Daten bleiben auf
-          diesem iPhone; der KI-Coach sieht sie nur, wenn du „Gesundheit“ in seinen Einstellungen freigibst.
+          BODY OS liest deine Werte aus Apple Health – von iPhone, Apple Watch und Waage. Hinein schreibt es nur dein Gewicht, das
+          du in BODY OS einträgst. Die Daten bleiben auf diesem iPhone; der KI-Coach sieht sie nur, wenn du sie freigibst.
         </Text>
       </View>
 
