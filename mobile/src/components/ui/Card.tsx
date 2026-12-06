@@ -18,10 +18,12 @@ type Props = {
   area?: Area;
   /** Macht die ganze Karte antippbar (progressive Offenlegung: Details erst auf Wunsch). */
   onPress?: () => void;
+  /** Langes Drücken, z. B. „Heute“ anpassen. */
+  onLongPress?: () => void;
   style?: StyleProp<ViewStyle>;
 };
 
-export function Card({ children, label, icon, area, onPress, style }: Props) {
+export function Card({ children, label, icon, area, onPress, onLongPress, style }: Props) {
   const tint = area ? areas[area] : null;
   const content = (
     <>
@@ -44,17 +46,35 @@ export function Card({ children, label, icon, area, onPress, style }: Props) {
     </>
   );
 
-  if (!onPress) return <View style={[styles.card, style]}>{content}</View>;
+  if (!onPress && !onLongPress) return <View style={[styles.card, style]}>{content}</View>;
 
   return (
     <PressableScale
-      accessibilityRole="button"
-      onPress={() => {
-        haptic.select();
-        onPress();
-      }}
+      accessibilityRole={onPress ? 'button' : undefined}
+      // Nur langes Drücken: Die Karte selbst bleibt für VoiceOver unsichtbar, damit Knöpfe darin erreichbar bleiben.
+      accessible={onPress ? undefined : false}
+      accessibilityActions={onPress && onLongPress ? [{ name: 'longpress', label: 'Karten anpassen' }] : undefined}
+      onAccessibilityAction={
+        onLongPress
+          ? (e) => {
+              if (e.nativeEvent.actionName === 'longpress') onLongPress();
+            }
+          : undefined
+      }
+      onPress={
+        onPress
+          ? () => {
+              haptic.select();
+              onPress();
+            }
+          : undefined
+      }
+      onLongPress={onLongPress}
+      delayLongPress={450}
+      // Nur zum langen Drücken: kaum sichtbares Nachgeben statt Antipp-Gefühl.
+      scaleTo={onPress ? undefined : 0.99}
       style={[styles.card, style]}
-      pressedStyle={styles.pressed}>
+      pressedStyle={onPress ? styles.pressed : undefined}>
       {content}
     </PressableScale>
   );

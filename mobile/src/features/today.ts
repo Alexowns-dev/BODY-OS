@@ -1,19 +1,24 @@
 import type { Db } from '@/db';
 import { listEntries, nutritionByDay } from '@/db/food';
-import { getSleep, getSteps } from '@/db/health';
+import { getSleep, getSteps, healthDays } from '@/db/health';
 import { getPlan, type PlanSessionInfo } from '@/db/plan';
+import { listSupplements, type Supplement } from '@/db/supplements';
+import { watchDataFor } from '@/db/watch';
 import { listWeights, toDaily } from '@/db/weights';
-import { getActiveWorkoutId, workoutDays } from '@/db/workouts';
+import { getActiveWorkoutId, listWorkouts, workoutDays, type WorkoutSummary } from '@/db/workouts';
 import { greeting } from '@/domain/brief';
 import { weeklyInsight, type Insight } from '@/domain/insight';
 import { comebackProgress, weekStart, type Comeback } from '@/domain/comeback';
-import { sumNutrients, type Nutrients, type Targets } from '@/domain/nutrition';
+import { healthAverages } from '@/domain/health';
+import { MEALS, sumNutrients, type Meal, type Nutrients, type Targets } from '@/domain/nutrition';
 import { addDays, goalEtaRange, smoothTrend, weightNote, weightStats } from '@/domain/weight';
 import { toDayKey } from '@/lib/date';
 
 import { loadTargets } from './targets';
 
 export type TodayData = {
+  /** Tag, für den geladen wurde – Abhaken gilt genau diesem Tag, auch kurz nach Mitternacht. */
+  day: string;
   greeting: string;
   /** Wochenmuster für die Coach-Kachel – bewusst keine Tageszahlen, die zeigen die Ringe. */
   insight: Insight;
@@ -41,12 +46,21 @@ export type TodayData = {
   /** Schritte heute (null = keine Daten aus Apple Health). */
   steps: number | null;
   stepsGoal: number;
+  /** Kalorien und Anzahl Einträge je Mahlzeit heute (Karte „Mahlzeiten“). */
+  meals: Record<Meal, { kcal: number; count: number }>;
+  /** Supplements mit Einnahme heute (Karte „Supplements“). */
+  supplements: Supplement[];
+  /** Letztes abgeschlossenes Training, mit Ø Puls, wenn eine Watch lief. */
+  lastWorkout: (WorkoutSummary & { hrAvg: number | null }) | null;
+  /** Ruhepuls und HRV als Schnitt der letzten 7 Tage (null = keine Daten). */
+  restingHr7: number | null;
+  hrv7: number | null;
 };
 
 /** Alles, was „Heute“ braucht – in einem Rutsch, damit der Screen nicht stückweise aufploppt. */
 export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
   const today = toDayKey(now);
-  const [weights, entries, workouts, activeWorkoutId, t, sleepMinutes, week, steps] = await Promise.all([
+  const [weights, entries, workouts, activeWorkoutId, t, sleepMinutes, week, steps, supplements, recent, health] = await Promise.all([
     listWeights(db),
     listEntries(db, today),
     workoutDays(db, 400),
@@ -55,8 +69,21 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
     getSleep(db, today),
     nutritionByDay(db, addDays(today, -7), today),
     getSteps(db, today),
+    listSupplements(db, today),
+    listWorkouts(db, { limit: 1 }),
+    healthDays(db, addDays(today, -6), today),
   ]);
   const plan = await getPlan(db);
+  const last = recent[0] ?? null;
+  const lastWatch = last ? (await watchDataFor(db, [last.id])).get(last.id) : undefined;
+  const recovery = healthAverages(health);
+  const meals = Object.fromEntries(MEALS.map((m) => [m.value, { kcal: 0, count: 0 }])) as TodayData['meals'];
+  for (const e of entries) {
+    const m = meals[e.meal];
+    if (!m) continue;
+    m.kcal += e.kcal;
+    m.count += 1;
+  }
   const trainingDayKeys = workouts.map((startedAt) => toDayKey(new Date(startedAt)));
   const monday = weekStart(today);
   const daily = toDaily(weights);
@@ -79,6 +106,7 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
   });
 
   return {
+    day: today,
     greeting: greeting(now.getHours(), t.profile.name),
     insight,
     activeWorkoutId,
@@ -99,5 +127,10 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
     sleepGoalMinutes: t.profile.sleepGoalMin ?? 480,
     steps,
     stepsGoal: t.profile.stepsGoal ?? 8000,
+    meals,
+    supplements,
+    lastWorkout: last ? { ...last, hrAvg: lastWatch?.hrAvg ?? null } : null,
+    restingHr7: recovery.restingHr,
+    hrv7: recovery.hrvMs,
   };
 }

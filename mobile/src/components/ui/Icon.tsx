@@ -71,6 +71,9 @@ export const icons = {
   pill: { ios: 'pills.fill', android: 'medication', web: 'medication' },
   heart: { ios: 'heart.fill', android: 'favorite', web: 'favorite' },
   steps: { ios: 'figure.walk', android: 'directions_walk', web: 'directions_walk' },
+  drag: { ios: 'line.3.horizontal', android: 'drag_handle', web: 'drag_handle' },
+  removeCircle: { ios: 'minus.circle.fill', android: 'remove_circle', web: 'remove_circle' },
+  addCircle: { ios: 'plus.circle.fill', android: 'add_circle', web: 'add_circle' },
 } as const satisfies Record<string, Exclude<SymbolName, string>>;
 
 export type IconName = keyof typeof icons;

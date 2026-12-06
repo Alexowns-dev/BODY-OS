@@ -1,22 +1,30 @@
 import { router, useFocusEffect, type Href } from 'expo-router';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 
 import { Rings } from '@/components/charts/Rings';
 import { Sparkline } from '@/components/charts/Sparkline';
+import { CARD_META } from '@/components/home/card-meta';
+import { HomeEditor } from '@/components/home/HomeEditor';
 import { Card, HeroDivider, Icon, Screen, SkeletonList, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import type { PlanSessionInfo } from '@/db/plan';
+import { takeSupplement, untakeSupplement, type Supplement } from '@/db/supplements';
 import { startWorkout } from '@/db/workouts';
 import { COMEBACK_WEEKS } from '@/domain/comeback';
+import { formatSleep } from '@/domain/health';
+import type { HomeCard } from '@/domain/home-cards';
+import { formatKcal, MEALS, type Meal } from '@/domain/nutrition';
+import { formatDurationShort } from '@/domain/training';
 import { ringDetail, ringView, type RingDetail, type RingInput, type RingView } from '@/domain/rings';
 import { formatSigned, formatWeight } from '@/domain/weight';
+import { setHomeCards, useHomeCards } from '@/features/home-cards';
 import { RING_COLOR, useRingSettings } from '@/features/ring-settings';
 import { needsWelcome } from '@/features/first-run';
 import { useHealthSettings } from '@/features/health-settings';
 import { loadToday, type TodayData } from '@/features/today';
-import { formatDayLong, formatMonthRange, fromDayKey, toDayKey } from '@/lib/date';
+import { formatDayLong, formatDayShort, formatMonthRange, fromDayKey, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { kv } from '@/lib/kv';
 import { useLoad } from '@/lib/use-load';
@@ -50,7 +58,25 @@ export default function TodayScreen() {
   const db = useDb();
   // Nach jedem Abgleich mit Apple Health neu laden (Schritte, Schlaf).
   const { lastSyncAt } = useHealthSettings();
-  const { data } = useLoad(() => loadToday(db), lastSyncAt ?? '');
+  const { data, reload } = useLoad(() => loadToday(db), lastSyncAt ?? '');
+  const cards = useHomeCards();
+  const [editing, setEditing] = useState(false);
+  const [dragging, setDragging] = useState(false);
+
+  // Wer den Tab verlässt, beendet das Anpassen – beim Zurückkommen ist „Heute“ wieder normal.
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        setEditing(false);
+        setDragging(false);
+      },
+      [],
+    ),
+  );
+  const edit = () => {
+    haptic.impact();
+    setEditing(true);
+  };
 
   // Solange gar nichts eingetragen ist: erst das Willkommen-Fenster, damit Ziele und Coach etwas haben.
   // Bei jedem Zurückkommen auf „Heute“ geprüft – z. B. nach „Wiederherstellen“ ohne Sicherung.
@@ -67,35 +93,84 @@ export default function TodayScreen() {
   );
 
   return (
-    <Screen title="Heute" area="today" eyebrow={formatDayLong(new Date())} showSettings>
+    <Screen title="Heute" area="today" eyebrow={formatDayLong(new Date())} showSettings scrollEnabled={!dragging}>
       {data ? (
         <>
           <DayRings d={data} />
           <HeroDivider area="today" afterOpen />
-          <Reveal i={1}>
-            <BriefCard d={data} />
-          </Reveal>
-          {data.activeWorkoutId ? (
-            <Reveal i={2}>
-              <ActiveWorkout id={data.activeWorkoutId} />
-            </Reveal>
-          ) : data.nextSession && !data.trainedToday ? (
-            <Reveal i={2}>
-              <NextSession session={data.nextSession} />
-            </Reveal>
-          ) : null}
-          <Reveal i={3}>
-            <WeightCard d={data} />
-          </Reveal>
-          <Reveal i={4}>
-            <ComebackCard d={data} />
-          </Reveal>
+          {editing ? (
+            <HomeEditor cards={cards} onChange={setHomeCards} onDone={() => setEditing(false)} onDragging={setDragging} />
+          ) : (
+            <>
+              {/* Ein laufendes Training steht immer oben – das lässt sich nicht wegräumen. */}
+              {data.activeWorkoutId ? (
+                <Reveal i={1}>
+                  <ActiveWorkout id={data.activeWorkoutId} />
+                </Reveal>
+              ) : null}
+              {cards
+                .filter((id) => isVisible(id, data))
+                .map((id, i) => (
+                  <Reveal key={id} i={i + 2}>
+                    <HomeCardView id={id} d={data} onEdit={edit} reload={reload} />
+                  </Reveal>
+                ))}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityHint="Karten verschieben, entfernen und hinzufügen"
+                onPress={edit}
+                hitSlop={8}
+                style={({ pressed }) => [styles.editLink, pressed && { opacity: 0.6 }]}>
+                <Icon name="edit" size={13} color={colors.textFaint} />
+                <Text variant="caption" tone="faint">
+                  Karten anpassen
+                </Text>
+              </Pressable>
+            </>
+          )}
         </>
       ) : (
         <SkeletonList heights={[180, 130, 84]} />
       )}
     </Screen>
   );
+}
+
+/** Karten ohne Inhalt bleiben weg (z. B. „Nächste Einheit“, wenn heute schon trainiert wurde). */
+function isVisible(id: HomeCard, d: TodayData): boolean {
+  if (id === 'training') return !d.activeWorkoutId && !!d.nextSession && !d.trainedToday;
+  if (id === 'lastWorkout') return d.lastWorkout !== null;
+  return true;
+}
+
+function HomeCardView({ id, d, onEdit, reload }: { id: HomeCard; d: TodayData; onEdit: () => void; reload: () => void }) {
+  switch (id) {
+    case 'coach':
+      return <BriefCard d={d} onEdit={onEdit} />;
+    case 'training':
+      return d.nextSession ? <NextSession session={d.nextSession} onEdit={onEdit} /> : null;
+    case 'weight':
+      return <WeightCard d={d} onEdit={onEdit} />;
+    case 'comeback':
+      return <ComebackCard d={d} onEdit={onEdit} />;
+    case 'meals':
+      return <MealsCard d={d} onEdit={onEdit} />;
+    case 'supplements':
+      // Neu aufbauen, wenn sich die Einnahmen ändern – so gilt nie ein veralteter Haken.
+      return (
+        <SupplementsCard
+          key={d.supplements.map((s) => `${s.id}:${s.takenOnDay ? 1 : 0}`).join()}
+          items={d.supplements}
+          day={d.day}
+          onEdit={onEdit}
+          reload={reload}
+        />
+      );
+    case 'lastWorkout':
+      return d.lastWorkout ? <LastWorkoutCard w={d.lastWorkout} onEdit={onEdit} /> : null;
+    case 'recovery':
+      return <RecoveryCard d={d} onEdit={onEdit} />;
+  }
 }
 
 /** Goldener Schnitt: Ring : Legende ≈ 1 : 1,618 der Breite. */
@@ -215,9 +290,9 @@ function Legend({ view }: { view: RingView }) {
 }
 
 /** Begrüßung plus ein Wochenmuster – die Tageszahlen stehen schon in den Ringen darüber. */
-function BriefCard({ d }: { d: TodayData }) {
+function BriefCard({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
   return (
-    <Card label="Coach" icon="coach" area="coach" onPress={() => router.push('/coach')}>
+    <Card label="Coach" icon="coach" area="coach" onPress={() => router.push('/coach')} onLongPress={onEdit}>
       <Text variant="headline">{d.greeting}</Text>
       <Text variant="callout" style={styles.insight}>
         {d.insight.text}
@@ -239,7 +314,7 @@ function ActiveWorkout({ id }: { id: string }) {
 }
 
 /** Nächste Einheit aus dem Plan – ein Tap startet sie. Kein „verpasst“: die Rotation wartet einfach. */
-function NextSession({ session }: { session: PlanSessionInfo }) {
+function NextSession({ session, onEdit }: { session: PlanSessionInfo; onEdit: () => void }) {
   const db = useDb();
   const start = async () => {
     haptic.impact();
@@ -247,7 +322,7 @@ function NextSession({ session }: { session: PlanSessionInfo }) {
     router.push({ pathname: '/einheit/[id]', params: { id } });
   };
   return (
-    <Card label="Nächste Einheit" icon="training" area="training">
+    <Card label="Nächste Einheit" icon="training" area="training" onLongPress={onEdit}>
       <View style={styles.sessionRow}>
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="headline">{session.name}</Text>
@@ -268,12 +343,12 @@ function NextSession({ session }: { session: PlanSessionInfo }) {
   );
 }
 
-function WeightCard({ d }: { d: TodayData }) {
+function WeightCard({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
   const w = d.weight;
   const blue = areas.progress.color;
   if (!w) {
     return (
-      <Card label="Gewicht" icon="scale" area="progress" onPress={() => router.push('/gewicht')}>
+      <Card label="Gewicht" icon="scale" area="progress" onPress={() => router.push('/gewicht')} onLongPress={onEdit}>
         <Text variant="headline">Erste Messung eintragen</Text>
         <Text variant="callout" tone="muted">
           Morgens nach dem Aufstehen – daraus entsteht dein Trend.
@@ -288,7 +363,7 @@ function WeightCard({ d }: { d: TodayData }) {
         }`
       : null;
   return (
-    <Card label="Gewicht" icon="scale" area="progress" onPress={() => router.push('/fortschritt')}>
+    <Card label="Gewicht" icon="scale" area="progress" onPress={() => router.push('/fortschritt')} onLongPress={onEdit}>
       <View style={styles.weightRow}>
         <Text variant="metricSmall">
           {formatWeight(w.trendKg)}
@@ -320,11 +395,11 @@ function WeightCard({ d }: { d: TodayData }) {
   );
 }
 
-function ComebackCard({ d }: { d: TodayData }) {
+function ComebackCard({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
   const c = d.comeback;
   const active = c ? c.perWeek.filter((n) => n > 0).length : 0;
   return (
-    <Card label="Comeback" icon="flag" area="today">
+    <Card label="Comeback" icon="flag" area="today" onLongPress={onEdit}>
       <View style={styles.comebackHead}>
         <Text variant="headline">{c ? `Woche ${c.week} von ${COMEBACK_WEEKS}` : 'Startet mit dem ersten Training'}</Text>
         {c ? (
@@ -376,4 +451,223 @@ const styles = StyleSheet.create({
   week: { flex: 1, height: 6, borderRadius: radius.pill, backgroundColor: colors.border },
   weekDone: { backgroundColor: areas.today.color },
   weekNow: { backgroundColor: areas.today.soft, borderWidth: 1, borderColor: areas.today.color },
+  editLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, alignSelf: 'center', paddingVertical: space.sm },
+  mealGrid: { flexDirection: 'row', marginTop: space.xs },
+  mealTile: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: space.xs },
+  mealAdd: {
+    width: 22,
+    height: 22,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.separator,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.xs },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: '100%',
+    minHeight: 36,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface2,
+  },
+  chipOn: { backgroundColor: colors.accentSoft },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  pulse: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  triple: { flexDirection: 'row', marginTop: space.xs },
+  tripleItem: { flex: 1, alignItems: 'center', gap: 2 },
+  tripleDivider: { width: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator },
+  tabular: { fontVariant: ['tabular-nums'] },
 });
+
+/** Kurze Namen, damit vier Mahlzeiten nebeneinander passen. */
+const MEAL_SHORT: Record<Meal, string> = { breakfast: 'Früh', lunch: 'Mittag', dinner: 'Abend', snack: 'Snacks' };
+
+/** Vier Mahlzeiten nebeneinander: Kalorien, sonst ein Plus – antippen trägt direkt in diese Mahlzeit ein. */
+function MealsCard({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
+  const tint = areas.food.color;
+  return (
+    // Ohne eigenes Antippen: Die vier Mahlzeiten sind die Knöpfe (verschachtelte Knöpfe erreicht VoiceOver nicht).
+    <Card label={CARD_META.meals.label} icon="food" area="food" onLongPress={onEdit}>
+      <View style={styles.mealGrid}>
+        {MEALS.map((m) => {
+          const v = d.meals[m.value];
+          const has = v.count > 0;
+          return (
+            <Pressable
+              key={m.value}
+              accessibilityRole="button"
+              accessibilityLabel={`${m.label}: ${has ? `${formatKcal(v.kcal)} kcal` : 'noch nichts'}. Eintragen`}
+              onPress={() => {
+                haptic.select();
+                router.push({ pathname: '/essen-suche', params: { meal: m.value } });
+              }}
+              onLongPress={onEdit}
+              delayLongPress={450}
+              style={({ pressed }) => [styles.mealTile, pressed && { opacity: 0.55 }]}>
+              <Icon name={m.value} size={15} color={has ? tint : colors.textFaint} />
+              {has ? (
+                <Text variant="headline" style={styles.tabular}>
+                  {formatKcal(v.kcal)}
+                </Text>
+              ) : (
+                <View style={styles.mealAdd}>
+                  <Icon name="plus" size={13} color={colors.textMuted} />
+                </View>
+              )}
+              <Text variant="caption" tone="muted">
+                {MEAL_SHORT[m.value]}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </Card>
+  );
+}
+
+/** Supplements direkt hier abhaken – ohne Zähler, nur Haken. */
+function SupplementsCard({
+  items,
+  day,
+  onEdit,
+  reload,
+}: {
+  items: Supplement[];
+  day: string;
+  onEdit: () => void;
+  reload: () => void;
+}) {
+  const db = useDb();
+  // Sofort umschalten, gespeichert wird im Hintergrund (bei Fehler zurück).
+  const [over, setOver] = useState<Record<string, boolean>>({});
+  if (!items.length) {
+    return (
+      <Card label={CARD_META.supplements.label} icon="pill" area="food" onPress={() => router.push('/essen')} onLongPress={onEdit}>
+        <Text variant="callout" tone="muted">
+          Noch keine angelegt – im Essen-Tab unter den Mahlzeiten hinzufügen.
+        </Text>
+      </Card>
+    );
+  }
+  const toggle = async (s: Supplement, on: boolean) => {
+    if (on) haptic.select();
+    else haptic.success();
+    setOver((o) => ({ ...o, [s.id]: !on }));
+    try {
+      if (on) await untakeSupplement(db, s.id, day);
+      else await takeSupplement(db, s.id, day);
+      reload();
+    } catch {
+      setOver((o) => ({ ...o, [s.id]: on }));
+    }
+  };
+  return (
+    <Card label={CARD_META.supplements.label} icon="pill" area="food" onLongPress={onEdit}>
+      <View style={styles.chips}>
+        {items.map((s) => {
+          const on = over[s.id] ?? s.takenOnDay !== null;
+          return (
+            <Pressable
+              key={s.id}
+              accessibilityRole="checkbox"
+              aria-checked={on}
+              accessibilityLabel={s.dose ? `${s.name}, ${s.dose}` : s.name}
+              onPress={() => void toggle(s, on)}
+              onLongPress={onEdit}
+              delayLongPress={450}
+              style={({ pressed }) => [styles.chip, on && styles.chipOn, pressed && { opacity: 0.7 }]}>
+              <Icon name={on ? 'checkCircle' : 'circle'} size={16} color={on ? colors.accent : colors.textFaint} />
+              <Text variant="callout" numberOfLines={1} style={{ flexShrink: 1 }}>
+                {s.name}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </Card>
+  );
+}
+
+/** Das letzte Training in einer Zeile – mit Puls, wenn die Watch dabei war. */
+function LastWorkoutCard({ w, onEdit }: { w: NonNullable<TodayData['lastWorkout']>; onEdit: () => void }) {
+  return (
+    <Card
+      label={CARD_META.lastWorkout.label}
+      icon="history"
+      area="training"
+      onPress={() => router.push({ pathname: '/verlauf/[id]', params: { id: w.id } })}
+      onLongPress={onEdit}>
+      <View style={styles.sessionRow}>
+        <Text variant="headline" numberOfLines={1} style={{ flex: 1 }}>
+          {w.title}
+        </Text>
+        <Text variant="caption" tone="muted">
+          {formatDayShort(new Date(w.startedAt))}
+        </Text>
+      </View>
+      <View style={styles.metaRow}>
+        <Text variant="caption" tone="muted">
+          {formatDurationShort(w.durationS)} · {w.setCount} {w.setCount === 1 ? 'Satz' : 'Sätze'}
+        </Text>
+        {w.hrAvg !== null ? (
+          <View style={styles.pulse}>
+            <Icon name="heart" size={11} color={colors.danger} />
+            <Text variant="caption" tone="muted">
+              Ø {Math.round(w.hrAvg)} bpm
+            </Text>
+          </View>
+        ) : null}
+      </View>
+    </Card>
+  );
+}
+
+/** Schlaf letzte Nacht, Ruhepuls und HRV im Wochenschnitt – nebeneinander, ohne Bewertung. */
+function RecoveryCard({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
+  const items = [
+    { label: 'Schlaf', value: d.sleepMinutes !== null ? `${formatSleep(d.sleepMinutes)} h` : null, hint: 'letzte Nacht' },
+    { label: 'Ruhepuls', value: d.restingHr7 !== null ? `${Math.round(d.restingHr7)} /min` : null, hint: 'Ø 7 Tage' },
+    { label: 'HRV', value: d.hrv7 !== null ? `${Math.round(d.hrv7)} ms` : null, hint: 'Ø 7 Tage' },
+  ];
+  if (items.every((it) => it.value === null)) {
+    return (
+      <Card
+        label={CARD_META.recovery.label}
+        icon="heart"
+        area="progress"
+        onPress={() => router.push('/einstellungen/apple-health')}
+        onLongPress={onEdit}>
+        <Text variant="callout" tone="muted">
+          Kommt aus Apple Health und deiner Watch – noch keine Werte da.
+        </Text>
+      </Card>
+    );
+  }
+  return (
+    <Card label={CARD_META.recovery.label} icon="heart" area="progress" onPress={() => router.push('/fortschritt')} onLongPress={onEdit}>
+      <View style={styles.triple}>
+        {items.map((it, i) => (
+          <Fragment key={it.label}>
+            {i > 0 ? <View style={styles.tripleDivider} /> : null}
+            <View style={styles.tripleItem}>
+              <Text variant="caption" tone="muted">
+                {it.label}
+              </Text>
+              <Text variant="headline" tone={it.value ? 'default' : 'faint'} style={styles.tabular}>
+                {it.value ?? '–'}
+              </Text>
+              <Text variant="caption" tone="faint">
+                {it.hint}
+              </Text>
+            </View>
+          </Fragment>
+        ))}
+      </View>
+    </Card>
+  );
+}

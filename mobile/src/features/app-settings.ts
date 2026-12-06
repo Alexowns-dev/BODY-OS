@@ -1,19 +1,22 @@
 import type { Db } from '@/db';
 import { AI_MODES, type AiMode, type CoachShare } from '@/domain/coach-ai';
+import { normalizeHome } from '@/domain/home-cards';
 import { normalizeRings } from '@/domain/rings';
 import { DEFAULT_REMINDERS, type ReminderSettings } from '@/domain/reminders';
 
 import { getCoachAi, updateCoachAi } from './coach-ai';
+import { getHomeCards, setHomeCards } from './home-cards';
 import { getReminderSettings, saveReminderSettings, syncReminders } from './reminders';
 import { getRings, setRings } from './ring-settings';
 
 /**
- * App-Einstellungen für die Datensicherung: Ringe, Erinnerungen, KI-Modus/Limit/Freigaben.
+ * App-Einstellungen für die Datensicherung: Ringe, Karten auf „Heute“, Erinnerungen, KI-Modus/Limit/Freigaben.
  * NIE dabei: der KI-Schlüssel (bleibt im Schlüsselbund dieses iPhones) und sein Kürzel.
  * Apple Health auch nicht – die Erlaubnis gilt nur auf dem iPhone, auf dem du sie gegeben hast.
  */
 export type AppSettingsBackup = {
   rings?: unknown;
+  homeCards?: unknown;
   reminders?: unknown;
   coachAi?: unknown;
 };
@@ -22,6 +25,7 @@ export function exportAppSettings(): AppSettingsBackup {
   const ai = getCoachAi();
   return {
     rings: getRings(),
+    homeCards: getHomeCards(),
     reminders: getReminderSettings(),
     coachAi: { enabled: ai.enabled, mode: ai.mode, limitUsd: ai.limitUsd, share: ai.share },
   };
@@ -31,6 +35,7 @@ export function exportAppSettings(): AppSettingsBackup {
 export async function importAppSettings(db: Db, raw: unknown): Promise<void> {
   if (!isObject(raw)) return;
   if (Array.isArray(raw.rings)) setRings(normalizeRings(raw.rings));
+  if (Array.isArray(raw.homeCards)) setHomeCards(normalizeHome(raw.homeCards));
 
   const reminders = readReminders(raw.reminders);
   if (reminders) {

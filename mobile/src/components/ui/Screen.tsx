@@ -29,6 +29,8 @@ type Props = {
   children: ReactNode;
   /** Profil-/Einstellungsbutton links neben dem Coach (nur auf „Heute“). */
   showSettings?: boolean;
+  /** Während eine Karte gezogen wird, darf die Seite nicht mitscrollen. */
+  scrollEnabled?: boolean;
 };
 
 const COMPACT_HEADER = 44;
@@ -40,7 +42,7 @@ const GLOW_BLEED = 300;
  * Beim Scrollen blendet eine kompakte Kopfzeile ein, damit Inhalt nie unter Uhrzeit
  * und Akku-Symbol der Statusleiste rutscht.
  */
-export function Screen({ title, area, eyebrow, children, showSettings }: Props) {
+export function Screen({ title, area, eyebrow, children, showSettings, scrollEnabled = true }: Props) {
   const insets = useSafeAreaInsets();
   const tint = areas[area];
   const r = useResolveColor();
@@ -112,6 +114,7 @@ export function Screen({ title, area, eyebrow, children, showSettings }: Props) 
         <Animated.ScrollView
           ref={scrollRef}
           onScroll={onScroll}
+          scrollEnabled={scrollEnabled}
           scrollEventThrottle={16}
           contentInsetAdjustmentBehavior="never"
           showsVerticalScrollIndicator={false}

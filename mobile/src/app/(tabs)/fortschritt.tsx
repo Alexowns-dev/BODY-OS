@@ -3,12 +3,12 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { LineChart } from '@/components/charts/LineChart';
-import { Button, Card, EmptyState, Group, Icon, Screen, Segmented, SkeletonList, Text } from '@/components/ui';
+import { Card, Group, Icon, PressableScale, Row, Screen, Segmented, SkeletonList, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { healthDays } from '@/db/health';
 import { getProfile } from '@/db/profile';
 import { listWeights, toDaily } from '@/db/weights';
-import { strengthOverview } from '@/db/workouts';
+import { strengthOverview, type StrengthSummary } from '@/db/workouts';
 import { formatSleep, healthAverages, type HealthAverages, type HealthDayValues } from '@/domain/health';
 import { formatKg } from '@/domain/training';
 import { addDays } from '@/domain/weight';
@@ -29,17 +29,24 @@ import {
   weightStats,
   type Range,
 } from '@/domain/weight';
-import { formatDayCompact, formatDayShort, formatMonthRange, fromDayKey, toDayKey } from '@/lib/date';
+import { formatDayCompact, formatMonthRange, fromDayKey, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
 const BLUE = areas.progress.color;
 const DAY_MS = 86_400_000;
-/** Bis zu diesem Abstand zeigt die Messungsliste den Unterschied zur Messung davor. */
-const DIFF_MAX_MS = 14 * DAY_MS;
+/** So viele Übungen zeigt „Kraft“ zuerst – der Rest auf Wunsch. */
+const STRENGTH_SHOWN = 4;
 const dayLabel = (t: number) => formatDayCompact(fromDayKey(new Date(t).toISOString().slice(0, 10)));
 
+type Daily = ReturnType<typeof toDaily>;
+type Stats = NonNullable<ReturnType<typeof weightStats>>;
+
+/**
+ * Fortschritt in drei klaren Teilen: Gewicht (oben, mit Eintragen-Knopf in der Mitte),
+ * Kraft je Übung, Erholung. Jede Zahl sagt dazu, was sie ist.
+ */
 export default function ProgressScreen() {
   const db = useDb();
   const [range, setRange] = useState<Range>('3M');
@@ -64,165 +71,111 @@ export default function ProgressScreen() {
 
   return (
     <Screen title="Fortschritt" area="progress">
-      {!data ? <SkeletonList heights={[330, 150]} /> : null}
+      {!data ? <SkeletonList heights={[150, 330, 150]} /> : null}
 
-      {data && !stats ? (
-        <Card label="Gewicht" icon="scale" area="progress">
-          <EmptyState
-            area="progress"
-            icon="progress"
-            title="Trend statt Tageswert"
-            message="Wieg dich am besten morgens nach dem Aufstehen. Ab einer Woche siehst du den geglätteten Trend, dein Tempo und wann du dein Ziel erreichst."
-          />
-          <View style={styles.buttons}>
-            <Button title="Gewicht eintragen" icon="plus" onPress={() => router.push('/gewicht')} />
-          </View>
-        </Card>
-      ) : null}
+      {data ? <WeightHero daily={daily} stats={stats} today={today} /> : null}
 
       {stats ? (
-        <WeightCard daily={daily} stats={stats} goal={goal} height={height} range={range} onRange={setRange} today={today} />
+        <TrendCard daily={daily} stats={stats} goal={goal} height={height} range={range} onRange={setRange} today={today} />
       ) : null}
 
       {data && data.entries.length > 0 ? (
-        <Group
-          title="Messungen"
-          action={{ label: 'Eintragen', onPress: () => router.push('/gewicht') }}>
-          {[...data.entries]
-            .reverse()
-            .slice(0, 3)
-            .map((e, i, arr) => {
-              const prev = arr[i + 1];
-              // Unterschied nur zu einer nahen Messung – nach Wochen Pause wäre „+4 kg“ ohne Zusammenhang irreführend.
-              const close = prev && new Date(e.measuredAt).getTime() - new Date(prev.measuredAt).getTime() <= DIFF_MAX_MS;
-              return (
-                <View key={e.id} style={styles.row}>
-                  <Text variant="body" style={{ flex: 1 }}>
-                    {formatDayShort(new Date(e.measuredAt))}
-                  </Text>
-                  {close ? (
-                    <Text variant="caption" tone="faint" style={styles.tabular}>
-                      {formatSigned(e.kg - prev.kg)}
-                    </Text>
-                  ) : null}
-                  <Text variant="headline" style={[styles.entryKg, styles.tabular]}>
-                    {formatWeight(e.kg)} kg
-                  </Text>
-                </View>
-              );
-            })}
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              haptic.select();
-              router.push('/gewicht-verlauf');
-            }}
-            style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-            <Text variant="body" tone="accent" style={{ flex: 1 }}>
-              Alle Messungen
-            </Text>
-            <Icon name="chevron" size={13} color={colors.textFaint} />
-          </Pressable>
+        <Group>
+          <Row
+            icon="list"
+            area="progress"
+            label="Alle Messungen"
+            value={`${data.entries.length}`}
+            onPress={() => router.push('/gewicht-verlauf')}
+          />
         </Group>
       ) : null}
 
-      {data && data.strength.length === 0 ? (
-        <Card label="Kraft" icon="training" area="training">
-          <EmptyState
-            area="training"
-            icon="trophy"
-            title="Wiederaufbau und Neuland"
-            message="Nach deinen ersten Trainings siehst du hier pro Übung: Startwert, aktueller Stand und Bestleistung."
-          />
-        </Card>
-      ) : null}
-      {data && data.strength.length > 0 ? (
-        <Group title="Kraft" footer="Geschätztes Maximum für 1 Wiederholung (e1RM) aus deinem besten Satz.">
-          {data.strength.slice(0, 6).map((s) => {
-            const change = s.firstE1rm > 0 ? ((s.lastE1rm - s.firstE1rm) / s.firstE1rm) * 100 : 0;
-            return (
-              <Pressable
-                key={s.exerciseId}
-                accessibilityRole="link"
-                onPress={() => {
-                  haptic.select();
-                  router.push({ pathname: '/uebung/[id]', params: { id: s.exerciseId } });
-                }}
-                style={({ pressed }) => [styles.row, styles.rowTall, pressed && styles.pressed]}>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text variant="headline" numberOfLines={1}>
-                    {s.name}
-                  </Text>
-                  <Text variant="caption" tone="muted" numberOfLines={1}>
-                    Bestwert {formatKg(Math.round(s.bestE1rm))} kg · {s.sessions} {s.sessions === 1 ? 'Einheit' : 'Einheiten'}
-                  </Text>
-                </View>
-                <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                  <Text variant="headline" style={styles.tabular}>
-                    {formatKg(Math.round(s.lastE1rm))} kg
-                  </Text>
-                  {s.sessions > 1 ? (
-                    <Text variant="caption" style={{ color: change >= 0 ? colors.accent : colors.textMuted }}>
-                      {change >= 0 ? '+' : '−'}
-                      {Math.abs(Math.round(change))} %
-                    </Text>
-                  ) : (
-                    <Text variant="caption" tone="faint">
-                      Startwert
-                    </Text>
-                  )}
-                </View>
-                <Icon name="chevron" size={13} color={colors.textFaint} />
-              </Pressable>
-            );
-          })}
-        </Group>
-      ) : null}
+      {data ? <StrengthGroup items={data.strength} /> : null}
 
       {data ? <HealthGroup days={data.health} today={today} /> : null}
     </Screen>
   );
 }
 
-/** Erholung & Alltag: Schnitt der letzten 7 Tage, daneben die 4 Wochen davor – ohne Bewertung. */
-function HealthGroup({ days, today }: { days: HealthDayValues[]; today: string }) {
-  const weekFrom = addDays(today, -6);
-  const w = healthAverages(days.filter((d) => d.day >= weekFrom));
-  const b = healthAverages(days.filter((d) => d.day < weekFrom));
-  const rows: { key: keyof HealthAverages; label: string; fmt: (n: number) => string }[] = [
-    { key: 'sleepMin', label: 'Schlaf', fmt: (n) => `${formatSleep(n)} h` },
-    { key: 'steps', label: 'Schritte', fmt: (n) => Math.round(n).toLocaleString('de-DE') },
-    { key: 'restingHr', label: 'Ruhepuls', fmt: (n) => `${Math.round(n)} /min` },
-    { key: 'hrvMs', label: 'HRV', fmt: (n) => `${Math.round(n)} ms` },
-  ];
-  const shown = rows.filter((r) => w[r.key] != null);
-  if (!shown.length) return null;
+/** Oben mittig: Trendgewicht, Tempo und der Knopf zum Eintragen – ohne Rahmen, wie die Ringe auf „Heute“. */
+function WeightHero({ daily, stats, today }: { daily: Daily; stats: Stats | null; today: string }) {
+  if (!stats) {
+    return (
+      <View style={styles.hero}>
+        <View style={[styles.heroBadge, { backgroundColor: areas.progress.soft }]}>
+          <Icon name="scale" size={22} color={BLUE} />
+        </View>
+        <Text variant="title" align="center">
+          Noch kein Gewicht
+        </Text>
+        <Text variant="callout" tone="muted" align="center" style={styles.heroText}>
+          Wieg dich am besten morgens nach dem Aufstehen. Aus deinen Messungen rechnet BODY OS einen ruhigen Trend – ohne
+          die täglichen Schwankungen.
+        </Text>
+        <AddWeightButton />
+      </View>
+    );
+  }
+  const pace = ratePace(stats.perWeekPct);
+  const note = weightNote(daily, today) ?? weightPauseNote(daily);
   return (
-    <Group title="Erholung & Alltag" footer="Schnitt der letzten 7 Tage; klein daneben die 4 Wochen davor. Aus Apple Health und deinen Einträgen.">
-      {shown.map((r) => {
-        const now = w[r.key] as number;
-        const before = b[r.key];
-        return (
-          <View key={r.key} style={styles.row}>
-            <Text variant="body" style={{ flex: 1 }}>
-              {r.label}
-            </Text>
-            {before != null ? (
-              <Text variant="caption" tone="faint" style={styles.tabular}>
-                vorher {r.fmt(before)}
-              </Text>
-            ) : null}
-            <Text variant="headline" style={[styles.entryKg, styles.tabular]}>
-              {r.fmt(now)}
-            </Text>
-          </View>
-        );
-      })}
-    </Group>
+    <>
+      <View style={styles.hero}>
+        <Text variant="overline" style={{ color: BLUE }}>
+          Trendgewicht
+        </Text>
+        <View style={styles.heroValue}>
+          <Text variant="metric" style={styles.heroNumber}>
+            {formatWeight(stats.trendKg)}
+          </Text>
+          <Text variant="title" tone="muted">
+            kg
+          </Text>
+        </View>
+        {stats.perWeekKg !== null ? (
+          <Text variant="callout" align="center" style={{ color: BLUE, fontWeight: '600' }}>
+            {formatSigned(stats.perWeekKg)} kg pro Woche
+          </Text>
+        ) : null}
+        <Text variant="caption" tone="muted" align="center" style={styles.heroText}>
+          {pace ? pace.label : `Zuletzt gewogen am ${formatDayCompact(fromDayKey(stats.latest.day))} · Tempo ab etwa einer Woche`}
+        </Text>
+        <AddWeightButton />
+      </View>
+      {note ? (
+        <View style={[styles.note, { backgroundColor: areas.progress.soft }]}>
+          <Icon name="scale" size={14} color={BLUE} />
+          <Text variant="caption" tone="muted" style={{ flex: 1, lineHeight: 17 }}>
+            {note}
+          </Text>
+        </View>
+      ) : null}
+    </>
   );
 }
 
-function WeightCard({
+/** Der eine Knopf der Seite: mittig, dezent, immer an derselben Stelle. */
+function AddWeightButton() {
+  return (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel="Gewicht eintragen"
+      onPress={() => {
+        haptic.select();
+        router.push('/gewicht');
+      }}
+      style={styles.addButton}
+      pressedStyle={styles.addButtonPressed}>
+      <Icon name="plus" size={15} color={colors.accent} />
+      <Text variant="callout" style={styles.addLabel}>
+        Gewicht eintragen
+      </Text>
+    </PressableScale>
+  );
+}
+
+function TrendCard({
   daily,
   stats,
   goal,
@@ -231,8 +184,8 @@ function WeightCard({
   onRange,
   today,
 }: {
-  daily: ReturnType<typeof toDaily>;
-  stats: NonNullable<ReturnType<typeof weightStats>>;
+  daily: Daily;
+  stats: Stats;
   goal: number | null;
   height: number | null;
   range: Range;
@@ -244,43 +197,14 @@ function WeightCard({
   const idx = daily.map((_, i) => i).filter((i) => from === null || daily[i].day >= from);
   const points = idx.map((i) => ({ t: dayToTime(daily[i].day), y: daily[i].kg }));
   const line = idx.map((i) => ({ t: dayToTime(daily[i].day), y: trend[i] }));
-  const pace = ratePace(stats.perWeekPct);
-  const note = weightNote(daily, today) ?? weightPauseNote(daily);
   // Eine einzelne Messung ergibt keine Kurve – dann lieber ein ruhiger Satz statt eines verlorenen Punkts.
   const enough = daily.length >= 2;
 
   return (
-    <Card label="Gewicht" icon="scale" area="progress">
-      <View style={styles.hero}>
-        <View style={styles.heroValue}>
-          <Text variant="metric">{formatWeight(stats.trendKg)}</Text>
-          <Text variant="headline" tone="muted">
-            kg
-          </Text>
-        </View>
-        {stats.perWeekKg !== null ? (
-          <View style={[styles.pill, { backgroundColor: areas.progress.soft }]}>
-            <Text variant="callout" style={{ color: BLUE, fontWeight: '600' }}>
-              {formatSigned(stats.perWeekKg)} kg/Woche
-            </Text>
-          </View>
-        ) : null}
-      </View>
-      <Text variant="callout" tone="muted">
-        {pace ? pace.label : `Zuletzt gewogen am ${formatDayCompact(fromDayKey(stats.latest.day))}`}
-      </Text>
-      {note ? (
-        <View style={[styles.note, { backgroundColor: areas.progress.soft }]}>
-          <Icon name="scale" size={14} color={BLUE} />
-          <Text variant="caption" tone="muted" style={{ flex: 1, lineHeight: 17 }}>
-            {note}
-          </Text>
-        </View>
-      ) : null}
-
+    <Card label="Verlauf" icon="progress" area="progress">
       {enough ? (
         <>
-          <View style={{ marginTop: space.sm }}>
+          <View style={{ marginTop: space.xs }}>
             <Segmented
               options={RANGES.map((r) => ({ value: r, label: r }))}
               value={range}
@@ -290,16 +214,19 @@ function WeightCard({
             />
           </View>
           {points.length >= 2 ? (
-            <LineChart
-              points={points}
-              line={line}
-              color={BLUE}
-              goal={goal}
-              formatY={(v) => `${formatWeight(v)} kg`}
-              formatT={dayLabel}
-              animationKey={range}
-              gapMs={GAP_DAYS * DAY_MS}
-            />
+            <>
+              <LineChart
+                points={points}
+                line={line}
+                color={BLUE}
+                goal={goal}
+                formatY={(v) => `${formatWeight(v)} kg`}
+                formatT={dayLabel}
+                animationKey={range}
+                gapMs={GAP_DAYS * DAY_MS}
+                legend={{ points: 'Messung', line: 'Trend' }}
+              />
+            </>
           ) : (
             <Text variant="callout" tone="muted" style={styles.chartEmpty} align="center">
               Zu wenige Messungen in diesem Zeitraum.
@@ -393,21 +320,164 @@ function Stat({
   );
 }
 
+/** Kraft je Übung: aktuelles geschätztes Maximum und die Veränderung seit der ersten Einheit. */
+function StrengthGroup({ items }: { items: StrengthSummary[] }) {
+  const [all, setAll] = useState(false);
+  if (items.length === 0) {
+    return (
+      <Group title="Kraft">
+        <View style={styles.emptyRow}>
+          <Text variant="callout" tone="muted">
+            Nach deinen ersten Trainings steht hier je Übung, wie viel du etwa schaffst und wie es sich entwickelt.
+          </Text>
+        </View>
+      </Group>
+    );
+  }
+  const shown = all ? items : items.slice(0, STRENGTH_SHOWN);
+  const more = items.length - STRENGTH_SHOWN;
+  return (
+    <Group
+      title="Kraft"
+      footer="Rechts: geschätztes Maximum für eine Wiederholung aus dem besten Satz deiner letzten Einheit – und die Veränderung seit der ersten.">
+      {shown.map((s) => (
+        <StrengthRow key={s.exerciseId} s={s} />
+      ))}
+      {more > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            haptic.select();
+            setAll((v) => !v);
+          }}
+          style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+          <Text variant="body" tone="accent" style={{ flex: 1 }}>
+            {all ? 'Weniger zeigen' : `Alle ${items.length} Übungen`}
+          </Text>
+          <Icon name={all ? 'up' : 'down'} size={13} color={colors.textFaint} />
+        </Pressable>
+      ) : null}
+    </Group>
+  );
+}
+
+function StrengthRow({ s }: { s: StrengthSummary }) {
+  const change = s.firstE1rm > 0 ? ((s.lastE1rm - s.firstE1rm) / s.firstE1rm) * 100 : 0;
+  const pct = Math.round(change);
+  // Den Bestwert nur nennen, wenn er wirklich höher liegt (z. B. nach einer Pause) – sonst steht dieselbe Zahl doppelt da.
+  const best = s.bestE1rm - s.lastE1rm >= 1 ? `Bestwert ${formatKg(Math.round(s.bestE1rm))} kg · ` : '';
+  return (
+    <Pressable
+      accessibilityRole="link"
+      onPress={() => {
+        haptic.select();
+        router.push({ pathname: '/uebung/[id]', params: { id: s.exerciseId } });
+      }}
+      style={({ pressed }) => [styles.row, styles.rowTall, pressed && styles.pressed]}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="headline" numberOfLines={1}>
+          {s.name}
+        </Text>
+        <Text variant="caption" tone="muted" numberOfLines={1}>
+          {best}
+          {s.sessions} {s.sessions === 1 ? 'Einheit' : 'Einheiten'}
+        </Text>
+      </View>
+      <View style={{ alignItems: 'flex-end', gap: 2 }}>
+        <Text variant="headline" style={styles.tabular}>
+          {formatKg(Math.round(s.lastE1rm))} kg
+        </Text>
+        {s.sessions > 1 ? (
+          <Text variant="caption" style={{ color: pct > 0 ? colors.accent : colors.textMuted }}>
+            {pct === 0 ? '± 0 %' : `${pct > 0 ? '+' : '−'}${Math.abs(pct)} %`}
+          </Text>
+        ) : (
+          <Text variant="caption" tone="faint">
+            Start
+          </Text>
+        )}
+      </View>
+      <Icon name="chevron" size={13} color={colors.textFaint} />
+    </Pressable>
+  );
+}
+
+/** Erholung & Alltag: Schnitt der letzten 7 Tage, daneben die 4 Wochen davor – ohne Bewertung. */
+function HealthGroup({ days, today }: { days: HealthDayValues[]; today: string }) {
+  const weekFrom = addDays(today, -6);
+  const w = healthAverages(days.filter((d) => d.day >= weekFrom));
+  const b = healthAverages(days.filter((d) => d.day < weekFrom));
+  const rows: { key: keyof HealthAverages; label: string; fmt: (n: number) => string }[] = [
+    { key: 'sleepMin', label: 'Schlaf', fmt: (n) => `${formatSleep(n)} h` },
+    { key: 'steps', label: 'Schritte', fmt: (n) => Math.round(n).toLocaleString('de-DE') },
+    { key: 'restingHr', label: 'Ruhepuls', fmt: (n) => `${Math.round(n)} /min` },
+    { key: 'hrvMs', label: 'HRV', fmt: (n) => `${Math.round(n)} ms` },
+  ];
+  const shown = rows.filter((r) => w[r.key] != null);
+  if (!shown.length) return null;
+  return (
+    <Group title="Erholung & Alltag" footer="Groß: Schnitt der letzten 7 Tage. Klein: die 4 Wochen davor. Aus Apple Health und deinen Einträgen.">
+      {shown.map((r) => {
+        const now = w[r.key] as number;
+        const before = b[r.key];
+        return (
+          <View key={r.key} style={styles.row}>
+            <Text variant="body" style={{ flex: 1 }}>
+              {r.label}
+            </Text>
+            {before != null ? (
+              <Text variant="caption" tone="faint" style={styles.tabular}>
+                davor {r.fmt(before)}
+              </Text>
+            ) : null}
+            <Text variant="headline" style={[styles.value, styles.tabular]}>
+              {r.fmt(now)}
+            </Text>
+          </View>
+        );
+      })}
+    </Group>
+  );
+}
+
 const styles = StyleSheet.create({
-  buttons: { gap: space.sm, marginTop: space.xs },
+  hero: { alignItems: 'center', gap: space.xs, paddingTop: space.xs, paddingBottom: space.sm },
+  heroBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: space.xs,
+  },
+  heroValue: { flexDirection: 'row', alignItems: 'baseline', gap: space.xs },
+  heroNumber: { fontSize: 52, lineHeight: 60 },
+  heroText: { maxWidth: 320 },
+  addButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 6,
+    height: 40,
+    paddingHorizontal: 18,
+    marginTop: space.sm,
+    borderRadius: radius.pill,
+    borderCurve: 'continuous',
+    backgroundColor: colors.accentSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(63, 214, 138, 0.28)',
+  },
+  addButtonPressed: { backgroundColor: 'rgba(63, 214, 138, 0.22)' },
+  addLabel: { color: colors.accent, fontWeight: '600' },
   note: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: space.sm,
-    marginTop: space.xs,
     paddingHorizontal: space.md,
     paddingVertical: space.sm + 2,
     borderRadius: radius.field,
     borderCurve: 'continuous',
   },
-  hero: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: space.sm },
-  heroValue: { flexDirection: 'row', alignItems: 'baseline', gap: space.xs },
-  pill: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6, marginBottom: 6 },
   chartEmpty: { paddingVertical: space.xl },
   stats: {
     flexDirection: 'row',
@@ -420,7 +490,8 @@ const styles = StyleSheet.create({
   statDivider: { width: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator, marginHorizontal: space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 50, paddingHorizontal: space.lg },
   rowTall: { minHeight: 58, paddingVertical: space.sm },
+  emptyRow: { paddingHorizontal: space.lg, paddingVertical: space.md },
   pressed: { backgroundColor: colors.surfacePressed },
-  entryKg: { minWidth: 84, textAlign: 'right' },
+  value: { minWidth: 84, textAlign: 'right' },
   tabular: { fontVariant: ['tabular-nums'] },
 });

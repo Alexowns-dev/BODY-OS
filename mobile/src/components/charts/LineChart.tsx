@@ -28,6 +28,8 @@ type Props = {
    * eine durchgezogene Linie über Wochen ohne Messung würde einen Verlauf zeigen, den es nicht gab.
    */
   gapMs?: number;
+  /** Kleine Legende unter der Kurve: Namen für Punkte und Linie. „Ziel“ erscheint nur, wenn die Ziellinie im Bild ist. */
+  legend?: { points: string; line: string };
 };
 
 const tickLabel = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
@@ -42,7 +44,7 @@ function niceStep(range: number, ticks: number): number {
 }
 
 /** Schlankes Liniendiagramm mit Antippen/Ziehen zum Ablesen einzelner Werte. */
-export function LineChart({ points, line, color: colorProp, goal, height = 200, formatY, formatT, animationKey, gapMs }: Props) {
+export function LineChart({ points, line, color: colorProp, goal, height = 200, formatY, formatT, animationKey, gapMs, legend }: Props) {
   // SVG braucht feste Farbwerte (Hell/Dunkel wird hier aufgelöst).
   const r = useResolveColor();
   const color = r(colorProp);
@@ -250,6 +252,37 @@ export function LineChart({ points, line, color: colorProp, goal, height = 200, 
           {formatT(t1)}
         </Text>
       </View>
+
+      {legend ? (
+        <View
+          style={styles.legend}
+          accessible
+          accessibilityLabel={`Punkte: ${legend.points}. Linie: ${legend.line}.${goalInView ? ' Gestrichelt: Ziel.' : ''}`}>
+          <View style={styles.legendItem}>
+            <View style={[styles.legendDot, { backgroundColor: svg.textMuted }]} />
+            <Text variant="caption" tone="faint">
+              {legend.points}
+            </Text>
+          </View>
+          <View style={styles.legendItem}>
+            <View style={[styles.legendLine, { backgroundColor: color }]} />
+            <Text variant="caption" tone="faint">
+              {legend.line}
+            </Text>
+          </View>
+          {goalInView ? (
+            <View style={styles.legendItem}>
+              <View style={styles.legendDash}>
+                <View style={[styles.legendDashPart, { backgroundColor: svg.textMuted }]} />
+                <View style={[styles.legendDashPart, { backgroundColor: svg.textMuted }]} />
+              </View>
+              <Text variant="caption" tone="faint">
+                Ziel
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -258,4 +291,10 @@ const styles = StyleSheet.create({
   readout: { minHeight: 40, justifyContent: 'center', marginBottom: space.xs },
   tick: { position: 'absolute', right: 0, width: PAD.right - 6, textAlign: 'right', fontSize: 11 },
   xAxis: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.xs },
+  legend: { flexDirection: 'row', justifyContent: 'center', gap: space.lg, marginTop: space.sm },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  legendDot: { width: 5, height: 5, borderRadius: 3, opacity: 0.7 },
+  legendLine: { width: 14, height: 2.5, borderRadius: 2 },
+  legendDash: { flexDirection: 'row', gap: 3 },
+  legendDashPart: { width: 5, height: 1.5 },
 });
