@@ -17,6 +17,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { MEAL_SHORT } from '@/components/food/FoodItem';
+import { DayCalendar } from '@/components/food/DayCalendar';
 import { SupplementCard } from '@/components/food/SupplementCard';
 import { Button, Card, HeroDivider, Icon, PressableScale, Screen, Segmented, Sheet, Skeleton, Text } from '@/components/ui';
 import { useDb } from '@/db';
@@ -59,6 +60,7 @@ export default function FoodScreen() {
     if (day === anchor) setDay(today);
   }
   const [editing, setEditing] = useState<FoodEntry | null>(null);
+  const [calendar, setCalendar] = useState(false);
   // Immer nur eine Zeile offen – wie in Apples Listen.
   const openRow = useRef<SwipeableMethods | null>(null);
 
@@ -90,6 +92,13 @@ export default function FoodScreen() {
     });
   }, [navigation]);
 
+  const pickDay = (d: string) => {
+    openRow.current?.close();
+    openRow.current = null;
+    setCalendar(false);
+    setDay(d);
+  };
+
   const swipe = useDaySwipe(day < today, (dir) => {
     openRow.current?.close();
     openRow.current = null;
@@ -97,7 +106,12 @@ export default function FoodScreen() {
   });
 
   return (
-    <Screen title="Essen" area="food" eyebrow={dayLabel(day, today)}>
+    <Screen
+      title="Essen"
+      area="food"
+      eyebrow={dayLabel(day, today)}
+      onTitlePress={() => setCalendar(true)}
+      titlePressLabel="Tagesübersicht öffnen">
       <GestureDetector gesture={swipe.gesture}>
         <Animated.View style={[styles.page, swipe.style]}>
           {data ? <Summary totals={totals} targets={data.targets.result} /> : <Skeleton height={180} />}
@@ -170,6 +184,12 @@ export default function FoodScreen() {
           reload();
         }}
       />
+      <Sheet
+        visible={calendar}
+        onClose={() => setCalendar(false)}
+        actions={day !== today ? [{ label: 'Zu heute', onPress: () => pickDay(today) }] : []}>
+        {calendar ? <DayCalendar selected={day} today={today} onPick={pickDay} /> : null}
+      </Sheet>
     </Screen>
   );
 }

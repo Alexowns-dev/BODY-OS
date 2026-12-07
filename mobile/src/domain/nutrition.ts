@@ -342,32 +342,69 @@ export function parseOffProduct(p: Record<string, unknown>): FoodDraft | null {
   const ok = (v: number | null): v is number => v !== null && v > 0 && v <= 2000;
   const serving = num(p.serving_quantity);
   const pack = num(p.product_quantity);
-  const portions: FoodDraft['portions'] = [];
-  if (ok(serving)) portions.push({ label: `1 Portion (${formatGram(serving)} ${unit})`, grams: serving });
-  if (ok(pack) && !(ok(serving) && Math.abs(pack - serving) < 1)) {
+  let portions: FoodDraft['portions'] = [];
+  // „Portion“ so groß wie die Packung (z. B. 400 g Hack) ist in Wahrheit die ganze Packung – dann auch so nennen,
+  // damit sie nicht als Startmenge vorgewählt wird.
+  const servingIsPack = ok(serving) && ok(pack) && Math.abs(pack - serving) < 1;
+  if (ok(serving) && !servingIsPack) portions.push({ label: `1 Portion (${formatGram(serving)} ${unit})`, grams: serving });
+  if (ok(pack)) {
     const whole = { label: `Ganze Packung (${formatGram(pack)} ${unit})`, grams: pack };
     // Dose oder kleine Flasche trinkt man meist ganz – dann zuerst anbieten.
     if (unit === 'ml' && pack <= 500) portions.unshift(whole);
     else portions.push(whole);
   }
+  const per100: Per100 = {
+    kcal,
+    protein,
+    carbs,
+    fat,
+    // Ballaststoffe nur, wenn plausibel – sonst lieber unbekannt.
+    fiber: (() => {
+      const f = num(n['fiber_100g']);
+      return f !== null && f <= 100 ? f : null;
+    })(),
+  };
+  // Eier zählt man in Stück – Packungsangaben („10 Stück“) helfen da nicht.
+  if (isEgg(name, per100)) portions = eggPortions(eggSize(`${name} ${typeof p.quantity === 'string' ? p.quantity : ''}`));
   return {
     name: name.trim(),
     brand: cleanBrand(p.brands),
     barcode: typeof p.code === 'string' && p.code !== '' ? p.code : null,
-    per100: {
-      kcal,
-      protein,
-      carbs,
-      fat,
-      // Ballaststoffe nur, wenn plausibel – sonst lieber unbekannt.
-      fiber: (() => {
-        const f = num(n['fiber_100g']);
-        return f !== null && f <= 100 ? f : null;
-      })(),
-    },
+    per100,
     portions,
     unit,
   };
+}
+
+// ---------- Eier ----------
+
+/**
+ * Essbarer Anteil eines Eis ohne Schale je Gewichtsklasse (Mitte der EU-Klasse, Schale ca. 11 %).
+ * S unter 53 g, M 53–63 g, L 63–73 g, XL ab 73 g – jeweils mit Schale.
+ */
+export const EGG_GRAMS = { S: 43, M: 51, L: 60, XL: 69 } as const;
+export type EggSize = keyof typeof EGG_GRAMS;
+
+/** Ganzes Hühnerei (roh, gekocht, Packung Eier)? Name plus Nährwerte – so fallen Eiernudeln, Eiklar & Co. raus. */
+export function isEgg(name: string, per100: Per100): boolean {
+  const words = name.toLowerCase().split(/[^a-zäöüß]+/);
+  const eggWord = words.some((w) => w === 'ei' || w === 'eier' || w === 'hühnerei' || w === 'vollei' || (w.endsWith('eier') && !w.startsWith('wachtel')));
+  return eggWord && per100.kcal >= 120 && per100.kcal <= 200 && per100.protein >= 10 && per100.protein <= 16 && per100.carbs <= 3;
+}
+
+/** Gewichtsklasse aus Name oder Packungsangabe („Eier Freiland M“, „10 Stück, Gr. L“) – sonst M. */
+export function eggSize(text: string): EggSize {
+  const m = /(?:^|[^A-Za-z])(XL|L|M|S)(?![A-Za-z])/.exec(text);
+  return (m?.[1] as EggSize | undefined) ?? 'M';
+}
+
+export function eggPortions(size: EggSize): FoodDraft['portions'] {
+  const g = EGG_GRAMS[size];
+  return [
+    { label: `1 Ei (${size})`, grams: g },
+    { label: `2 Eier (${size})`, grams: g * 2 },
+    { label: `3 Eier (${size})`, grams: g * 3 },
+  ];
 }
 
 const oneDecimal = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });

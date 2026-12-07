@@ -1,7 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 
 import type { DayNutrition } from './insight.ts';
-import { formatGram, formatKcal, forAmount, MEALS, type Meal, type Nutrients, type Per100 } from './nutrition.ts';
+import { formatGram, formatKcal, forAmount, MEALS, type Meal, type FoodDraft, type Nutrients, type Per100 } from './nutrition.ts';
 import { entriesText } from './coach-tools.ts';
 import { METRIC_LABEL, type AgreementDraft } from './coach-memory.ts';
 import { formatSigned, formatWeight } from './weight.ts';
@@ -296,8 +296,11 @@ export function parseFoodProposal(input: unknown): FoodProposal | null {
   return { meal, day: r.day === 'gestern' ? 'gestern' : 'heute', items };
 }
 
-/** Ein Posten der Vorschau. `foodId` = aus deiner Lebensmittel-Liste, sonst Schätzwert der KI. */
-export type DraftItem = Nutrients & { name: string; grams: number; portion: string | null; foodId: string | null };
+/**
+ * Ein Posten der Vorschau. `foodId` = aus deiner Lebensmittel-Liste, sonst Schätzwert der KI (dann mit `per100`,
+ * damit daraus beim Bestätigen ein eigenes Lebensmittel wird).
+ */
+export type DraftItem = Nutrients & { name: string; grams: number; portion: string | null; foodId: string | null; per100?: Per100 };
 export type FoodLogDraft = { meal: Meal; day: string; items: DraftItem[]; status: 'open' | 'saved' | 'dismissed' };
 
 export function draftItem(p: ProposedItem, food: { id: string; label: string; per100: Per100 } | null): DraftItem {
@@ -307,6 +310,33 @@ export function draftItem(p: ProposedItem, food: { id: string; label: string; pe
     grams: p.grams,
     portion: p.portion,
     foodId: food ? food.id : null,
+    ...(food ? {} : { per100: p.per100 }),
+  };
+}
+
+/**
+ * Geschätzter Posten → eigenes Lebensmittel, damit du es beim nächsten Mal in der Suche findest („Weckmann“).
+ * Ältere Vorschauen ohne `per100` rechnen die Werte aus Menge und Nährwerten zurück. null = nicht sinnvoll möglich.
+ */
+export function estimateToFood(it: DraftItem): FoodDraft | null {
+  if (!(it.grams > 0)) return null;
+  const back = (v: number, max: number) => Math.min(max, Math.max(0, Math.round((v / it.grams) * 1000) / 10));
+  const per100: Per100 = it.per100 ?? {
+    kcal: Math.min(900, Math.max(0, Math.round((it.kcal / it.grams) * 100))),
+    protein: back(it.proteinG, 100),
+    carbs: back(it.carbsG, 100),
+    fat: back(it.fatG, 100),
+  };
+  if (per100.protein + per100.carbs + per100.fat > 105) return null;
+  const grams = Math.round(it.grams);
+  const label = it.portion && !/\d\s*(g|ml)(?![a-zäöü])/i.test(it.portion) ? `${it.portion} (${formatGram(grams)} g)` : it.portion;
+  return {
+    name: it.name.trim(),
+    brand: null,
+    barcode: null,
+    per100,
+    portions: label ? [{ label, grams }] : [],
+    unit: 'g',
   };
 }
 

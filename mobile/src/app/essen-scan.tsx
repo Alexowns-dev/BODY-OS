@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, IconButton, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { findFoodByBarcode, refreshFoodUnit, saveFood } from '@/db/food';
+import { gtinFromCode } from '@/domain/barcode';
 import { coachReady, useCoachAi } from '@/features/coach-ai';
 import { fetchOffProduct } from '@/features/open-food-facts';
 import { haptic } from '@/lib/haptics';
@@ -27,6 +28,7 @@ export default function FoodScan() {
   const [permission, requestPermission] = useCameraPermissions();
   const [status, setStatus] = useState<Status>({ kind: 'scanning' });
   const [manual, setManual] = useState('');
+  const [noNumber, setNoNumber] = useState(false);
   const busy = useRef(false);
   const ai = useCoachAi();
 
@@ -55,6 +57,19 @@ export default function FoodScan() {
       setStatus({ kind: 'unknown', code });
     } catch (e) {
       setStatus({ kind: 'error', code, message: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  // Vom Scanner: nur mit echter Produktnummer suchen. Ein QR-Code ohne Nummer (z. B. Werbe-Link) → kurzer Hinweis,
+  // weiter scannen.
+  const scanned = (data: string) => {
+    const code = gtinFromCode(data);
+    if (code) {
+      setNoNumber(false);
+      void lookup(code);
+    } else if (!noNumber) {
+      setNoNumber(true);
+      haptic.select();
     }
   };
 
@@ -100,8 +115,9 @@ export default function FoodScan() {
         <CameraView
           style={StyleSheet.absoluteFill}
           facing="back"
-          barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e'] }}
-          onBarcodeScanned={status.kind === 'scanning' ? (r: BarcodeScanningResult) => lookup(r.data) : undefined}
+          // Auch die quadratischen Codes (Frischfleisch, Wurst …): Daraus nehmen wir nur die Produktnummer.
+          barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'datamatrix', 'qr'] }}
+          onBarcodeScanned={status.kind === 'scanning' ? (r: BarcodeScanningResult) => scanned(r.data) : undefined}
         />
       ) : null}
 
@@ -170,6 +186,11 @@ export default function FoodScan() {
               <Text variant="callout" tone="muted" align="center">
                 {granted ? 'Barcode in den Rahmen halten' : 'Barcode-Nummer eingeben'}
               </Text>
+              {granted && noNumber ? (
+                <Text variant="caption" tone="warn" align="center">
+                  Dieser Code enthält keine Produktnummer. Scanne den Strichcode oder tippe die Nummer unter dem Code ein.
+                </Text>
+              ) : null}
               {manualInput}
             </>
           )}

@@ -1,7 +1,10 @@
 import { blsDraft, blsFoodId, type BlsFood } from '../domain/bls.ts';
 import type { DayNutrition } from '../domain/insight.ts';
 import {
+  eggPortions,
+  eggSize,
   forAmount,
+  isEgg,
   mealScore,
   pickUsualCombo,
   relabelPortion,
@@ -79,12 +82,15 @@ function toFood(r: FoodRow): Food {
   } catch {
     portions = [];
   }
+  const per100 = { kcal: r.kcal_100, protein: r.protein_100, carbs: r.carbs_100, fat: r.fat_100, fiber: r.fiber_100 };
+  // Eier ohne gespeicherte Portionen (z. B. früher gescannt) bekommen trotzdem die Stück-Auswahl.
+  if (portions.length === 0 && isEgg(r.name, per100)) portions = eggPortions(eggSize(r.name));
   return {
     id: r.id,
     name: r.name,
     brand: r.brand,
     barcode: r.barcode,
-    per100: { kcal: r.kcal_100, protein: r.protein_100, carbs: r.carbs_100, fat: r.fat_100, fiber: r.fiber_100 },
+    per100,
     portions,
     unit: r.unit === 'ml' ? 'ml' : 'g',
     favorite: r.favorite === 1,
@@ -270,7 +276,7 @@ export async function saveBlsFood(db: Db, food: BlsFood): Promise<string> {
   const id = blsFoodId(food.code);
   await db.runAsync(
     `INSERT OR IGNORE INTO foods (id, user_id, source, name, kcal_100, protein_100, carbs_100, fat_100, fiber_100, portions, unit, origin)
-     VALUES (?, ?, 'seed', ?, ?, ?, ?, ?, ?, '[]', ?, 'custom')`,
+     VALUES (?, ?, 'seed', ?, ?, ?, ?, ?, ?, ?, ?, 'custom')`,
     [
       id,
       LOCAL_USER_ID,
@@ -280,9 +286,14 @@ export async function saveBlsFood(db: Db, food: BlsFood): Promise<string> {
       draft.per100.carbs,
       draft.per100.fat,
       draft.per100.fiber ?? null,
+      JSON.stringify(draft.portions),
       draft.unit,
     ],
   );
+  // Früher ohne Portionen gespeichert (z. B. Eier) → Stück-Portionen nachtragen, eigene bleiben unangetastet.
+  if (draft.portions.length > 0) {
+    await db.runAsync(`UPDATE foods SET portions = ? WHERE id = ? AND portions = '[]'`, [JSON.stringify(draft.portions), id]);
+  }
   return id;
 }
 

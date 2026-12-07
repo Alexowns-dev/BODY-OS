@@ -5,6 +5,9 @@ import { describe, it } from 'node:test';
 import {
   computeTargets,
   defaultPortion,
+  EGG_GRAMS,
+  eggSize,
+  isEgg,
   kcalShare,
   forAmount,
   mealForHour,
@@ -187,6 +190,36 @@ describe('Open Food Facts', () => {
     assert.equal(defaultPortion([pack(1000), { label: '1 Portion (30 g)', grams: 30 }], 'g')?.grams, 30);
     assert.equal(defaultPortion([{ label: 'Ganze Packung (330 ml)', grams: 330 }], 'ml')?.grams, 330, 'Dose');
     assert.equal(defaultPortion([], 'g'), null);
+  });
+
+  it('„Portion“ so groß wie die Packung (400 g Hack) wird nicht vorgewählt', () => {
+    // Werte wie in Open Food Facts für eine 400-g-Packung Hackfleisch.
+    const d = parseOffProduct({
+      product_name: 'TEST Hackfleisch',
+      nutriments: { 'energy-kcal_100g': 128, proteins_100g: 20.7, carbohydrates_100g: 0.3, fat_100g: 3.8 },
+      serving_quantity: 400,
+      product_quantity: 400,
+      product_quantity_unit: 'g',
+    });
+    assert.deepEqual(d?.portions, [{ label: 'Ganze Packung (400 g)', grams: 400 }]);
+    assert.equal(defaultPortion(d!.portions, 'g'), null, '→ 100 g bzw. „Zuletzt“');
+    const bar = parseOffProduct({ product_name: 'TEST Riegel', nutriments: { 'energy-kcal_100g': 400 }, serving_quantity: 40, product_quantity: 40 });
+    assert.equal(defaultPortion(bar!.portions, 'g')?.grams, 40, 'kleiner Riegel bleibt ein Tipp');
+  });
+
+  it('Eier in Stück, Größe von der Packung', () => {
+    const egg = { 'energy-kcal_100g': 137, proteins_100g: 12.6, carbohydrates_100g: 0.6, fat_100g: 9.6 };
+    const d = parseOffProduct({ product_name: 'Freilandeier', quantity: '10 Stück, Größe M', product_quantity: 10, nutriments: egg });
+    assert.deepEqual(d?.portions.map((p) => p.label), ['1 Ei (M)', '2 Eier (M)', '3 Eier (M)']);
+    assert.equal(defaultPortion(d!.portions, 'g')?.grams, EGG_GRAMS.M);
+    assert.equal(parseOffProduct({ product_name: 'Bio Eier L', nutriments: egg })?.portions[0].grams, EGG_GRAMS.L);
+    assert.equal(eggSize('Eier XL 6 Stück'), 'XL');
+    assert.equal(eggSize('Eier aus Bodenhaltung'), 'M', 'ohne Angabe M');
+    // Keine Eier: Nudeln, Eiklar, Likör, Wachteleier.
+    assert.equal(isEgg('Eiernudeln', { kcal: 360, protein: 13, carbs: 70, fat: 3 }), false);
+    assert.equal(isEgg('Hühnerei Eiklar, roh', { kcal: 42, protein: 9.9, carbs: 0.4, fat: 0 }), false);
+    assert.equal(isEgg('Wachteleier', { kcal: 158, protein: 13, carbs: 0.4, fat: 11 }), false);
+    assert.equal(isEgg('Hühnerei roh', { kcal: 135, protein: 13.2, carbs: 0.3, fat: 9 }), true);
   });
 
   it('verwirft unmögliche Nährwerte aus der offenen Datenbank (Tippfehler dort)', () => {

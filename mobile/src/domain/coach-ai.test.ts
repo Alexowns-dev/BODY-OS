@@ -11,6 +11,7 @@ import {
   currentUsage,
   DEFAULT_SHARE,
   draftItem,
+  estimateToFood,
   errorKind,
   FOOD_TOOL,
   FOOD_TOOL_NAME,
@@ -222,6 +223,21 @@ describe('Essen eintragen', () => {
     const est = draftItem(p.items[1], null);
     assert.equal(est.foodId, null);
     assert.equal(est.kcal, 32);
+  });
+
+  it('Schätzung wird zum eigenen Lebensmittel – mit Stück-Portion, auch aus älteren Vorschauen', () => {
+    // Erfundene Werte wie für einen kleinen Weckmann.
+    const est = draftItem({ name: 'TEST Weckmann', grams: 85, portion: '1 Stück', per100: { kcal: 320, protein: 8, carbs: 52, fat: 8 } }, null);
+    const food = estimateToFood(est)!;
+    assert.equal(food.name, 'TEST Weckmann');
+    assert.deepEqual(food.per100, { kcal: 320, protein: 8, carbs: 52, fat: 8 });
+    assert.deepEqual(food.portions, [{ label: '1 Stück (85 g)', grams: 85 }]);
+    // Ältere Vorschau ohne per100: aus Menge zurückgerechnet.
+    const { per100: _, ...old } = est;
+    assert.deepEqual(estimateToFood(old)!.per100, { kcal: 320, protein: 8, carbs: 52, fat: 8 });
+    assert.deepEqual(estimateToFood({ ...est, portion: '1 Becher (150 g)' })!.portions[0].label, '1 Becher (150 g)', 'Gramm nicht doppelt');
+    assert.deepEqual(estimateToFood({ ...est, portion: null })!.portions, []);
+    assert.equal(estimateToFood({ ...est, grams: 0 }), null);
   });
 
   it('Werkzeug ist streng beschrieben', () => {

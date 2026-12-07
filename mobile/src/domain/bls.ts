@@ -4,7 +4,7 @@
  * Gesucht wird im Arbeitsspeicher; erst beim Antippen wird ein Lebensmittel in deine Liste übernommen.
  */
 import { BLS_DATA } from './bls-data.ts';
-import type { FoodDraft, FoodUnit, Per100 } from './nutrition.ts';
+import { eggPortions, isEgg, type FoodDraft, type FoodUnit, type Per100 } from './nutrition.ts';
 
 export const BLS_SOURCE = 'Bundeslebensmittelschlüssel 4.0, Max Rubner-Institut (CC BY 4.0)';
 
@@ -85,5 +85,7 @@ export function searchBls(query: string, limit = 25): BlsFood[] {
 
 /** Als Entwurf für die eigene Liste – ohne Portionen (BLS kennt nur 100 g), Start also bei 100 g/ml. */
 export function blsDraft(food: BlsFood): FoodDraft {
-  return { name: food.name, brand: null, barcode: null, per100: { ...food.per100 }, portions: [], unit: food.unit };
+  // Eier in Stück (Größe M), sonst gibt es im BLS keine Portionen – die Menge kommt dann aus „Zuletzt“ oder 100 g.
+  const portions = isEgg(food.name, food.per100) ? eggPortions('M') : [];
+  return { name: food.name, brand: null, barcode: null, per100: { ...food.per100 }, portions, unit: food.unit };
 }

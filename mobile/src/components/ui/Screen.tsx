@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useNavigation } from 'expo-router';
 import { useCallback, useEffect, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   interpolate,
@@ -14,10 +14,12 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import { haptic } from '@/lib/haptics';
 import { areas, colors, space, type Area } from '@/theme/tokens';
 import { useResolveColor } from '@/theme/use-color';
 
 import { IconButton } from './Button';
+import { Icon } from './Icon';
 import { Text } from './Text';
 
 type Props = {
@@ -31,6 +33,9 @@ type Props = {
   showSettings?: boolean;
   /** Während eine Karte gezogen wird, darf die Seite nicht mitscrollen. */
   scrollEnabled?: boolean;
+  /** Titel und Datumszeile antippbar (z. B. Tagesübersicht im Essen-Tab) – mit kleinem Pfeil an der Datumszeile. */
+  onTitlePress?: () => void;
+  titlePressLabel?: string;
 };
 
 const COMPACT_HEADER = 44;
@@ -42,7 +47,7 @@ const GLOW_BLEED = 300;
  * Beim Scrollen blendet eine kompakte Kopfzeile ein, damit Inhalt nie unter Uhrzeit
  * und Akku-Symbol der Statusleiste rutscht.
  */
-export function Screen({ title, area, eyebrow, children, showSettings, scrollEnabled = true }: Props) {
+export function Screen({ title, area, eyebrow, children, showSettings, scrollEnabled = true, onTitlePress, titlePressLabel }: Props) {
   const insets = useSafeAreaInsets();
   const tint = areas[area];
   const r = useResolveColor();
@@ -138,16 +143,28 @@ export function Screen({ title, area, eyebrow, children, showSettings, scrollEna
             </Svg>
           </Animated.View>
           <View style={styles.header}>
-            <View style={styles.titleBlock}>
+            <Pressable
+              style={styles.titleBlock}
+              disabled={!onTitlePress}
+              accessible={!!onTitlePress}
+              accessibilityRole={onTitlePress ? 'button' : undefined}
+              accessibilityLabel={onTitlePress ? [title, eyebrow, titlePressLabel].filter(Boolean).join(', ') : undefined}
+              onPress={() => {
+                haptic.select();
+                onTitlePress?.();
+              }}>
               {/* Die Zeile ist immer da (notfalls leer): so stehen Titel und Coach-Knopf auf jedem Tab
                   exakt gleich hoch und nichts springt beim schnellen Wechseln. */}
-              <Text variant="caption" style={{ color: tint.color }} numberOfLines={1}>
-                {eyebrow ?? ' '}
-              </Text>
+              <View style={styles.eyebrow}>
+                <Text variant="caption" style={{ color: tint.color }} numberOfLines={1}>
+                  {eyebrow ?? ' '}
+                </Text>
+                {onTitlePress ? <Icon name="down" size={11} color={tint.color} /> : null}
+              </View>
               <Text variant="largeTitle" accessibilityRole="header" numberOfLines={1}>
                 {title}
               </Text>
-            </View>
+            </Pressable>
             <View style={styles.actions}>
               {showSettings ? (
                 <IconButton icon="settings" label="Profil und Einstellungen" onPress={() => router.push('/einstellungen')} />
@@ -199,6 +216,7 @@ const styles = StyleSheet.create({
   titleBlock: {
     flex: 1,
   },
+  eyebrow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   actions: {
     flexDirection: 'row',
     gap: space.sm,
