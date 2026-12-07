@@ -391,7 +391,7 @@ function FoodDraftCard({ messageId, draft }: { messageId: string; draft: FoodLog
               {it.name}
             </Text>
             <Text variant="caption" tone="muted">
-              {[it.portion, `${formatGram(it.grams)} g`, it.foodId ? null : 'geschätzt'].filter(Boolean).join(' · ')}
+              {[it.portion, `${formatGram(it.grams)} g`, it.foodId ? null : 'neu in deiner Liste'].filter(Boolean).join(' · ')}
             </Text>
           </View>
           <Text variant="callout" tone="muted" style={styles.num}>

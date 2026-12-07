@@ -1,9 +1,11 @@
 import { blsDraft, blsFoodId, type BlsFood } from '../domain/bls.ts';
+import { estimateToFood, type FoodLogDraft } from '../domain/coach-ai.ts';
 import type { DayNutrition } from '../domain/insight.ts';
 import {
   eggPortions,
   eggSize,
   forAmount,
+  formatGram,
   isEgg,
   mealScore,
   pickUsualCombo,
@@ -478,6 +480,79 @@ export async function addQuickEntry(
     [id, LOCAL_USER_ID, nowIso(), opts.day, opts.meal, opts.name.trim() || 'Schnelleintrag', Math.round(opts.kcal), opts.proteinG ?? 0],
   );
   return id;
+}
+
+/**
+ * Lebensmittel aus einer Coach-Vorschau speichern – gibt es schon ein eigenes mit genau dem Namen, wird es wiederverwendet.
+ * Ergebnis: Id und ob es neu angelegt wurde.
+ */
+export async function saveCoachFood(db: Db, draft: FoodDraft): Promise<{ id: string; created: boolean }> {
+  const key = normalize(draft.name.trim());
+  const same = (await searchFoods(db, draft.name, 10)).find((f) => f.kind === 'custom' && !f.brand && normalize(f.name.trim()) === key);
+  return same ? { id: same.id, created: false } : { id: await saveFood(db, draft, 'custom'), created: true };
+}
+
+/**
+ * Coach-Einträge von früher („geschätzt“, ohne Lebensmittel dahinter) → echtes Lebensmittel und normaler Eintrag
+ * mit Grammzahl, damit sie in der Suche auftauchen. Menge und Werte stehen noch in der bestätigten Vorschau im Chat.
+ * Läuft beim App-Start, mehrfach aufrufbar. Ergebnis: Zahl der umgewandelten Einträge.
+ */
+export async function adoptCoachEstimates(db: Db): Promise<number> {
+  const rows = await db.getAllAsync<{ id: string; meta: string }>(
+    `SELECT id, meta FROM coach_messages WHERE user_id = ? AND deleted_at IS NULL AND meta LIKE '%"draft"%'`,
+    [LOCAL_USER_ID],
+  );
+  let done = 0;
+  for (const row of rows) {
+    let meta: { draft?: FoodLogDraft } & Record<string, unknown>;
+    try {
+      meta = JSON.parse(row.meta);
+    } catch {
+      continue;
+    }
+    const d = meta.draft;
+    if (!d || d.status !== 'saved' || !Array.isArray(d.items)) continue;
+    let changed = false;
+    for (const it of d.items) {
+      if (it.foodId || !(it.grams > 0)) continue;
+      const food = estimateToFood(it);
+      if (!food) continue;
+      const oldName = `${it.name} (${it.portion ?? `${formatGram(it.grams)} g`})`;
+      const entry = await db.getFirstAsync<{ id: string }>(
+        `SELECT id FROM food_entries WHERE user_id = ? AND deleted_at IS NULL AND food_id IS NULL AND day = ? AND name = ? LIMIT 1`,
+        [LOCAL_USER_ID, d.day, oldName],
+      );
+      if (!entry) continue;
+      const saved = await saveCoachFood(db, food);
+      const f = await getFood(db, saved.id);
+      if (!f) continue;
+      const n = forAmount(f.per100, it.grams);
+      await db.runAsync(
+        `UPDATE food_entries SET food_id = ?, name = ?, amount_g = ?, portion_label = ?, kcal = ?, protein_g = ?, carbs_g = ?, fat_g = ?,
+           fiber_g = ?, confidence = 'exact', updated_at = ?, dirty = 1 WHERE id = ?`,
+        [
+          f.id,
+          f.name,
+          it.grams,
+          saved.created ? (food.portions[0]?.label ?? null) : null,
+          n.kcal,
+          n.proteinG,
+          n.carbsG,
+          n.fatG,
+          f.per100.fiber == null ? null : n.fiberG,
+          nowIso(),
+          entry.id,
+        ],
+      );
+      it.foodId = f.id;
+      changed = true;
+      done++;
+    }
+    if (changed) {
+      await db.runAsync(`UPDATE coach_messages SET meta = ?, updated_at = ?, dirty = 1 WHERE id = ?`, [JSON.stringify(meta), nowIso(), row.id]);
+    }
+  }
+  return done;
 }
 
 /**

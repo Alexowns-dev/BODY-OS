@@ -32,6 +32,7 @@ import {
 import { MEALS, formatGram, formatKcal, mealForHour, sumNutrients, type Meal, type Nutrients } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
 import { addDays } from '@/domain/weight';
+import { RING_COLOR } from '@/features/ring-settings';
 import { loadTargets } from '@/features/targets';
 import { formatDayShort, fromDayKey, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
@@ -338,16 +339,18 @@ function MealCard({
   onDelete: (e: FoodEntry) => void;
   onRowOpen: (row: SwipeableMethods) => void;
 }) {
-  const kcal = entries.reduce((s, e) => s + e.kcal, 0);
+  const sum = sumNutrients(entries);
   return (
     <Animated.View layout={layout} style={styles.meal}>
       {/* Kopfzeile als eigenes, leicht helleres Band – so heben sich Mahlzeit und Gerichte klar voneinander ab. */}
+      <View style={styles.mealBand}>
       <View style={styles.mealHeader}>
         <View style={styles.mealIcon}>
           <Icon name={meal} size={15} color={FOOD.color} />
         </View>
         <View style={{ flex: 1, gap: 1 }}>
-          <Text variant="headline" style={styles.mealTitle}>
+          {/* Einzeilig: auf schmalen iPhones wird der Titel etwas kleiner statt mitten im Wort umzubrechen. */}
+          <Text variant="headline" style={styles.mealTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
             {label}
           </Text>
           {entries.length === 0 ? (
@@ -358,7 +361,7 @@ function MealCard({
         </View>
         {entries.length ? (
           <Text variant="callout" style={styles.mealKcal}>
-            {formatKcal(kcal)} kcal
+            {formatKcal(sum.kcal)} kcal
           </Text>
         ) : null}
         <PressableScale
@@ -374,6 +377,19 @@ function MealCard({
           <Icon name="plus" size={17} color={FOOD.color} />
         </PressableScale>
       </View>
+      {/* Summe der Mahlzeit: Makros als ruhige Zeile unter dem Titel – Zahl hell, Einheit leise. */}
+      {entries.length ? (
+        <View
+          style={styles.mealMacros}
+          accessible
+          accessibilityLabel={`${label}: ${formatGram(sum.proteinG)} Gramm Protein, ${formatGram(sum.carbsG)} Gramm Kohlenhydrate, ${formatGram(sum.fatG)} Gramm Fett`}>
+          {/* Gleiche Farben wie die Ringe auf „Heute“. */}
+          <MealMacro value={sum.proteinG} label="Protein" color={RING_COLOR.protein} />
+          <MealMacro value={sum.carbsG} label="KH" color={RING_COLOR.carbs} />
+          <MealMacro value={sum.fatG} label="Fett" color={RING_COLOR.fat} />
+        </View>
+      ) : null}
+      </View>
 
       {/* Leichte Trennung zwischen Mahlzeit und Gerichten. */}
       {entries.length > 0 ? <View style={styles.mealDivider} /> : null}
@@ -385,6 +401,21 @@ function MealCard({
         </Animated.View>
       ))}
     </Animated.View>
+  );
+}
+
+/** Eine Makro-Angabe im Mahlzeiten-Kopf: kleiner Farbpunkt, Zahl, Einheit. */
+function MealMacro({ value, label, color }: { value: number; label: string; color: string }) {
+  return (
+    <View style={styles.mealMacro}>
+      <View style={[styles.macroDot, { backgroundColor: color }]} />
+      <Text variant="caption" style={styles.macroValue}>
+        {formatGram(Math.round(value))}
+        <Text variant="caption" tone="faint">
+          {` g ${label}`}
+        </Text>
+      </Text>
+    </View>
   );
 }
 
@@ -611,14 +642,28 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     overflow: 'hidden',
   },
+  mealBand: { backgroundColor: 'rgba(255, 255, 255, 0.035)' },
   mealHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
-    backgroundColor: 'rgba(255, 255, 255, 0.035)',
   },
+  // Bündig unter dem Titel, rückt nah an die Kopfzeile heran.
+  mealMacros: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: space.md,
+    rowGap: 2,
+    paddingLeft: space.lg + MEAL_ICON + space.md,
+    paddingRight: space.lg,
+    marginTop: -space.sm,
+    paddingBottom: space.md,
+  },
+  mealMacro: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  macroDot: { width: 6, height: 6, borderRadius: 3 },
+  macroValue: { color: colors.textMuted, fontWeight: '600', fontVariant: ['tabular-nums'] },
   mealIcon: {
     width: MEAL_ICON,
     height: MEAL_ICON,

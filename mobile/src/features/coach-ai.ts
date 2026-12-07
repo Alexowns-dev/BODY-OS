@@ -24,7 +24,7 @@ import {
   updateMessage,
   type Agreement,
 } from '@/db/coach';
-import { addEstimatedEntry, addFoodEntry, firstFoodDay, listEntries, nutritionByDay, saveFood, searchFoods } from '@/db/food';
+import { addEstimatedEntry, addFoodEntry, firstFoodDay, listEntries, nutritionByDay, saveCoachFood, searchFoods } from '@/db/food';
 import { healthDays } from '@/db/health';
 import { getPlan } from '@/db/plan';
 import { supplementDays } from '@/db/supplements';
@@ -49,7 +49,6 @@ import {
   foodQueries,
   mergeProposals,
   monthKey,
-  normalizeFoodName,
   parseFoodProposal,
   parseSummary,
   pickFoodMatch,
@@ -1050,11 +1049,8 @@ export async function confirmFoodDraft(db: Db, messageId: string, meal: Meal): P
       // Geschätzt (z. B. „Weckmann“): als eigenes Lebensmittel anlegen – beim nächsten Mal findest du es in der Suche.
       const food = estimateToFood(it);
       if (food) {
-        const same = (await searchFoods(db, food.name, 10)).find(
-          (f) => f.kind === 'custom' && !f.brand && normalizeFoodName(f.name) === normalizeFoodName(food.name),
-        );
-        const foodId = same?.id ?? (await saveFood(db, food, 'custom'));
-        await addFoodEntry(db, { foodId, grams: it.grams, meal, day: d.day, portionLabel: same ? null : (food.portions[0]?.label ?? null) });
+        const saved = await saveCoachFood(db, food);
+        await addFoodEntry(db, { foodId: saved.id, grams: it.grams, meal, day: d.day, portionLabel: saved.created ? (food.portions[0]?.label ?? null) : null });
       } else {
         const amount = it.portion ?? `${formatGram(it.grams)} g`;
         await addEstimatedEntry(db, { ...it, name: `${it.name} (${amount})`, meal, day: d.day });

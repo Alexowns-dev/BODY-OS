@@ -221,7 +221,13 @@ function DayRings({ d }: { d: TodayData }) {
           stroke={stroke}
           gap={3}
           boost={boost}
-          rings={views.map((v) => ({ progress: v.progress, color: TONE[v.tone], celebrate: celebrate.includes(v.metric) }))}
+          rings={views.map((v) => ({
+            progress: v.progress,
+            color: TONE[v.tone],
+            celebrate: celebrate.includes(v.metric),
+            // Voll heißt geschafft – über dem Kalorienziel („over“) leuchtet nichts.
+            done: v.progress >= 1 && v.tone !== 'over',
+          }))}
         />
       </Pressable>
       <View style={[styles.legend, views.length >= 4 && { gap: space.sm }]}>

@@ -9,6 +9,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as Crypto from 'expo-crypto';
 
 import { DB_NAME, migrate, useDb } from '@/db';
+import { adoptCoachEstimates } from '@/db/food';
 import { syncHealth } from '@/features/health';
 import { remindersSupported, syncReminders } from '@/features/reminders';
 import { setIdGenerator } from '@/lib/id';
@@ -90,6 +91,9 @@ export default function RootLayout() {
           databaseName={DB_NAME}
           onInit={async (db) => {
             await migrate(db);
+            // Frühere „geschätzte“ Coach-Einträge zu echten Lebensmitteln machen – vor der ersten Anzeige,
+            // damit Essen-Tab und Suche gleich stimmen. Ein Fehler hier hält die App nie auf.
+            await adoptCoachEstimates(db).catch(() => 0);
           }}>
           <HideSplash />
           <ReminderSync />

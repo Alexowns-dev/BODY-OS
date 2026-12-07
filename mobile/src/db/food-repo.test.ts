@@ -7,6 +7,7 @@ import { BASIC_FOODS } from '../domain/food-catalog.ts';
 import {
   addEstimatedEntry,
   addFoodEntry,
+  adoptCoachEstimates,
   addQuickEntry,
   copyMeal,
   firstFoodDay,
@@ -248,5 +249,32 @@ describe('Tagebuch', () => {
     assert.equal(days[0].kcal, 1250);
     assert.deepEqual(days[0].meals.breakfast, { kcal: 550, proteinG: 30 });
     assert.equal(days[0].meals.lunch, undefined);
+  });
+
+  it('alte „geschätzte“ Coach-Einträge werden echte Lebensmittel – mit Gramm und in der Suche', async () => {
+    const db = await createTestDb();
+    // So hat der Coach vor dem Update eingetragen (erfundene Werte): Vorschau im Chat + Eintrag ohne Lebensmittel.
+    const item = { name: 'TEST Weckmann (Hefegebäck)', grams: 85, portion: '1 Weckmann', foodId: null, kcal: 245, proteinG: 5.8, carbsG: 40, fatG: 6.5, fiberG: 0 };
+    const draft = { meal: 'snack', day: '2026-12-07', items: [item], status: 'saved' };
+    await db.runAsync(`INSERT INTO coach_messages (id, user_id, role, kind, content, meta) VALUES ('m1', 'local', 'coach', 'chat', 'x', ?)`, [
+      JSON.stringify({ draft }),
+    ]);
+    const old = await addEstimatedEntry(db, { ...item, name: 'TEST Weckmann (Hefegebäck) (1 Weckmann)', meal: 'snack', day: '2026-12-07' });
+    const before = await dayTotals(db, '2026-12-07');
+
+    assert.equal(await adoptCoachEstimates(db), 1);
+    const [entry] = await listEntries(db, '2026-12-07');
+    assert.equal(entry.id, old, 'derselbe Eintrag, nicht doppelt');
+    assert.equal(entry.name, 'TEST Weckmann (Hefegebäck)');
+    assert.equal(entry.amountG, 85, 'mit Gramm statt „geschätzt“');
+    assert.ok(entry.foodId);
+    assert.ok(Math.abs((await dayTotals(db, '2026-12-07')).kcal - before.kcal) <= 1, 'Kalorien bleiben gleich');
+    const found = await searchFoods(db, 'weckmann');
+    assert.deepEqual(found.map((f) => f.name), ['TEST Weckmann (Hefegebäck)']);
+    assert.deepEqual(found[0].portions, [{ label: '1 Weckmann (85 g)', grams: 85 }]);
+    // Zweiter Lauf: nichts mehr zu tun, Vorschau im Chat zeigt jetzt das Lebensmittel.
+    assert.equal(await adoptCoachEstimates(db), 0);
+    const meta = await db.getFirstAsync<{ meta: string }>(`SELECT meta FROM coach_messages WHERE id = ?`, ['m1']);
+    assert.equal(JSON.parse(meta!.meta).draft.items[0].foodId, entry.foodId);
   });
 });
