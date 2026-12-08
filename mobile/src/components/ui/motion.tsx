@@ -103,25 +103,35 @@ export function FillBar({
 }) {
   const id = `bar-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const p = Math.max(0, Math.min(1, progress || 0));
+  // Feste Breite in Punkten statt Prozent: Auf dem iPhone wuchs die Füllung mit Prozentwerten nicht mit.
+  const [full, setFull] = useState(0);
   const w = useSharedValue(0);
   useEffect(() => {
     w.set(withDelay(delay, withTiming(p, { duration: 1300, easing: EASE_OUT, reduceMotion: ReduceMotion.System }), ReduceMotion.System));
   }, [p, delay, w]);
-  const fill = useAnimatedStyle(() => ({ width: `${w.value * 100}%` }));
+  const min = p > 0 ? height : 0;
+  const fill = useAnimatedStyle(() => ({ width: Math.max(min, w.value * full) }));
   const r = height / 2;
   return (
-    <View style={[{ height, borderRadius: r, backgroundColor: withAlphaRgb(color, track) }, style]}>
-      <Animated.View style={[styles.fill, { borderRadius: r, minWidth: p > 0 ? height : 0, shadowColor: color }, fill]}>
-        <Svg width="100%" height="100%">
-          <Defs>
-            <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0" stopColor={color} stopOpacity={0.7} />
-              <Stop offset="1" stopColor={color} stopOpacity={1} />
-            </LinearGradient>
-          </Defs>
-          <Rect width="100%" height="100%" rx={r} fill={`url(#${id})`} />
-        </Svg>
-      </Animated.View>
+    <View
+      style={[{ height, borderRadius: r, backgroundColor: withAlphaRgb(color, track) }, style]}
+      onLayout={(e) => setFull(e.nativeEvent.layout.width)}>
+      {full > 0 ? (
+        <Animated.View style={[styles.fill, { borderRadius: r, shadowColor: color }, fill]}>
+          {/* Der Verlauf liegt über der ganzen Spur und wird von der Füllung zugeschnitten. */}
+          <View style={[styles.clip, { borderRadius: r }]}>
+            <Svg width={full} height={height}>
+              <Defs>
+                <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
+                  <Stop offset="0" stopColor={color} stopOpacity={0.75} />
+                  <Stop offset="1" stopColor={color} stopOpacity={1} />
+                </LinearGradient>
+              </Defs>
+              <Rect width={full} height={height} fill={`url(#${id})`} />
+            </Svg>
+          </View>
+        </Animated.View>
+      ) : null}
     </View>
   );
 }
@@ -187,4 +197,5 @@ const styles = StyleSheet.create({
     shadowRadius: 5,
     shadowOffset: { width: 0, height: 0 },
   },
+  clip: { flex: 1, overflow: 'hidden', backgroundColor: 'transparent' },
 });

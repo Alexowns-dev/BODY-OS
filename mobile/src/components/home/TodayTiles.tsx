@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -16,14 +16,13 @@ import Animated, {
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 import { Sparkline } from '@/components/charts/Sparkline';
-import { Card, Icon, Text, useCountUp, usePulse, type IconName } from '@/components/ui';
+import { Card, Icon, Text, useCountUp, usePulse } from '@/components/ui';
 import { SPRINGY } from '@/components/ui/motion';
 import { COMEBACK_WEEKS } from '@/domain/comeback';
 import { formatSleep } from '@/domain/health';
 import { formatSigned, formatWeight } from '@/domain/weight';
 import type { TodayData } from '@/features/today';
 import { formatMonthRange, fromDayKey } from '@/lib/date';
-import { haptic } from '@/lib/haptics';
 import { areas, colors, radius, space, withAlpha } from '@/theme/tokens';
 
 /**
@@ -46,11 +45,6 @@ const CORAL = areas.training.color;
 
 /** Begrüßung, dein Wochenmuster und zwei Schnellaktionen, die den Coach mit der passenden Frage öffnen. */
 export function CoachTile({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
-  const open = (start?: 'food' | 'training') => router.push(start ? { pathname: '/coach', params: { start } } : '/coach');
-  const actions = [
-    { label: 'Essen eintragen', icon: 'food' as IconName, onPress: () => open('food') },
-    { label: 'Training planen', icon: 'training' as IconName, onPress: () => open('training') },
-  ];
   return (
     <Card
       label="Coach"
@@ -58,32 +52,14 @@ export function CoachTile({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
       area="coach"
       surface={{ from: '#1A1828', to: '#14161B', angle: 155 }}
       decor={<LightBorder />}
-      onPress={() => open()}
-      onLongPress={onEdit}
-      actions={actions.map(({ label, onPress }) => ({ label, onPress }))}>
+      onPress={() => router.push('/coach')}
+      onLongPress={onEdit}>
       <Text variant="headline" style={styles.coachTitle}>
         {d.greeting}
       </Text>
       <Text variant="callout" style={styles.coachText}>
         {d.insight.text}
       </Text>
-      <View style={styles.pills}>
-        {actions.map((a) => (
-          // Ohne eigene Rolle: liegt in der antippbaren Kachel, VoiceOver erreicht sie über deren Aktionen.
-          <Pressable
-            key={a.label}
-            onPress={() => {
-              haptic.select();
-              a.onPress();
-            }}
-            style={({ pressed }) => [styles.pill, pressed && { opacity: 0.7, transform: [{ scale: 0.97 }] }]}>
-            <Icon name={a.icon} size={14} color={COACH.color} />
-            <Text variant="caption" style={styles.pillText}>
-              {a.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
     </Card>
   );
 }
@@ -130,8 +106,9 @@ function LightRun({ w, h }: { w: number; h: number }) {
           <Stop offset="1" stopColor={SKY} />
         </LinearGradient>
       </Defs>
-      <AnimatedRect {...common} stroke={COACH.color} strokeOpacity={0.9} strokeDasharray={[tail, p]} animatedProps={tailProps} />
-      <AnimatedRect {...common} stroke={`url(#${id})`} strokeDasharray={[tip, p]} animatedProps={tipProps} />
+      {/* Muster genau so lang wie der Umfang – sonst springt das Licht, wenn die Runde neu beginnt. */}
+      <AnimatedRect {...common} stroke={COACH.color} strokeOpacity={0.9} strokeDasharray={[tail, p - tail]} animatedProps={tailProps} />
+      <AnimatedRect {...common} stroke={`url(#${id})`} strokeDasharray={[tip, p - tip]} animatedProps={tipProps} />
     </Svg>
   );
 }
@@ -438,18 +415,6 @@ function Bar({ i, h, last }: { i: number; h: number; last: boolean }) {
 const styles = StyleSheet.create({
   coachTitle: { fontSize: 18, lineHeight: 23, letterSpacing: -0.3, marginTop: 4 },
   coachText: { fontSize: 14, lineHeight: 20, color: colors.textMuted },
-  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 30,
-    paddingLeft: 10,
-    paddingRight: 12,
-    borderRadius: 15,
-    backgroundColor: 'rgba(179, 166, 255, 0.1)',
-  },
-  pillText: { color: COACH.color, fontWeight: '600' },
   tileTitle: { fontSize: 17, lineHeight: 21 },
   tileSub: { fontSize: 12.5, lineHeight: 17 },
   tileValue: { fontSize: 31, lineHeight: 35, letterSpacing: -0.9 },

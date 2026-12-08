@@ -405,9 +405,9 @@ function MealCard({
               <Text variant="caption" tone="faint">
                 {'  ·'}
               </Text>
-              <MealMacro value={sum.proteinG} label="P" color={RING_COLOR.protein} />
-              <MealMacro value={sum.carbsG} label="KH" color={RING_COLOR.carbs} />
-              <MealMacro value={sum.fatG} label="F" color={RING_COLOR.fat} />
+              <MealMacro value={sum.proteinG} label="P" />
+              <MealMacro value={sum.carbsG} label="KH" />
+              <MealMacro value={sum.fatG} label="F" />
             </Text>
           ) : (
             <Text variant="caption" tone="muted" style={styles.mealEmpty}>
@@ -491,10 +491,14 @@ function Collapse({ collapsed, onCollapsed, children }: { collapsed: boolean; on
 }
 
 /** Eine Makro-Angabe in der Summenzeile – ganz in der Ringfarbe, ohne Kästchen (P = Protein, KH, F = Fett). */
-function MealMacro({ value, label, color }: { value: number; label: string; color: string }) {
+/** Ruhig statt bunt: Zahl gedämpft, Kürzel noch etwas leiser. */
+function MealMacro({ value, label }: { value: number; label: string }) {
   return (
-    <Text variant="caption" style={[styles.macroValue, { color }]}>
-      {` ${formatGram(Math.round(value))} ${label}`}
+    <Text variant="caption" style={styles.macroValue}>
+      {` ${formatGram(Math.round(value))}`}
+      <Text variant="caption" style={styles.macroUnit}>
+        {` ${label}`}
+      </Text>
     </Text>
   );
 }
@@ -760,7 +764,8 @@ const styles = StyleSheet.create({
   mealText: { flex: 1, gap: 2 },
   mealSum: { fontSize: 12.5, fontVariant: ['tabular-nums'] },
   mealEmpty: { fontSize: 13 },
-  macroValue: { fontSize: 12.5, fontWeight: '500', fontVariant: ['tabular-nums'] },
+  macroValue: { fontSize: 12.5, fontWeight: '500', color: colors.textMuted, fontVariant: ['tabular-nums'] },
+  macroUnit: { fontSize: 12.5, fontWeight: '500', color: colors.textFaint },
   mealIcon: {
     width: MEAL_ICON,
     height: MEAL_ICON,
