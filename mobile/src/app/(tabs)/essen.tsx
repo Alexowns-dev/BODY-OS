@@ -1,11 +1,11 @@
 import { router, useNavigation } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, {
+  Easing,
   FadeIn,
-  FadeOut,
   interpolate,
   LinearTransition,
   useAnimatedStyle,
@@ -15,6 +15,7 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { MEAL_SHORT } from '@/components/food/FoodItem';
 import { DayCalendar } from '@/components/food/DayCalendar';
@@ -71,13 +72,19 @@ export default function FoodScreen() {
   }, day);
 
   const entries = data?.entries ?? [];
-  const totals = sumNutrients(entries);
-  const remove = async (entry: FoodEntry) => {
+  // Löschen in zwei Schritten: erst klappt die Zeile sichtbar zu (alles darunter rückt Bild für Bild nach),
+  // danach verschwindet der Eintrag aus der Datenbank. So springt und überlappt nichts.
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
+  const remove = (entry: FoodEntry) => {
     openRow.current = null;
-    await deleteEntry(db, entry.id);
     haptic.remove();
+    setRemoving((r) => new Set(r).add(entry.id));
+  };
+  const removed = async (entry: FoodEntry) => {
+    await deleteEntry(db, entry.id);
     reload();
   };
+  const totals = sumNutrients(entries.filter((e) => !removing.has(e.id)));
   const openSearch = (meal: Meal = mealForHour(new Date().getHours())) =>
     router.push({ pathname: '/essen-suche', params: { meal, day } });
 
@@ -156,6 +163,8 @@ export default function FoodScreen() {
               onAdd={() => openSearch(m.value)}
               onEdit={setEditing}
               onDelete={remove}
+              onRemoved={removed}
+              removing={removing}
               onRowOpen={(row) => {
                 if (openRow.current && openRow.current !== row) openRow.current.close();
                 openRow.current = row;
@@ -179,10 +188,8 @@ export default function FoodScreen() {
         }}
         onDelete={async () => {
           if (!editing) return;
-          await deleteEntry(db, editing.id);
-          haptic.remove();
+          remove(editing);
           setEditing(null);
-          reload();
         }}
       />
       <Sheet
@@ -329,6 +336,8 @@ function MealCard({
   onAdd,
   onEdit,
   onDelete,
+  onRemoved,
+  removing,
   onRowOpen,
 }: {
   meal: Meal;
@@ -337,11 +346,17 @@ function MealCard({
   onAdd: () => void;
   onEdit: (e: FoodEntry) => void;
   onDelete: (e: FoodEntry) => void;
+  onRemoved: (e: FoodEntry) => void;
+  removing: ReadonlySet<string>;
   onRowOpen: (row: SwipeableMethods) => void;
 }) {
-  const sum = sumNutrients(entries);
+  // Summe ohne Einträge, die gerade zuklappen – so stimmen Kopfzeile und Liste schon während der Animation.
+  const visible = entries.filter((e) => !removing.has(e.id));
+  const sum = sumNutrients(visible);
+  // Keine Layout-Animation auf der Karte: die Höhe folgt der zuklappenden Zeile direkt,
+  // damit alle Karten darunter (auch Supplements) im selben Takt mitrücken.
   return (
-    <Animated.View layout={layout} style={styles.meal}>
+    <View style={styles.meal}>
       <View style={styles.mealHeader}>
         <View style={styles.mealIcon}>
           <Icon name={meal} size={15} color={FOOD.color} />
@@ -352,7 +367,7 @@ function MealCard({
             {label}
           </Text>
           {/* Eine ruhige Zeile in einer Schrift: kcal, dann die Makros mit Kürzeln in den Ringfarben. */}
-          {entries.length ? (
+          {visible.length ? (
             <Text
               variant="caption"
               style={styles.mealSum}
@@ -385,15 +400,74 @@ function MealCard({
         </PressableScale>
       </View>
 
-      {/* Leichte Trennung zwischen Mahlzeit und Gerichten. */}
-      {entries.length > 0 ? <View style={styles.mealDivider} /> : null}
+      {/* Leichte Trennung zwischen Mahlzeit und Gerichten – klappt mit der letzten Zeile zu. */}
+      {entries.length > 0 ? (
+        <Collapse collapsed={visible.length === 0}>
+          <View style={styles.mealDivider} />
+        </Collapse>
+      ) : null}
 
       {entries.map((e, i) => (
-        <Animated.View key={e.id} entering={FadeIn.duration(motion.normal)} exiting={FadeOut.duration(motion.fast)} layout={layout}>
-          {i > 0 ? <View style={styles.entryDivider} /> : null}
-          <EntryRow entry={e} onEdit={() => onEdit(e)} onDelete={() => onDelete(e)} onOpen={onRowOpen} />
-        </Animated.View>
+        <Collapse key={e.id} collapsed={removing.has(e.id)} onCollapsed={() => onRemoved(e)}>
+          <Animated.View entering={FadeIn.duration(motion.normal)}>
+            {i > 0 ? <View style={styles.entryDivider} /> : null}
+            <EntryRow entry={e} onEdit={() => onEdit(e)} onDelete={() => onDelete(e)} onOpen={onRowOpen} />
+          </Animated.View>
+        </Collapse>
       ))}
+    </View>
+  );
+}
+
+const COLLAPSE_MS = 280;
+
+/**
+ * Klappt seinen Inhalt auf Höhe 0 zu (und blendet ihn dabei aus). Die echte Höhe ändert sich Bild für Bild,
+ * deshalb rücken alle Elemente darunter ohne eigene Animation sauber nach. Danach `onCollapsed`.
+ */
+function Collapse({ collapsed, onCollapsed, children }: { collapsed: boolean; onCollapsed?: () => void; children: ReactNode }) {
+  const reduced = useReducedMotion();
+  const height = useSharedValue(-1);
+  const p = useSharedValue(1);
+  const done = useRef(false);
+
+  useEffect(() => {
+    if (!collapsed) {
+      done.current = false;
+      p.set(1);
+      return;
+    }
+    const finish = () => {
+      if (done.current) return;
+      done.current = true;
+      onCollapsed?.();
+    };
+    if (reduced || height.get() <= 0) {
+      p.set(0);
+      finish();
+      return;
+    }
+    p.set(
+      withTiming(0, { duration: COLLAPSE_MS, easing: Easing.out(Easing.cubic) }, (finished) => {
+        if (finished) scheduleOnRN(finish);
+      }),
+    );
+    // onCollapsed bewusst nicht als Abhängigkeit: ein neu gerenderter Callback soll nichts neu starten.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collapsed, reduced]);
+
+  const style = useAnimatedStyle(() => {
+    if (p.value >= 1 || height.value < 0) return {};
+    return { height: height.value * p.value, opacity: p.value, overflow: 'hidden' };
+  });
+
+  return (
+    <Animated.View
+      style={style}
+      onLayout={(ev) => {
+        if (!collapsed) height.set(ev.nativeEvent.layout.height);
+      }}>
+      {children}
     </Animated.View>
   );
 }
@@ -451,7 +525,7 @@ function EntryRow({
           progress={progress}
           translation={translation}
           onPress={() => {
-            ref.current?.close();
+            // Nicht zurückschieben – die Zeile klappt so, wie sie ist (rot sichtbar), zu.
             onDelete();
           }}
         />

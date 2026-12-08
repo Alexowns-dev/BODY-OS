@@ -41,6 +41,8 @@ type Props = {
 };
 
 const COMPACT_HEADER = 44;
+/** Profilbild im Kopf – so groß wie die Coach-Kugel daneben. */
+const PHOTO = 34;
 const GLOW_HEIGHT = 340;
 const GLOW_BLEED = 300;
 
@@ -205,22 +207,29 @@ function ProfileButton() {
         open();
       }}
       style={styles.photoButton}>
-      <Image source={{ uri: photo }} style={styles.photo} accessibilityIgnoresInvertColors />
+      <View style={styles.photoRing}>
+        <Image source={{ uri: photo }} style={styles.photo} accessibilityIgnoresInvertColors />
+      </View>
     </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
+  // Gleiche Fläche wie der Coach-Knopf (44), das Bild selbst so groß wie die Coach-Kugel (34) mit feinem Glasrand.
   photoButton: {
     width: touch.min,
     height: touch.min,
-    borderRadius: touch.min / 2,
-    overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.surface2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  photo: { width: '100%', height: '100%' },
+  photoRing: {
+    width: PHOTO,
+    height: PHOTO,
+    borderRadius: PHOTO / 2,
+    padding: 1.5,
+    backgroundColor: colors.glassEdge,
+  },
+  photo: { width: '100%', height: '100%', borderRadius: PHOTO / 2, backgroundColor: colors.surface2 },
   root: {
     flex: 1,
     backgroundColor: colors.bg,

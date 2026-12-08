@@ -128,7 +128,7 @@ export default function SettingsScreen() {
         <Row icon="rings" area="today" label="Ringe anpassen" value={ringSummary(rings)} onPress={() => router.push('/einstellungen/ringe')} />
       </Group>
 
-      <Group title="App" footer="Alles liegt lokal auf diesem iPhone. Cloud-Sync kommt mit dem Login.">
+      <Group title="App">
         <Row
           icon="bell"
           area="today"
