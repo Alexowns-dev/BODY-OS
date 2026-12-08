@@ -16,7 +16,7 @@ export function CoachMark({ size = 24, glow = false }: { size?: number; glow?: b
     <View
       style={[
         { width: size, height: size, borderRadius: c },
-        glow && { shadowColor: areas.coach.color, shadowOpacity: 0.7, shadowRadius: size * 0.35, shadowOffset: { width: 0, height: 0 } },
+        glow && { shadowColor: areas.coach.color, shadowOpacity: 0.5, shadowRadius: size * 0.3, shadowOffset: { width: 0, height: 0 } },
       ]}
       accessible={false}>
       <Svg width={size} height={size}>

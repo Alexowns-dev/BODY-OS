@@ -56,8 +56,7 @@ export function CoachTile({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
       label="Coach"
       icon="coach"
       area="coach"
-      glow
-      surface={{ from: '#1E1A36', to: '#15171C', angle: 155 }}
+      surface={{ from: '#1A1828', to: '#14161B', angle: 155 }}
       decor={<LightBorder />}
       onPress={() => open()}
       onLongPress={onEdit}
@@ -124,7 +123,7 @@ function LightRun({ w, h }: { w: number; h: number }) {
   const tipProps = useAnimatedProps(() => ({ strokeDashoffset: tip - head.value }));
   const common = { x: 0.5, y: 0.5, width: w - 1, height: h - 1, rx: r, ry: r, fill: 'none', strokeWidth: 1, strokeLinecap: 'round' as const };
   return (
-    <Svg width={w} height={h} style={{ opacity: 0.65 }}>
+    <Svg width={w} height={h} style={{ opacity: 0.4 }}>
       <Defs>
         <LinearGradient id={id} x1="0" y1="0" x2="1" y2="1">
           <Stop offset="0" stopColor={COACH.color} />
@@ -437,18 +436,18 @@ function Bar({ i, h, last }: { i: number; h: number; last: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  coachTitle: { fontSize: 21, lineHeight: 26, letterSpacing: -0.4, marginTop: 6 },
-  coachText: { fontSize: 14.5, lineHeight: 21, color: colors.textMuted },
+  coachTitle: { fontSize: 18, lineHeight: 23, letterSpacing: -0.3, marginTop: 4 },
+  coachText: { fontSize: 14, lineHeight: 20, color: colors.textMuted },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    height: 32,
-    paddingLeft: 11,
-    paddingRight: 13,
-    borderRadius: 16,
-    backgroundColor: COACH.soft,
+    height: 30,
+    paddingLeft: 10,
+    paddingRight: 12,
+    borderRadius: 15,
+    backgroundColor: 'rgba(179, 166, 255, 0.1)',
   },
   pillText: { color: COACH.color, fontWeight: '600' },
   tileTitle: { fontSize: 17, lineHeight: 21 },

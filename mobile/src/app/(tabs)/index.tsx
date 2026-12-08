@@ -490,8 +490,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xl,
-    paddingTop: space.xs,
-    paddingBottom: space.md,
+    // Grafik und Werte sitzen etwas höher; der Rest der Seite bleibt, wo er war.
+    marginTop: -10,
+    paddingBottom: space.md + 14,
   },
   legend: { flex: 1, gap: space.md },
   previewPill: {
