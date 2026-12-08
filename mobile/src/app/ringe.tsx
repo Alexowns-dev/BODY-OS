@@ -15,7 +15,7 @@ const SLEEP_GOALS = ['420', '450', '480', '510', '540'] as const;
 const STEP_GOALS = ['6000', '8000', '10000', '12000'] as const;
 const fmt = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 
-/** Ringe anpassen: welche Kennzahlen, wie viele (1–4), in welcher Reihenfolge (außen → innen). */
+/** Ringe anpassen: welche Kennzahlen, wie viele (1–3), in welcher Reihenfolge (außen → innen). */
 export default function RingSettings() {
   const db = useDb();
   const rings = useRingSettings();

@@ -6,7 +6,7 @@ import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated'
 import { Rings } from '@/components/charts/Rings';
 import { Sparkline } from '@/components/charts/Sparkline';
 import { ClockProvider, useDesignClock } from '@/components/home/design-clock';
-import { DesignGraphic, lighten } from '@/components/home/DesignGraphic';
+import { DesignGraphic, lighten, vivid } from '@/components/home/DesignGraphic';
 import { BAR_KIND, DesignLegendRow } from '@/components/home/DesignLegend';
 import { DesignSheet } from '@/components/home/DesignSheet';
 import { CARD_META } from '@/components/home/card-meta';
@@ -280,7 +280,7 @@ function DayRings({ d }: { d: TodayData }) {
 /** Oberer Bereich in einem der neuen Designs: Grafik links, Werte mit passender Leiste rechts – gleiche Anordnung wie die Ringe. */
 function DesignHero({ design, views, size }: { design: Exclude<HomeDesign, 'original'>; views: RingView[]; size: number }) {
   const clock = useDesignClock();
-  const color = (v: RingView) => RING_COLOR[v.metric];
+  const color = (v: RingView) => vivid(RING_COLOR[v.metric]);
   return (
     <ClockProvider clock={clock}>
       <View style={styles.hero}>

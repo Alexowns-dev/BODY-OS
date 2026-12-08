@@ -39,12 +39,12 @@ const Y = BAR_H / 2;
 type Pattern = { width: number; dash?: number[]; cap: 'round' | 'butt'; track: number; y: number; inset: number };
 
 const PATTERN: Record<BarKind, Pattern> = {
-  dash: { width: 10, dash: [2, 3], cap: 'butt', track: 0.2, y: Y, inset: 0 },
-  dots: { width: 3.2, dash: [0.001, 6.999], cap: 'round', track: 0.2, y: Y, inset: 3.5 },
-  seg: { width: 7, dash: [8, 2], cap: 'butt', track: 0.2, y: Y, inset: 0 },
-  ruler: { width: 6, dash: [1, 5], cap: 'butt', track: 0.38, y: 7, inset: 1 },
-  line: { width: 5, cap: 'round', track: 0.18, y: Y, inset: 2.5 },
-  glow: { width: 5, cap: 'round', track: 0.18, y: Y, inset: 2.5 },
+  dash: { width: 10, dash: [2, 3], cap: 'butt', track: 0.25, y: Y, inset: 0 },
+  dots: { width: 3.2, dash: [0.001, 6.999], cap: 'round', track: 0.25, y: Y, inset: 3.5 },
+  seg: { width: 7, dash: [8, 2], cap: 'butt', track: 0.25, y: Y, inset: 0 },
+  ruler: { width: 6, dash: [1, 5], cap: 'butt', track: 0.44, y: 7, inset: 1 },
+  line: { width: 5, cap: 'round', track: 0.23, y: Y, inset: 2.5 },
+  glow: { width: 5, cap: 'round', track: 0.23, y: Y, inset: 2.5 },
 };
 
 /** Ganze Zahl im deutschen Format („1.840“) – die zählt beim Öffnen hoch. Anderes (z. B. „7:30“) bleibt stehen. */

@@ -19,7 +19,7 @@ const input: RingInput = {
 describe('Ringe', () => {
   it('Standard bleibt Kalorien, Protein, Training', () => {
     assert.deepEqual(normalizeRings(undefined), [...DEFAULT_RINGS]);
-    assert.deepEqual(normalizeRings(['sleep', 'sleep', 'x', 'kcal', 'fat', 'fiber', 'carbs']), ['sleep', 'kcal', 'fat', 'fiber']);
+    assert.deepEqual(normalizeRings(['sleep', 'sleep', 'x', 'kcal', 'fat', 'fiber', 'carbs']), ['sleep', 'kcal', 'fat']);
     assert.deepEqual(normalizeRings([]), [...DEFAULT_RINGS]);
   });
 

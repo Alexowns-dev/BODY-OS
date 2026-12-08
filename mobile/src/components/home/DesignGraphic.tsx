@@ -32,6 +32,21 @@ export function lighten(color: string, amount: number): string {
   return `#${[m[1], m[2], m[3]].map((h) => mix(h).toString(16).padStart(2, '0')).join('')}`;
 }
 
+/**
+ * Farbe für die Designs einen Hauch kräftiger: etwas mehr Sättigung, gleicher Farbton.
+ * Hält die Designs so leuchtend wie die Ringe, ohne grell zu werden.
+ */
+export function vivid(color: string, amount = 0.14): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (!m) return color;
+  const rgb = [m[1], m[2], m[3]].map((h) => parseInt(h, 16));
+  const grey = (rgb[0] + rgb[1] + rgb[2]) / 3;
+  return `#${rgb
+    .map((v) => Math.max(0, Math.min(255, Math.round(v + (v - grey) * amount))))
+    .map((v) => v.toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
 export function lap(p: number) {
   const v = Number.isFinite(p) ? p : 0;
   return {
@@ -161,7 +176,7 @@ function Lit({
   const dash = [L, L];
   return (
     <G transform={transform}>
-      <TPath d={d} fill="none" stroke={glowColor ?? color} strokeOpacity={0.22} strokeWidth={width * 2.6} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dash} f={draw} />
+      <TPath d={d} fill="none" stroke={glowColor ?? color} strokeOpacity={0.28} strokeWidth={width * 2.6} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dash} f={draw} />
       {pulse ? (
         <TPath
           d={d}
@@ -303,7 +318,7 @@ function Skala({ items, size }: GraphicProps) {
         return (
           <G key={ri}>
             {off.map((i) => (
-              <Line key={`o${i}`} {...tick(i, r1, r2)} stroke={it.color} strokeOpacity={0.2} strokeWidth={2.1} strokeLinecap="round" />
+              <Line key={`o${i}`} {...tick(i, r1, r2)} stroke={it.color} strokeOpacity={0.25} strokeWidth={2.1} strokeLinecap="round" />
             ))}
             {it.progress <= 0 ? (
               // Noch nichts: der erste Strich blinkt leise – hier geht es los.
@@ -427,7 +442,7 @@ function Atom({ items, size }: GraphicProps) {
           const [hx, hy] = orbit.at(q.over ? q.o : q.b);
           return (
             <G key={i}>
-              <Path d={orbit.d} transform={tf} fill="none" stroke={it.color} strokeOpacity={0.26} strokeWidth={1.6} />
+              <Path d={orbit.d} transform={tf} fill="none" stroke={it.color} strokeOpacity={0.31} strokeWidth={1.6} />
               <Lit d={orbit.d} length={orbit.length} frac={q.b} delay={d0} width={3.6} color={it.color} pulse={q.full && it.goal} transform={tf} />
               {q.over ? <Lit d={orbit.d} length={orbit.length} frac={Math.max(0.005, q.o)} delay={1.5 + d0} width={5} color={it.light} glowColor={it.color} transform={tf} /> : null}
               <G transform={tf}>
@@ -495,7 +510,7 @@ function Bluete({ items, size }: GraphicProps) {
     <>
       <Layer size={size}>
         {items.map((it, i) => (
-          <Path key={i} d={petal(angle(i) - hw, angle(i) + hw, r0, rm)} fill={it.color} fillOpacity={0.07} stroke={it.color} strokeOpacity={0.34} strokeWidth={1} />
+          <Path key={i} d={petal(angle(i) - hw, angle(i) + hw, r0, rm)} fill={it.color} fillOpacity={0.09} stroke={it.color} strokeOpacity={0.4} strokeWidth={1} />
         ))}
       </Layer>
       {items.map((it, i) => {
@@ -506,7 +521,7 @@ function Bluete({ items, size }: GraphicProps) {
         return (
           <Layer key={i} size={size} motion={grow(i * 0.18, i * 0.6)}>
             {q.full && it.goal ? <Path d={d} fill="none" stroke={it.color} strokeOpacity={0.3} strokeWidth={9} strokeLinejoin="round" /> : null}
-            <Path d={d} fill={it.color} fillOpacity={0.55} stroke={it.color} strokeWidth={2.2} strokeLinejoin="round" />
+            <Path d={d} fill={it.color} fillOpacity={0.62} stroke={it.color} strokeWidth={2.2} strokeLinejoin="round" />
           </Layer>
         );
       })}
@@ -582,7 +597,7 @@ function Equalizer({ items, size }: GraphicProps) {
                     />
                   );
                 }
-                return <Rect key={r} x={x} y={y} width={w} height={5} rx={1.5} fill={it.color} fillOpacity={0.18} />;
+                return <Rect key={r} x={x} y={y} width={w} height={5} rx={1.5} fill={it.color} fillOpacity={0.23} />;
               }
               const start = c * 0.14 + r * 0.035;
               const waveAt = 1.6 + c * 0.12 + r * 0.05;
@@ -658,7 +673,7 @@ function Tacho({ items, size }: GraphicProps) {
         };
         return (
           <G key={j}>
-            <Path d={d} fill="none" stroke={it.color} strokeOpacity={0.24} strokeWidth={2.2} strokeLinecap="round" />
+            <Path d={d} fill="none" stroke={it.color} strokeOpacity={0.29} strokeWidth={2.2} strokeLinecap="round" />
             <Lit d={d} length={L} frac={q.b} delay={delay} width={3.8} color={it.color} pulse={q.full && it.goal} />
             {q.over ? <Lit d={d} length={L} frac={Math.max(0.005, q.o)} delay={1.5 + delay} width={5} color={it.light} glowColor={it.color} /> : null}
             <TLine stroke={it.color} strokeOpacity={0.5} strokeWidth={5} strokeLinecap="round" f={needle(r - 5, r + 4)} />
@@ -702,7 +717,7 @@ function Acht({ items, size }: GraphicProps) {
         const [hx, hy] = curve.at(q.over ? q.o : q.b);
         return (
           <G key={i}>
-            <Path d={curve.d} fill="none" stroke={it.color} strokeOpacity={0.28} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+            <Path d={curve.d} fill="none" stroke={it.color} strokeOpacity={0.32} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
             <TPath
               d={curve.d}
               fill="none"
@@ -738,7 +753,7 @@ function Radar({ items, size }: GraphicProps) {
     <>
       <Layer size={size}>
         {items.map((it, i) => (
-          <Circle key={i} cx={C} cy={C} r={R[i]} fill="none" stroke={it.color} strokeOpacity={0.28} strokeWidth={1.5} />
+          <Circle key={i} cx={C} cy={C} r={R[i]} fill="none" stroke={it.color} strokeOpacity={0.32} strokeWidth={1.5} />
         ))}
         <Path d="M70 6V134M6 70H134" stroke="#FFFFFF" strokeOpacity={0.07} strokeWidth={1} />
       </Layer>

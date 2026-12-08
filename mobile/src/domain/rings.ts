@@ -7,7 +7,7 @@ export const RING_METRICS = ['kcal', 'protein', 'training', 'carbs', 'fat', 'fib
 export type RingMetric = (typeof RING_METRICS)[number];
 
 export const DEFAULT_RINGS: readonly RingMetric[] = ['kcal', 'protein', 'training'];
-export const MAX_RINGS = 4;
+export const MAX_RINGS = 3;
 
 export const RING_INFO: Record<RingMetric, { label: string; hint: string }> = {
   kcal: { label: 'Kalorien', hint: 'Was heute noch übrig ist' },
