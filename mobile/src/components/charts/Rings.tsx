@@ -61,6 +61,31 @@ function easeOutBack(x: number): number {
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 }
 
+/**
+ * Gezeichneter Stand eines Rings aus den geteilten Werten: eigener Start (Versatz je Ring), weiche Kurve
+ * mit Nachfedern, Easter Egg (`max` schiebt nicht volle Ringe kurz auf voll). lt = eigener Zeichenfortschritt 0…1.
+ */
+function drawn(t: number, max: number, prog: number, index: number, span: number) {
+  'worklet';
+  const lt = Math.max(0, Math.min(1, (t - index * STAGGER) / span));
+  const shown = prog < 1 ? prog + (1 - prog) * max : prog;
+  return { lt, total: shown * (lt >= 1 ? 1 : easeOutBack(lt)) };
+}
+
+/** Schatten vor der Spitze der Überrunde. */
+function shadowAt(over: number, cx: number, radius: number, stroke: number, lead: number, scale: number, alpha: number) {
+  'worklet';
+  const a = 2 * Math.PI * over + lead;
+  return { cx: cx + Math.cos(a) * radius, cy: cx + Math.sin(a) * radius, r: (stroke / 2) * scale, opacity: over > 0.02 ? alpha : 0 };
+}
+
+/** Kometenkopf an der aktuellen Spitze – leuchtet nur während des Aufzeichnens. */
+function headAt(d: { lt: number; total: number }, cx: number, radius: number, stroke: number, scale: number, alpha: number) {
+  'worklet';
+  const a = 2 * Math.PI * Math.min(d.total, MAX_LAPS);
+  return { cx: cx + Math.cos(a) * radius, cy: cx + Math.sin(a) * radius, r: stroke * scale, opacity: d.total > 0.03 ? Math.sin(Math.PI * d.lt) * alpha : 0 };
+}
+
 /** Wie weit der Ring gerade gezeichnet ist: gesamt, erste Runde, Überrunde (je 0…1). */
 function arcState(total: number) {
   'worklet';
@@ -108,7 +133,10 @@ export function Rings({
         withDelay(220, withTiming(0, { duration: 650, easing: Easing.inOut(Easing.cubic) })),
       ),
     );
-  }, [boost, still, max]);
+    // Volle Ringe bekommen beim Antippen zusätzlich den Lichtstreif.
+    sweep.set(0);
+    sweep.set(withDelay(300, withTiming(1, { duration: 1000, easing: Easing.inOut(Easing.cubic) })));
+  }, [boost, still, max, sweep]);
 
   // Erreicht: kurz aufleuchten, Lichtstreif einmal herum, Funken sprühen – erst, wenn der Ring fertig gezeichnet ist.
   const celebrating = rings.some((r) => r.celebrate);
@@ -242,55 +270,31 @@ function RingArc({
   // Schatten sitzt ein Stück vor der Spitze der Überrunde – wie ein Ende, das über dem Ring liegt.
   const lead = (stroke * 0.22) / radius;
 
-  /** Gezeichneter Stand dieses Rings: eigener Start (Versatz), weiche Kurve mit Nachfedern, Easter Egg. */
-  const span = 1 - STAGGER * Math.max(0, count - 1);
-  const localNow = () => {
-    'worklet';
-    return Math.max(0, Math.min(1, (t.value - index * STAGGER) / span));
-  };
-  const totalNow = () => {
-    'worklet';
-    const lt = localNow();
-    const shown = target < 1 ? target + (1 - target) * max.value : target;
-    return shown * (lt >= 1 ? 1 : easeOutBack(lt));
-  };
+  // Stand als geteilter Wert: Kommt Essen dazu, gleitet der Ring weich zum neuen Stand statt zu springen.
+  const prog = useSharedValue(target);
+  useEffect(() => {
+    prog.set(ANIMATE ? withTiming(target, { duration: 900, easing: Easing.out(Easing.cubic) }) : target);
+  }, [target, prog]);
 
+  // Wichtig: Jede Animation liest t, max und prog selbst – nur so merkt Reanimated, wann neu gezeichnet werden muss.
+  const span = 1 - STAGGER * Math.max(0, count - 1);
   const baseProps = useAnimatedProps(() => {
-    const { base } = arcState(totalNow());
+    const { base } = arcState(drawn(t.value, max.value, prog.value, index, span).total);
     return { strokeDashoffset: circumference * (1 - base), opacity: base > 0.001 ? 1 : 0 };
   });
   const overProps = useAnimatedProps(() => {
-    const { over } = arcState(totalNow());
+    const { over } = arcState(drawn(t.value, max.value, prog.value, index, span).total);
     return { strokeDashoffset: circumference * (1 - over), opacity: over > 0.001 ? 1 : 0 };
   });
-  const shadowProps = (scale: number, alpha: number) => () => {
-    'worklet';
-    const { over } = arcState(totalNow());
-    const a = 2 * Math.PI * over + lead;
-    return {
-      cx: cx + Math.cos(a) * radius,
-      cy: cx + Math.sin(a) * radius,
-      r: (stroke / 2) * scale,
-      opacity: over > 0.02 ? alpha : 0,
-    };
-  };
-  const shadowOuter = useAnimatedProps(shadowProps(1.18, 0.16));
-  const shadowInner = useAnimatedProps(shadowProps(1, 0.32));
+  const shadowOuter = useAnimatedProps(() =>
+    shadowAt(arcState(drawn(t.value, max.value, prog.value, index, span).total).over, cx, radius, stroke, lead, 1.18, 0.16),
+  );
+  const shadowInner = useAnimatedProps(() =>
+    shadowAt(arcState(drawn(t.value, max.value, prog.value, index, span).total).over, cx, radius, stroke, lead, 1, 0.32),
+  );
   // Kometenkopf: heller Punkt an der Spitze, solange der Ring sich zeichnet – danach verglimmt er.
-  const headProps = (scale: number, alpha: number) => () => {
-    'worklet';
-    const total = totalNow();
-    const a = 2 * Math.PI * Math.min(total, MAX_LAPS);
-    const fade = Math.sin(Math.PI * localNow());
-    return {
-      cx: cx + Math.cos(a) * radius,
-      cy: cx + Math.sin(a) * radius,
-      r: stroke * scale,
-      opacity: total > 0.03 ? fade * alpha : 0,
-    };
-  };
-  const headGlow = useAnimatedProps(headProps(0.55, 0.28));
-  const headCore = useAnimatedProps(headProps(0.2, 0.95));
+  const headGlow = useAnimatedProps(() => headAt(drawn(t.value, max.value, prog.value, index, span), cx, radius, stroke, 0.55, 0.28));
+  const headCore = useAnimatedProps(() => headAt(drawn(t.value, max.value, prog.value, index, span), cx, radius, stroke, 0.2, 0.95));
 
   const glowProps = useAnimatedProps(() => ({ opacity: glow.value * 0.4 }));
   // Lichtstreif: kurzes, helles Stück, das einmal im Kreis läuft und an den Enden ausblendet.
@@ -327,13 +331,10 @@ function RingArc({
         <AnimatedCircle cx={cx} cy={cx} r={radius} stroke={ring.color} strokeWidth={stroke * 1.9} fill="none" animatedProps={glowProps} />
       ) : null}
       <AnimatedCircle cx={cx} cy={cx} r={radius} stroke={gradient} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={dash} animatedProps={baseProps} />
-      {hasOver ? (
-        <>
-          <AnimatedCircle fill="#000" animatedProps={shadowOuter} />
-          <AnimatedCircle fill="#000" animatedProps={shadowInner} />
-          <AnimatedCircle cx={cx} cy={cx} r={radius} stroke={overGradient} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={dash} animatedProps={overProps} />
-        </>
-      ) : null}
+      {/* Überrunde immer da (unsichtbar, solange nicht drüber) – so wächst sie beim Eintragen weich hinein. */}
+      <AnimatedCircle fill="#000" animatedProps={shadowOuter} />
+      <AnimatedCircle fill="#000" animatedProps={shadowInner} />
+      <AnimatedCircle cx={cx} cy={cx} r={radius} stroke={overGradient} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={dash} animatedProps={overProps} />
       {raw.done ? (
         <AnimatedCircle
           cx={cx}
@@ -347,12 +348,8 @@ function RingArc({
           animatedProps={sweepProps}
         />
       ) : null}
-      {target > 0 ? (
-        <>
-          <AnimatedCircle fill={lighten(ring.color, 0.4)} animatedProps={headGlow} />
-          <AnimatedCircle fill="#FFFFFF" animatedProps={headCore} />
-        </>
-      ) : null}
+      <AnimatedCircle fill={lighten(ring.color, 0.4)} animatedProps={headGlow} />
+      <AnimatedCircle fill="#FFFFFF" animatedProps={headCore} />
       {raw.celebrate
         ? Array.from({ length: SPARKS }, (_, k) => (
             <Spark key={k} index={k} cx={cx} radius={radius} stroke={stroke} color={ring.color} burst={burst} />
