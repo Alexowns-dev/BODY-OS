@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
 
 import { Icon, PressableScale, Sheet, Text } from '@/components/ui';
 import { useDb } from '@/db';
@@ -38,6 +38,14 @@ export function SupplementCard({ day, today, list, onChange }: { day: string; to
   const db = useDb();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const nameInput = useRef<TextInputInstance>(null);
+  // Neues Supplement: erst gleitet das Blatt herein, dann kommt die Tastatur – und schiebt den Inhalt im selben Takt hoch.
+  const isNew = editing !== null && !editing.id;
+  useEffect(() => {
+    if (!isNew) return;
+    const t = setTimeout(() => nameInput.current?.focus(), 260);
+    return () => clearTimeout(t);
+  }, [isNew]);
 
   const toggle = async (s: Supplement) => {
     if (s.takenOnDay) {
@@ -159,7 +167,7 @@ export function SupplementCard({ day, today, list, onChange }: { day: string; to
         <TextInput
           value={editing?.name ?? ''}
           onChangeText={(name) => editing && setEditing({ ...editing, name })}
-          autoFocus={!editing?.id}
+          ref={nameInput}
           placeholder="Name, z. B. Vitamin D3 + K2"
           placeholderTextColor={colors.textFaint}
           maxLength={60}

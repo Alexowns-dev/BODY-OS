@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { SlideInDown } from 'react-native-reanimated';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import Animated, { SlideInDown, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { haptic } from '@/lib/haptics';
+import { useKeyboardInset } from '@/lib/keyboard';
 import { colors, motion, radius, space, touch } from '@/theme/tokens';
 
 import { Text } from './Text';
@@ -33,14 +34,16 @@ const enter = SlideInDown.springify()
 /** Auswahl-Sheet von unten – mit dem Daumen erreichbar, funktioniert auch im Web. */
 export function Sheet({ visible, onClose, title, message, actions = [], children }: Props) {
   const insets = useSafeAreaInsets();
+  // Tastatur: das Blatt bleibt unten am Rand, nur sein Inhalt wandert im Takt der Tastatur mit nach oben
+  // (eigene Messung statt KeyboardAvoidingView – die rechnet im Modal zu spät und zu wenig).
+  const keyboard = useKeyboardInset();
+  const rest = insets.bottom + space.lg;
+  const lift = useAnimatedStyle(() => ({ paddingBottom: Math.max(rest, keyboard.value + space.lg) }));
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Schließen" />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.bottom}
-        pointerEvents="box-none">
-        <Animated.View entering={enter} style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }]}>
+      <View style={styles.bottom} pointerEvents="box-none">
+        <Animated.View entering={enter} style={[styles.sheet, lift]}>
           <View style={styles.grabber} />
           {title ? (
             <Text variant="headline" align="center">
@@ -86,7 +89,7 @@ export function Sheet({ visible, onClose, title, message, actions = [], children
             </Pressable>
           </View>
         </Animated.View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }

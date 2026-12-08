@@ -41,8 +41,8 @@ type Props = {
 };
 
 const COMPACT_HEADER = 44;
-/** Profilbild im Kopf – so groß wie die Coach-Kugel daneben. */
-const PHOTO = 34;
+/** Profil-Knopf im Kopf: etwas größer als die Coach-Kugel (34), kleiner als ein normaler Knopf (44) – mit und ohne Bild gleich. */
+const PHOTO = 38;
 const GLOW_HEIGHT = 340;
 const GLOW_BLEED = 300;
 
@@ -191,11 +191,10 @@ export function Screen({ title, area, eyebrow, children, showSettings, scrollEna
   );
 }
 
-/** Profil-Knopf: dein Profilbild, wenn du eins gewählt hast – sonst das Zahnrad. */
+/** Profil-Knopf: dein Profilbild, wenn du eins gewählt hast – sonst das Profil-Symbol, gleich groß. */
 function ProfileButton() {
   const photo = useProfilePhoto();
   const open = () => router.push('/einstellungen');
-  if (!photo) return <IconButton icon="settings" label="Profil und Einstellungen" onPress={open} />;
   return (
     <PressableScale
       accessibilityRole="button"
@@ -208,7 +207,13 @@ function ProfileButton() {
       }}
       style={styles.photoButton}>
       <View style={styles.photoRing}>
-        <Image source={{ uri: photo }} style={styles.photo} accessibilityIgnoresInvertColors />
+        {photo ? (
+          <Image source={{ uri: photo }} style={styles.photo} accessibilityIgnoresInvertColors />
+        ) : (
+          <View style={[styles.photo, styles.placeholder]}>
+            <Icon name="settings" size={19} color={colors.text} />
+          </View>
+        )}
       </View>
     </PressableScale>
   );
@@ -230,6 +235,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.glassEdge,
   },
   photo: { width: '100%', height: '100%', borderRadius: PHOTO / 2, backgroundColor: colors.surface2 },
+  placeholder: { alignItems: 'center', justifyContent: 'center' },
   root: {
     flex: 1,
     backgroundColor: colors.bg,

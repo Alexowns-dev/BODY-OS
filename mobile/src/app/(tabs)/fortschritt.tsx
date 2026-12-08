@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 
 import { LineChart } from '@/components/charts/LineChart';
 import { Card, Group, Icon, PressableScale, Row, Screen, Segmented, SkeletonList, Text } from '@/components/ui';
@@ -25,13 +26,12 @@ import {
   rangeStart,
   ratePace,
   smoothTrend,
-  weightNote,
-  weightPauseNote,
   weightStats,
   type Range,
 } from '@/domain/weight';
 import { formatDayCompact, formatMonthRange, fromDayKey, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
+import { kv } from '@/lib/kv';
 import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
@@ -39,6 +39,7 @@ const BLUE = areas.progress.color;
 const DAY_MS = 86_400_000;
 /** So viele Übungen zeigt „Kraft“ zuerst – der Rest auf Wunsch. */
 const STRENGTH_SHOWN = 4;
+const CHART_KEY = 'bodyos-progress-chart-open';
 const dayLabel = (t: number) => formatDayCompact(fromDayKey(new Date(t).toISOString().slice(0, 10)));
 
 type Daily = ReturnType<typeof toDaily>;
@@ -75,7 +76,7 @@ export default function ProgressScreen() {
     <Screen title="Fortschritt" area="progress">
       {!data ? <SkeletonList heights={[150, 330, 150]} /> : null}
 
-      {data ? <WeightHero daily={daily} stats={stats} today={today} /> : null}
+      {data ? <WeightHero stats={stats} /> : null}
 
       {stats ? (
         <TrendCard daily={daily} stats={stats} goal={goal} height={height} range={range} onRange={setRange} today={today} />
@@ -103,7 +104,7 @@ export default function ProgressScreen() {
 }
 
 /** Oben mittig: Trendgewicht, Tempo und der Knopf zum Eintragen – ohne Rahmen, wie die Ringe auf „Heute“. */
-function WeightHero({ daily, stats, today }: { daily: Daily; stats: Stats | null; today: string }) {
+function WeightHero({ stats }: { stats: Stats | null }) {
   if (!stats) {
     return (
       <View style={styles.hero}>
@@ -122,42 +123,31 @@ function WeightHero({ daily, stats, today }: { daily: Daily; stats: Stats | null
     );
   }
   const pace = ratePace(stats.perWeekPct);
-  const note = weightNote(daily, today) ?? weightPauseNote(daily);
   return (
-    <>
-      <View style={styles.hero}>
-        <Text variant="overline" style={{ color: BLUE }}>
-          Trendgewicht
+    <View style={styles.hero}>
+      <Text variant="overline" style={{ color: BLUE }}>
+        Trendgewicht
+      </Text>
+      <View style={styles.heroValue}>
+        <Text variant="metric" style={styles.heroNumber}>
+          {formatWeight(stats.trendKg)}
         </Text>
-        <View style={styles.heroValue}>
-          <Text variant="metric" style={styles.heroNumber}>
-            {formatWeight(stats.trendKg)}
-          </Text>
-          <Text variant="title" tone="muted">
-            kg
-          </Text>
-        </View>
-        {stats.perWeekKg !== null ? (
-          <View style={[styles.pacePill, { backgroundColor: areas.progress.soft }]}>
-            <Text variant="callout" style={{ color: BLUE, fontWeight: '600' }}>
-              {formatSigned(stats.perWeekKg)} kg pro Woche
-            </Text>
-          </View>
-        ) : null}
-        <Text variant="caption" tone="muted" align="center" style={styles.heroText}>
-          {pace ? pace.label : `Zuletzt gewogen am ${formatDayCompact(fromDayKey(stats.latest.day))} · Tempo ab etwa einer Woche`}
+        <Text variant="title" tone="muted">
+          kg
         </Text>
-        <AddWeightButton />
       </View>
-      {note ? (
-        <View style={[styles.note, { backgroundColor: areas.progress.soft }]}>
-          <Icon name="scale" size={14} color={BLUE} />
-          <Text variant="caption" tone="muted" style={{ flex: 1, lineHeight: 17 }}>
-            {note}
+      {stats.perWeekKg !== null ? (
+        <View style={[styles.pacePill, { backgroundColor: areas.progress.soft }]}>
+          <Text variant="callout" style={{ color: BLUE, fontWeight: '600' }}>
+            {formatSigned(stats.perWeekKg)} kg pro Woche
           </Text>
         </View>
       ) : null}
-    </>
+      <Text variant="caption" tone="muted" align="center" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.heroText}>
+        {pace ? pace.label : `Zuletzt gewogen ${formatDayCompact(fromDayKey(stats.latest.day))}`}
+      </Text>
+      <AddWeightButton />
+    </View>
   );
 }
 
@@ -205,11 +195,33 @@ function TrendCard({
   const line = idx.map((i) => ({ t: dayToTime(daily[i].day), y: trend[i] }));
   // Eine einzelne Messung ergibt keine Kurve – dann lieber ein ruhiger Satz statt eines verlorenen Punkts.
   const enough = daily.length >= 2;
+  // Die Kurve nur auf Wunsch – zu sehen sind erst einmal die drei Zahlen.
+  const [open, setOpen] = useState(() => kv.get(CHART_KEY) === '1');
+  const toggle = () => {
+    haptic.select();
+    kv.set(CHART_KEY, open ? '0' : '1');
+    setOpen(!open);
+  };
 
   return (
-    <Card label="Verlauf" icon="progress" area="progress">
-      {enough ? (
-        <>
+    <Card>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={open ? 'Verlauf zuklappen' : 'Verlauf aufklappen'}
+        accessibilityState={{ expanded: open }}
+        onPress={toggle}
+        hitSlop={8}
+        style={styles.chartHeader}>
+        <View style={[styles.chartBadge, { backgroundColor: areas.progress.soft }]}>
+          <Icon name="progress" size={13} color={BLUE} />
+        </View>
+        <Text variant="overline" style={{ color: BLUE, flex: 1 }}>
+          Verlauf
+        </Text>
+        <Icon name={open ? 'up' : 'down'} size={14} color={colors.textFaint} />
+      </Pressable>
+      {!open ? null : enough ? (
+        <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(150)}>
           <View style={{ marginTop: space.xs }}>
             <Segmented
               options={RANGES.map((r) => ({ value: r, label: r }))}
@@ -238,14 +250,14 @@ function TrendCard({
               Zu wenige Messungen in diesem Zeitraum.
             </Text>
           )}
-        </>
+        </Animated.View>
       ) : (
         <Text variant="callout" tone="faint" style={styles.chartEmpty} align="center">
           Ab der zweiten Messung entsteht hier deine Kurve.
         </Text>
       )}
 
-      <View style={styles.stats}>
+      <Animated.View layout={LinearTransition.duration(240)} style={[styles.stats, open && styles.statsOpen]}>
         <Stat
           label="Seit Start"
           value={enough ? `${formatSigned(stats.totalChangeKg)} kg` : '–'}
@@ -260,7 +272,7 @@ function TrendCard({
           hint={height ? 'vom Trend' : 'Größe fehlt'}
           onPress={height ? undefined : () => router.push({ pathname: '/profil', params: { bereich: 'du' } })}
         />
-      </View>
+      </Animated.View>
     </Card>
   );
 }
@@ -526,18 +538,11 @@ const styles = StyleSheet.create({
   changePill: { paddingHorizontal: 7, paddingVertical: 1, borderRadius: radius.pill },
   addButtonPressed: { backgroundColor: 'rgba(63, 214, 138, 0.22)' },
   addLabel: { color: colors.accent, fontWeight: '600' },
-  note: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm + 2,
-    borderRadius: radius.field,
-    borderCurve: 'continuous',
-  },
+  chartHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  chartBadge: { width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   chartEmpty: { paddingVertical: space.xl },
-  stats: {
-    flexDirection: 'row',
+  stats: { flexDirection: 'row', marginTop: space.xs },
+  statsOpen: {
     marginTop: space.sm,
     paddingTop: space.md,
     borderTopWidth: StyleSheet.hairlineWidth * 2,
