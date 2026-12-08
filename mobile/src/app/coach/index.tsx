@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
-import Animated, { FadeIn, FadeInDown, useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, useAnimatedStyle, ZoomIn, ZoomOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CoachOrb, ThinkingDots } from '@/components/coach/CoachOrb';
@@ -40,6 +40,7 @@ import {
   type AgreementItem,
   type CoachOverview,
 } from '@/features/coach-ai';
+import { useDictation } from '@/features/dictation';
 import { loadToday } from '@/features/today';
 import { formatTime, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
@@ -91,6 +92,8 @@ export default function CoachScreen() {
   const busy = chat.pending;
   const scroll = useRef<ScrollViewInstance>(null);
   const input = useRef<TextInputInstance>(null);
+  const dictation = useDictation(draft, setDraft);
+  const action: 'mic' | 'stop' | 'send' = dictation.listening ? 'stop' : draft.trim() ? 'send' : 'mic';
   const ready = coachReady(s);
   const b = budget(usage, s.limitUsd);
 
@@ -134,6 +137,7 @@ export default function CoachScreen() {
     const q = text.trim();
     if (!q || busy) return;
     haptic.tick();
+    dictation.cancel();
     setDraft('');
     const ok = await sendToCoach(db, q);
     if (ok) haptic.success();
@@ -270,26 +274,42 @@ export default function CoachScreen() {
               </Text>
             </Pressable>
           ) : null}
+          {dictation.error ? (
+            <Text variant="caption" tone="warn" align="center">
+              {dictation.error}
+            </Text>
+          ) : null}
           <View style={styles.composer}>
             <TextInput
               ref={input}
               value={draft}
               onChangeText={setDraft}
-              placeholder="Frag oder sag, was du gegessen hast …"
+              placeholder={dictation.listening ? 'Ich höre zu …' : 'Frag oder sag, was du gegessen hast …'}
               placeholderTextColor={colors.textFaint}
               multiline
               maxLength={1000}
               style={styles.input}
               accessibilityLabel="Nachricht an den Coach"
             />
+            {/* Ein Knopf wie bei Messengern: leer = Mikrofon, beim Zuhören = Stopp, sobald Text da ist = Senden. */}
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="Senden"
-              disabled={!draft.trim() || busy}
+              accessibilityLabel={action === 'send' ? 'Senden' : action === 'stop' ? 'Diktieren beenden' : 'Diktieren'}
+              disabled={busy}
               scaleTo={0.9}
-              onPress={() => void send(draft)}
-              style={[styles.send, (!draft.trim() || busy) && { opacity: 0.35 }]}>
-              <Icon name="send" size={17} color={colors.bg} />
+              onPress={() => {
+                if (action === 'send') return void send(draft);
+                haptic.select();
+                dictation.toggle();
+              }}
+              style={[styles.send, action === 'mic' && styles.mic, busy && { opacity: 0.35 }]}>
+              <Animated.View key={action} entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(120)}>
+                <Icon
+                  name={action === 'send' ? 'send' : action === 'stop' ? 'stop' : 'mic'}
+                  size={action === 'send' ? 17 : 16}
+                  color={action === 'mic' ? COACH.color : colors.bg}
+                />
+              </Animated.View>
             </PressableScale>
           </View>
         </Animated.View>
@@ -908,6 +928,14 @@ const styles = StyleSheet.create({
     ...glass,
   },
   input: { flex: 1, color: colors.text, fontSize: 16, lineHeight: 21, maxHeight: 110, paddingTop: 7, paddingBottom: 7 },
+  mic: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: COACH.soft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   send: {
     width: 34,
     height: 34,

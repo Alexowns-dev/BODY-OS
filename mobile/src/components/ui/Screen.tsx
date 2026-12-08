@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useNavigation } from 'expo-router';
 import { useCallback, useEffect, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   interpolate,
@@ -14,12 +14,14 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import { useProfilePhoto } from '@/features/profile-photo';
 import { haptic } from '@/lib/haptics';
-import { areas, colors, space, type Area } from '@/theme/tokens';
+import { areas, colors, space, touch, type Area } from '@/theme/tokens';
 import { useResolveColor } from '@/theme/use-color';
 
 import { IconButton } from './Button';
 import { Icon } from './Icon';
+import { PressableScale } from './PressableScale';
 import { Text } from './Text';
 
 type Props = {
@@ -166,9 +168,7 @@ export function Screen({ title, area, eyebrow, children, showSettings, scrollEna
               </Text>
             </Pressable>
             <View style={styles.actions}>
-              {showSettings ? (
-                <IconButton icon="settings" label="Profil und Einstellungen" onPress={() => router.push('/einstellungen')} />
-              ) : null}
+              {showSettings ? <ProfileButton /> : null}
               <IconButton icon="coach" label="Coach öffnen" area="coach" onPress={() => router.push('/coach')} />
             </View>
           </View>
@@ -189,7 +189,38 @@ export function Screen({ title, area, eyebrow, children, showSettings, scrollEna
   );
 }
 
+/** Profil-Knopf: dein Profilbild, wenn du eins gewählt hast – sonst das Zahnrad. */
+function ProfileButton() {
+  const photo = useProfilePhoto();
+  const open = () => router.push('/einstellungen');
+  if (!photo) return <IconButton icon="settings" label="Profil und Einstellungen" onPress={open} />;
+  return (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel="Profil und Einstellungen"
+      hitSlop={8}
+      scaleTo={0.9}
+      onPress={() => {
+        haptic.select();
+        open();
+      }}
+      style={styles.photoButton}>
+      <Image source={{ uri: photo }} style={styles.photo} accessibilityIgnoresInvertColors />
+    </PressableScale>
+  );
+}
+
 const styles = StyleSheet.create({
+  photoButton: {
+    width: touch.min,
+    height: touch.min,
+    borderRadius: touch.min / 2,
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surface2,
+  },
+  photo: { width: '100%', height: '100%' },
   root: {
     flex: 1,
     backgroundColor: colors.bg,

@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Group, Icon, ModalHeader, Row, Text } from '@/components/ui';
 import { LATEST_VERSION, useDb } from '@/db';
@@ -10,6 +10,7 @@ import { formatWeight } from '@/domain/weight';
 import { RING_INFO, type RingMetric } from '@/domain/rings';
 import { coachReady, useCoachAi, type CoachAiSettings } from '@/features/coach-ai';
 import { healthSupported } from '@/features/health';
+import { pickProfilePhoto, removeProfilePhoto, useProfilePhoto } from '@/features/profile-photo';
 import { useHealthSettings } from '@/features/health-settings';
 import { getReminderSettings } from '@/features/reminders';
 import { useRingSettings } from '@/features/ring-settings';
@@ -26,6 +27,10 @@ export default function SettingsScreen() {
   const rings = useRingSettings();
   const coach = useCoachAi();
   const health = useHealthSettings();
+  const photo = useProfilePhoto();
+  const choosePhoto = () => {
+    pickProfilePhoto().catch(() => {});
+  };
   const t = data?.result.ok ? data.result.targets : null;
   const open = (bereich: 'du' | 'ziel' | 'ernaehrung' | 'training') => router.push({ pathname: '/einstellungen/profil', params: { bereich } });
 
@@ -49,7 +54,9 @@ export default function SettingsScreen() {
         }}
         style={({ pressed }) => [styles.profile, pressed && { backgroundColor: colors.surfacePressed }]}>
         <View style={styles.avatar}>
-          {p?.name ? (
+          {photo ? (
+            <Image source={{ uri: photo }} style={styles.avatarPhoto} accessibilityIgnoresInvertColors />
+          ) : p?.name ? (
             <Text variant="title" style={{ color: areas.today.color }}>
               {p.name.charAt(0).toUpperCase()}
             </Text>
@@ -66,6 +73,11 @@ export default function SettingsScreen() {
         </View>
         <Icon name="chevron" size={13} color={colors.textFaint} />
       </Pressable>
+
+      <Group title="Profilbild" footer="Erscheint oben auf „Heute“. Bleibt nur auf diesem iPhone und gehört nicht zur Sicherung.">
+        <Row icon="camera" area="today" label="Profilbild" value={photo ? 'Ändern' : 'Aus Fotos wählen'} onPress={choosePhoto} />
+        {photo ? <Row icon="trash" label="Profilbild entfernen" value="" onPress={removeProfilePhoto} /> : null}
+      </Group>
 
       <Group title="Ziele">
         <Row
@@ -171,5 +183,7 @@ const styles = StyleSheet.create({
     backgroundColor: areas.today.soft,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
+  avatarPhoto: { width: '100%', height: '100%' },
 });

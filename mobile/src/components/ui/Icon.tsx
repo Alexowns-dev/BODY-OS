@@ -62,6 +62,8 @@ export const icons = {
   dinner: { ios: 'moon.stars.fill', android: 'nights_stay', web: 'nights_stay' },
   snack: { ios: 'carrot.fill', android: 'cookie', web: 'cookie' },
   send: { ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' },
+  mic: { ios: 'mic.fill', android: 'mic', web: 'mic' },
+  stop: { ios: 'stop.fill', android: 'stop', web: 'stop' },
   eye: { ios: 'eye', android: 'visibility', web: 'visibility' },
   eyeOff: { ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' },
   key: { ios: 'key.fill', android: 'key', web: 'key' },

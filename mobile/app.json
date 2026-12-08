@@ -48,9 +48,16 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "BODY OS nutzt die Kamera, um Barcodes von Lebensmitteln zu scannen.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false
+          "cameraPermission": "BODY OS nutzt die Kamera, um Barcodes und Nährwert-Etiketten von Lebensmitteln zu erfassen.",
+          "microphonePermission": "BODY OS nutzt das Mikrofon nur, wenn du im Coach-Chat auf das Mikrofon tippst, um eine Nachricht zu diktieren."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "BODY OS nutzt deine Fotos nur, wenn du ein Profilbild auswählst.",
+          "cameraPermission": "BODY OS nutzt die Kamera, um Barcodes und Nährwert-Etiketten von Lebensmitteln zu erfassen.",
+          "microphonePermission": "BODY OS nutzt das Mikrofon nur, wenn du im Coach-Chat auf das Mikrofon tippst, um eine Nachricht zu diktieren."
         }
       ],
       "expo-sharing",
@@ -61,6 +68,20 @@
           "NSHealthShareUsageDescription": "BODY OS liest Schlaf, Schritte, aktive Kalorien, Ruhepuls, HRV und Gewicht, um dir Erholung und Alltag neben Training und Ernährung zu zeigen. Die Daten bleiben auf deinem iPhone – außer du gibst sie für Fragen an den KI-Coach frei.",
           "NSHealthUpdateUsageDescription": "BODY OS trägt dein Gewicht in Apple Health ein, wenn du dich in BODY OS wiegst – so sehen es auch andere Apps.",
           "background": false
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "BODY OS nutzt das Mikrofon nur, wenn du im Coach-Chat auf das Mikrofon tippst, um eine Nachricht zu diktieren.",
+          "speechRecognitionPermission": "Deine Sprache wird auf dem iPhone in Text umgewandelt, damit du dem Coach Nachrichten diktieren kannst."
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "de.bodyos.app.ExpoWidgetsTarget",
+          "groupIdentifier": "group.de.bodyos.app"
         }
       ]
     ],

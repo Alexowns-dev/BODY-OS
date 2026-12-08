@@ -3,9 +3,12 @@ import { Platform } from 'react-native';
 
 import { haptic } from '@/lib/haptics';
 
+import { restActivity } from './rest-activity';
+
 /**
  * Pausentimer. Läuft über einen Endzeitpunkt, damit er auch stimmt, wenn die App
- * im Hintergrund war. Auf dem iPhone kommt am Ende eine lokale Mitteilung.
+ * im Hintergrund war. Auf dem iPhone kommt am Ende eine lokale Mitteilung, und solange er läuft,
+ * steht er auf dem Sperrbildschirm und in der Dynamic Island (Live Activity).
  */
 type State = { endsAt: number | null; total: number; label: string | null };
 
@@ -76,18 +79,24 @@ async function scheduleNotification(seconds: number, label: string | null) {
 export const restTimer = {
   start(seconds: number, label: string | null = null) {
     void cancelNotification();
-    emit({ endsAt: Date.now() + seconds * 1000, total: seconds, label });
+    const endsAt = Date.now() + seconds * 1000;
+    emit({ endsAt, total: seconds, label });
+    restActivity.start(endsAt, seconds, label);
     void scheduleNotification(seconds, label);
   },
   adjust(deltaSeconds: number) {
     if (state.endsAt === null) return;
     const remaining = Math.max(0, (state.endsAt - Date.now()) / 1000 + deltaSeconds);
     void cancelNotification();
-    emit({ ...state, endsAt: Date.now() + remaining * 1000, total: Math.max(state.total + deltaSeconds, remaining) });
+    const total = Math.max(state.total + deltaSeconds, remaining);
+    const endsAt = Date.now() + remaining * 1000;
+    emit({ ...state, endsAt, total });
+    restActivity.update(endsAt, total, state.label);
     void scheduleNotification(remaining, state.label);
   },
   stop() {
     void cancelNotification();
+    restActivity.end();
     emit({ endsAt: null, total: 0, label: null });
   },
 };
@@ -114,6 +123,7 @@ export function useRestTimer() {
     if (remaining === 0 && snapshot.endsAt !== null) {
       haptic.success();
       void cancelNotification();
+      restActivity.end();
       emit({ endsAt: null, total: 0, label: null });
     }
   }, [remaining, snapshot.endsAt]);
