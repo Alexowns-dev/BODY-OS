@@ -12,6 +12,7 @@ import { coachReady, useCoachAi } from '@/features/coach-ai';
 import { fetchOffProduct } from '@/features/open-food-facts';
 import { haptic } from '@/lib/haptics';
 import { closeModal } from '@/lib/navigation';
+import { fontFamily } from '@/theme/fonts';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
 type Status =
@@ -222,6 +223,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, justifyContent: 'center', minHeight: 56 },
   manual: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
   input: {
+    fontFamily: fontFamily('body'),
     flex: 1,
     height: 56,
     borderRadius: radius.field,

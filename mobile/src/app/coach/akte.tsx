@@ -8,6 +8,7 @@ import { AKTE_SECTIONS, type AkteFact, type AkteSection } from '@/domain/coach-m
 import { addOwnAkteFact, removeAkteFact, useCoachDataTick } from '@/features/coach-ai';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
+import { fontFamily } from '@/theme/fonts';
 import { colors, radius, space } from '@/theme/tokens';
 
 const shortDate = (at: string) => {
@@ -143,6 +144,7 @@ const styles = StyleSheet.create({
   delete: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' },
   empty: { paddingHorizontal: space.md, paddingVertical: space.md },
   input: {
+    fontFamily: fontFamily('body'),
     color: colors.text,
     fontSize: 16,
     lineHeight: 21,

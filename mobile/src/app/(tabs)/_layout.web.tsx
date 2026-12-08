@@ -56,9 +56,11 @@ function TabButton({
   // Wie auf dem iPhone: der aktive Tab in der Farbe seines Bereichs.
   const color = isFocused ? areas[area].color : colors.textMuted;
   return (
-    <Pressable {...props} style={styles.button}>
-      <Icon name={icon} size={22} color={color} />
-      <Text variant="caption" style={{ color }}>
+    <Pressable {...props} style={[styles.button, isFocused && { backgroundColor: areas[area].soft }]}>
+      <View style={isFocused && styles.iconOn}>
+        <Icon name={icon} size={22} color={color} />
+      </View>
+      <Text variant="caption" style={{ color, fontWeight: '600' }}>
         {label}
       </Text>
     </Pressable>
@@ -70,19 +72,24 @@ const styles = StyleSheet.create({
   slot: { flex: 1 },
   bar: {
     position: 'absolute',
-    left: space.lg,
-    right: space.lg,
-    bottom: space.lg,
+    left: 14,
+    right: 14,
+    bottom: space.md,
     flexDirection: 'row',
     backgroundColor: colors.tabBar,
     borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: colors.border,
-    paddingVertical: space.sm,
+    padding: 5,
+    // Wie die iOS-Leiste: Inhalt dahinter verschwimmt.
+    backdropFilter: 'blur(26px) saturate(1.5)',
   },
   button: {
     flex: 1,
     alignItems: 'center',
     gap: 2,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
   },
+  iconOn: { transform: [{ translateY: -1 }, { scale: 1.1 }] },
 });

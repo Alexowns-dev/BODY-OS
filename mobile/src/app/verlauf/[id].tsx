@@ -14,6 +14,7 @@ import { refreshWatch } from '@/features/health';
 import { useHealthSettings } from '@/features/health-settings';
 import { formatDayLong } from '@/lib/date';
 import { useLoad } from '@/lib/use-load';
+import { fontFamily } from '@/theme/fonts';
 import { colors, radius, space, touch } from '@/theme/tokens';
 
 export default function WorkoutDetail() {
@@ -218,6 +219,7 @@ const styles = StyleSheet.create({
   prRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   actions: { gap: space.sm, marginTop: space.md },
   input: {
+    fontFamily: fontFamily('body'),
     height: touch.large,
     borderRadius: radius.field,
     backgroundColor: colors.surface2,

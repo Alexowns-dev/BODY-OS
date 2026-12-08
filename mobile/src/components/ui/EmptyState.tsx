@@ -1,14 +1,16 @@
 import { StyleSheet, View } from 'react-native';
 
-import { areas, radius, space, type Area } from '@/theme/tokens';
+import { areas, type Area } from '@/theme/tokens';
 
 import { CoachMark } from './CoachMark';
 import { Icon, type IconName } from './Icon';
+import { EmptyMark } from './motion';
 import { Text } from './Text';
 
 type Props = {
   icon: IconName;
-  title: string;
+  /** Ohne Titel steht nur der Hinweis neben dem Symbol. */
+  title?: string;
   message: string;
   area?: Area;
 };
@@ -21,13 +23,13 @@ export function EmptyState({ icon, title, message, area = 'today' }: Props) {
       {icon === 'coach' ? (
         <CoachMark size={40} />
       ) : (
-        <View style={[styles.badge, { backgroundColor: tint.soft }]}>
+        <EmptyMark color={tint.color}>
           <Icon name={icon} size={20} color={tint.color} />
-        </View>
+        </EmptyMark>
       )}
       <View style={styles.text}>
-        <Text variant="headline">{title}</Text>
-        <Text variant="callout" tone="muted">
+        {title ? <Text variant="headline">{title}</Text> : null}
+        <Text variant="callout" tone="muted" style={styles.message}>
           {message}
         </Text>
       </View>
@@ -38,18 +40,12 @@ export function EmptyState({ icon, title, message, area = 'today' }: Props) {
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    gap: space.md,
-    alignItems: 'flex-start',
-  },
-  badge: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.field,
+    gap: 14,
     alignItems: 'center',
-    justifyContent: 'center',
   },
   text: {
     flex: 1,
-    gap: 2,
+    gap: 3,
   },
+  message: { fontSize: 14.5, lineHeight: 21 },
 });

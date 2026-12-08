@@ -1,3 +1,4 @@
+import { useFonts } from 'expo-font';
 import { DarkTheme, router, Stack, ThemeProvider, type Href } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider } from 'expo-sqlite';
@@ -13,6 +14,7 @@ import { adoptCoachEstimates } from '@/db/food';
 import { syncHealth } from '@/features/health';
 import { remindersSupported, syncReminders } from '@/features/reminders';
 import { setIdGenerator } from '@/lib/id';
+import { FONT_FILES } from '@/theme/fonts';
 import { areas, colors } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -63,6 +65,9 @@ function ReminderSync() {
 }
 
 export default function RootLayout() {
+  // Schriften sind im Update enthalten und in Millisekunden geladen; bei einem Fehler geht es mit der Systemschrift weiter.
+  const [fontsLoaded, fontError] = useFonts(FONT_FILES);
+  const fontsReady = fontsLoaded || !!fontError;
   const r = (c: string) => c;
   const navTheme = {
     ...DarkTheme,
@@ -95,47 +100,49 @@ export default function RootLayout() {
             // damit Essen-Tab und Suche gleich stimmen. Ein Fehler hier hält die App nie auf.
             await adoptCoachEstimates(db).catch(() => 0);
           }}>
-          <HideSplash />
+          {fontsReady ? <HideSplash /> : null}
           <ReminderSync />
-          <Stack screenOptions={{ contentStyle: { backgroundColor: colors.bg } }}>
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-            {/* Coach und Einstellungen haben eigene Stapel: Unterseiten gleiten im selben Fenster hinein. */}
-            <Stack.Screen name="coach" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="einstellungen" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="gewicht" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="profil" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="daten" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="erinnerungen" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="ringe" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="plaene" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="plan-vorlage" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="plan-bearbeiten" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="schlaf" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="essen-suche" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="essen-menge" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="essen-scan" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
-            <Stack.Screen name="essen-etikett" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
-            <Stack.Screen name="essen-schnell" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen
-              name="gewicht-verlauf"
-              options={{ ...pushedHeader, headerTintColor: r(areas.progress.color), title: 'Messungen', headerBackTitle: 'Zurück' }}
-            />
-            {/* Laufendes Training: Vollbild, ohne Tabs – Fokus auf die Sätze. */}
-            <Stack.Screen
-              name="einheit/[id]"
-              options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }}
-            />
-            <Stack.Screen name="uebungen" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen name="uebung-neu" options={{ headerShown: false, presentation: 'modal' }} />
-            <Stack.Screen
-              name="uebung/[id]"
-              options={{ ...pushedHeader, headerTintColor: r(areas.training.color), title: '', headerBackTitle: 'Zurück' }}
-            />
-            <Stack.Screen
-              name="verlauf/[id]"
-              options={{ ...pushedHeader, headerTintColor: r(areas.training.color), title: 'Training', headerBackTitle: 'Zurück' }}
-            />
-          </Stack>
+          {fontsReady ? (
+            <Stack screenOptions={{ contentStyle: { backgroundColor: colors.bg } }}>
+              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+              {/* Coach und Einstellungen haben eigene Stapel: Unterseiten gleiten im selben Fenster hinein. */}
+              <Stack.Screen name="coach" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="einstellungen" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="gewicht" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="profil" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="daten" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="erinnerungen" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="ringe" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="plaene" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="plan-vorlage" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="plan-bearbeiten" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="schlaf" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="essen-suche" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="essen-menge" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="essen-scan" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
+              <Stack.Screen name="essen-etikett" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
+              <Stack.Screen name="essen-schnell" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen
+                name="gewicht-verlauf"
+                options={{ ...pushedHeader, headerTintColor: r(areas.progress.color), title: 'Messungen', headerBackTitle: 'Zurück' }}
+              />
+              {/* Laufendes Training: Vollbild, ohne Tabs – Fokus auf die Sätze. */}
+              <Stack.Screen
+                name="einheit/[id]"
+                options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }}
+              />
+              <Stack.Screen name="uebungen" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="uebung-neu" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen
+                name="uebung/[id]"
+                options={{ ...pushedHeader, headerTintColor: r(areas.training.color), title: '', headerBackTitle: 'Zurück' }}
+              />
+              <Stack.Screen
+                name="verlauf/[id]"
+                options={{ ...pushedHeader, headerTintColor: r(areas.training.color), title: 'Training', headerBackTitle: 'Zurück' }}
+              />
+            </Stack>
+          ) : null}
         </SQLiteProvider>
       </ThemeProvider>
     </GestureHandlerRootView>

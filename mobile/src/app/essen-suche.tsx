@@ -12,6 +12,7 @@ import { searchOff } from '@/features/open-food-facts';
 import { dayParam } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
+import { fontFamily } from '@/theme/fonts';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
 const FOOD = areas.food;
@@ -297,7 +298,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.field,
     backgroundColor: colors.surface2,
   },
-  input: { flex: 1, height: 48, color: colors.text, fontSize: 17 },
+  input: { fontFamily: fontFamily('body'), flex: 1, height: 48, color: colors.text, fontSize: 17 },
   quick: { flexDirection: 'row', gap: space.sm },
   quickItem: {
     flex: 1,

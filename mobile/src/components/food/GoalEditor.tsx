@@ -6,6 +6,7 @@ import { Slider } from '@/components/ui/Slider';
 import { formatKcal, kcalShare, suggestFiber, suggestMacros, type Targets } from '@/domain/nutrition';
 import { RING_COLOR } from '@/features/ring-settings';
 import { haptic } from '@/lib/haptics';
+import { fontFamily } from '@/theme/fonts';
 import { colors, radius, space } from '@/theme/tokens';
 
 export type GoalField = 'kcal' | 'protein' | 'carbs' | 'fat' | 'fiber';
@@ -353,7 +354,7 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     color: colors.text,
     fontSize: 17,
-    fontWeight: '600',
+    fontFamily: fontFamily('display', '600'), fontWeight: 'normal',
     fontVariant: ['tabular-nums'],
   },
   balance: { gap: space.sm, paddingVertical: space.xs },

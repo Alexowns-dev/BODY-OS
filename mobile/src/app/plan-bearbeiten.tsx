@@ -10,6 +10,7 @@ import { emptyDraft, estimateMinutes, formatScheme, nextSessionName, validateDra
 import { awaitExercisePick } from '@/features/exercise-pick';
 import { haptic } from '@/lib/haptics';
 import { closeAllModals } from '@/lib/navigation';
+import { fontFamily } from '@/theme/fonts';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
 const DAYS = ['2', '3', '4', '5', '6'] as const;
@@ -303,7 +304,7 @@ const styles = StyleSheet.create({
   content: { padding: space.lg, paddingBottom: 80, gap: space.lg },
   nameInput: {
     fontSize: 22,
-    fontWeight: '700',
+    fontFamily: fontFamily('display', '700'), fontWeight: 'normal',
     color: colors.text,
     paddingVertical: space.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -320,7 +321,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   sessionHead: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.xs },
-  sessionName: { flex: 1, minWidth: 0, fontSize: 17, fontWeight: '600', color: areas.training.color, paddingVertical: 4 },
+  sessionName: { flex: 1, minWidth: 0, fontSize: 17, fontFamily: fontFamily('body', '600'), fontWeight: 'normal', color: areas.training.color, paddingVertical: 4 },
   // Trennlinien gehen bis an den Kartenrand (negativer Rand gleicht das Kartenpolster aus).
   exercise: {
     borderTopWidth: StyleSheet.hairlineWidth * 2,

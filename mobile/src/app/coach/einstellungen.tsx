@@ -31,6 +31,7 @@ import {
 } from '@/features/coach-ai';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
+import { fontFamily } from '@/theme/fonts';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
 const COACH = areas.coach;
@@ -495,7 +496,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.field,
     backgroundColor: colors.surface2,
   },
-  input: { flex: 1, color: colors.text, fontSize: 16, height: '100%' },
+  input: { fontFamily: fontFamily('body'), flex: 1, color: colors.text, fontSize: 16, height: '100%' },
   inputActions: { flexDirection: 'row', gap: space.sm, marginTop: space.xs },
   modeRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, paddingVertical: space.md },
   modeHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },

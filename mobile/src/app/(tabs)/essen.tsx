@@ -7,7 +7,6 @@ import Animated, {
   Easing,
   FadeIn,
   interpolate,
-  LinearTransition,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -20,7 +19,22 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { MEAL_SHORT } from '@/components/food/FoodItem';
 import { DayCalendar } from '@/components/food/DayCalendar';
 import { SupplementCard } from '@/components/food/SupplementCard';
-import { Button, Card, HeroDivider, Icon, PressableScale, Screen, Segmented, Sheet, Skeleton, Text } from '@/components/ui';
+import {
+  Button,
+  Card,
+  CardSurface,
+  FillBar,
+  Icon,
+  PressableScale,
+  Rise,
+  Screen,
+  Segmented,
+  Sheet,
+  Skeleton,
+  Text,
+  useCountUp,
+} from '@/components/ui';
+import { SPRINGY } from '@/components/ui/motion';
 import { useDb } from '@/db';
 import { listSupplements } from '@/db/supplements';
 import {
@@ -39,10 +53,10 @@ import { formatDayShort, fromDayKey, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
 import { useToday } from '@/lib/use-today';
+import { fontFamily } from '@/theme/fonts';
 import { areas, colors, motion, radius, space } from '@/theme/tokens';
 
 const FOOD = areas.food;
-const layout = LinearTransition.springify().damping(motion.spring.damping).stiffness(motion.spring.stiffness);
 
 function dayLabel(day: string, today: string): string {
   if (day === today) return 'Heute';
@@ -119,23 +133,22 @@ export default function FoodScreen() {
       area="food"
       eyebrow={dayLabel(day, today)}
       onTitlePress={() => setCalendar(true)}
-      titlePressLabel="Tagesübersicht öffnen">
+      titlePressLabel="Tagesübersicht öffnen"
+      stagger={false}>
       <GestureDetector gesture={swipe.gesture}>
         <Animated.View style={[styles.page, swipe.style]}>
-          {data ? <Summary totals={totals} targets={data.targets.result} /> : <Skeleton height={180} />}
-          {/* Wie auf „Heute“: Tagesbilanz oben, darunter Erfassen und die Mahlzeiten. */}
-          <HeroDivider area="food" />
+          <Rise i={0}>{data ? <Summary totals={totals} targets={data.targets.result} /> : <Skeleton height={180} />}</Rise>
 
-          <View style={styles.actions}>
+          <Rise i={1} style={styles.actions}>
             <PressableScale
               accessibilityRole="search"
               onPress={() => {
                 haptic.select();
                 openSearch();
               }}
-              style={styles.search}
-              pressedStyle={{ backgroundColor: colors.glassPressed }}>
-              <Icon name="search" size={17} color={FOOD.color} />
+              style={styles.search}>
+              <CardSurface radius={ACTION_HEIGHT / 2} />
+              <Icon name="search" size={18} color={FOOD.color} />
               <Text variant="callout" tone="muted">
                 Lebensmittel suchen
               </Text>
@@ -144,34 +157,39 @@ export default function FoodScreen() {
               accessibilityRole="button"
               accessibilityLabel="Barcode scannen"
               scaleTo={0.92}
-              pressedStyle={{ backgroundColor: colors.glassPressed }}
               onPress={() => {
                 haptic.select();
                 router.push({ pathname: '/essen-scan', params: { meal: mealForHour(new Date().getHours()), day } });
               }}
               style={styles.scan}>
+              <CardSurface radius={ACTION_HEIGHT / 2} />
               <Icon name="barcode" size={22} color={FOOD.color} />
             </PressableScale>
-          </View>
+          </Rise>
 
-          {MEALS.map((m) => (
-            <MealCard
-              key={m.value}
-              meal={m.value}
-              label={m.label}
-              entries={entries.filter((e) => e.meal === m.value)}
-              onAdd={() => openSearch(m.value)}
-              onEdit={setEditing}
-              onDelete={remove}
-              onRemoved={removed}
-              removing={removing}
-              onRowOpen={(row) => {
-                if (openRow.current && openRow.current !== row) openRow.current.close();
-                openRow.current = row;
-              }}
-            />
+          {MEALS.map((m, i) => (
+            <Rise key={m.value} i={i + 2}>
+              <MealCard
+                meal={m.value}
+                label={m.label}
+                entries={entries.filter((e) => e.meal === m.value)}
+                onAdd={() => openSearch(m.value)}
+                onEdit={setEditing}
+                onDelete={remove}
+                onRemoved={removed}
+                removing={removing}
+                onRowOpen={(row) => {
+                  if (openRow.current && openRow.current !== row) openRow.current.close();
+                  openRow.current = row;
+                }}
+              />
+            </Rise>
           ))}
-          {data ? <SupplementCard day={day} today={today} list={data.supplements} onChange={reload} /> : null}
+          {data ? (
+            <Rise i={6}>
+              <SupplementCard day={day} today={today} list={data.supplements} onChange={reload} />
+            </Rise>
+          ) : null}
         </Animated.View>
       </GestureDetector>
 
@@ -246,50 +264,64 @@ function useDaySwipe(canNext: boolean, onStep: (dir: 1 | -1) => void) {
 }
 
 function Summary({ totals, targets }: { totals: Nutrients; targets: Awaited<ReturnType<typeof loadTargets>>['result'] }) {
-  if (!targets.ok) {
+  const t = targets.ok ? targets.targets : null;
+  const left = t ? t.kcal - totals.kcal : 0;
+  const big = useCountUp(t ? Math.abs(left) : totals.kcal);
+  if (!targets.ok || !t) {
     return (
-      <Card label="Gegessen" icon="flame" area="food">
-        <View style={styles.metricRow}>
-          <Text variant="metric">{formatKcal(totals.kcal)}</Text>
-          <Text variant="callout" tone="muted">
+      <Card label="Gegessen" icon="flame" area="food" glow>
+        <View style={styles.big}>
+          <Text variant="metric" style={styles.bigNumber}>
+            {formatKcal(Math.round(big))}
+          </Text>
+          <Text variant="callout" tone="muted" style={styles.bigUnit}>
             kcal
           </Text>
         </View>
         <Text variant="callout" tone="muted">
-          Für dein Tagesziel fehlt noch: {targets.missing.join(', ')}.
+          Für dein Tagesziel fehlt noch: {targets.ok ? '' : targets.missing.join(', ')}.
         </Text>
         <Button title="Ziele berechnen" variant="secondary" onPress={() => router.push('/profil')} />
       </Card>
     );
   }
-  const t = targets.targets;
-  const left = t.kcal - totals.kcal;
+  const over = left < 0;
   return (
-    <Card label={left >= 0 ? 'Übrig' : 'Über dem Ziel'} icon="flame" area="food">
-      <View style={styles.metricRow}>
-        <Text variant="metric" style={left < 0 ? { color: colors.warn } : undefined}>
-          {formatKcal(Math.abs(left))}
+    <Card
+      label={over ? 'Über dem Ziel' : 'Übrig'}
+      icon="flame"
+      area="food"
+      glow
+      right={
+        <Text variant="caption" tone="muted" style={styles.headValue}>
+          <Text variant="caption" style={styles.headStrong}>
+            {formatKcal(totals.kcal)}
+          </Text>{' '}
+          von {formatKcal(t.kcal)} kcal
         </Text>
-        <Text variant="callout" tone="muted">
-          kcal · {formatKcal(totals.kcal)} von {formatKcal(t.kcal)}
+      }>
+      <View style={styles.big}>
+        <Text variant="metric" style={[styles.bigNumber, over && { color: colors.warn }]}>
+          {formatKcal(Math.round(big))}
+        </Text>
+        <Text variant="callout" tone="muted" style={styles.bigUnit}>
+          kcal
         </Text>
       </View>
-      <Bar value={totals.kcal} max={t.kcal} color={left < 0 ? colors.warn : FOOD.color} height={8} />
+      <FillBar progress={totals.kcal / t.kcal} color={over ? colors.warn : FOOD.color} height={8} />
       <View style={styles.macros}>
-        <Macro label="Protein" value={totals.proteinG} max={t.proteinG} />
-        <Macro label="Kohlenhydrate" value={totals.carbsG} max={t.carbsG} />
-        <Macro label="Fett" value={totals.fatG} max={t.fatG} />
+        <Macro label="Protein" value={totals.proteinG} max={t.proteinG} color={RING_COLOR.protein} delay={150} />
+        <Macro label="Kohlenh." value={totals.carbsG} max={t.carbsG} color={RING_COLOR.carbs} delay={250} />
+        <Macro label="Fett" value={totals.fatG} max={t.fatG} color={RING_COLOR.fat} delay={350} />
       </View>
       <View style={styles.fiber}>
-        <Text variant="caption" tone="muted">
+        <Text variant="caption" tone="muted" style={styles.fiberLabel}>
           Ballaststoffe
         </Text>
-        <View style={{ flex: 1 }}>
-          <Bar value={totals.fiberG} max={t.fiberG} color={MACRO_BAR} height={4} />
-        </View>
-        <Text variant="caption" style={{ fontVariant: ['tabular-nums'] }}>
+        <FillBar progress={totals.fiberG / t.fiberG} color={RING_COLOR.fiber} height={5} delay={450} style={{ flex: 1 }} />
+        <Text variant="caption" style={styles.fiberValue}>
           {Math.round(totals.fiberG)}
-          <Text variant="caption" tone="faint">
+          <Text variant="caption" tone="muted">
             {' '}
             / {t.fiberG} g
           </Text>
@@ -299,32 +331,24 @@ function Summary({ totals, targets }: { totals: Nutrients; targets: Awaited<Retu
   );
 }
 
-/** Makro-Balken bleiben neutral, damit die Karte ruhig wirkt (Farben gibt es bei den Ringen). */
-const MACRO_BAR = 'rgba(255, 255, 255, 0.45)';
-
-function Macro({ label, value, max }: { label: string; value: number; max: number }) {
+/** Ein Makro: Punkt und Name, darunter Wert von Ziel und eine dünne Leiste in seiner Farbe. */
+function Macro({ label, value, max, color, delay }: { label: string; value: number; max: number; color: string; delay: number }) {
   return (
     <View style={styles.macro}>
-      <Text variant="caption" tone="muted" numberOfLines={1}>
-        {label}
-      </Text>
-      <Text variant="callout" style={{ fontVariant: ['tabular-nums'], fontWeight: '600' }}>
+      <View style={styles.macroHead}>
+        <View style={[styles.macroDot, { backgroundColor: color, shadowColor: color }]} />
+        <Text variant="caption" tone="muted" numberOfLines={1} style={styles.macroLabel}>
+          {label}
+        </Text>
+      </View>
+      <Text variant="metricSmall" style={styles.macroNumber} numberOfLines={1}>
         {Math.round(value)}
-        <Text variant="caption" tone="faint">
+        <Text variant="caption" tone="muted" style={styles.macroMax}>
           {' '}
           / {max} g
         </Text>
       </Text>
-      <Bar value={value} max={max} color={MACRO_BAR} height={4} />
-    </View>
-  );
-}
-
-function Bar({ value, max, color, height }: { value: number; max: number; color: string; height: number }) {
-  const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
-  return (
-    <View style={[styles.track, { height }]}>
-      <Animated.View layout={layout} style={{ width: `${pct}%`, height, borderRadius: height, backgroundColor: color }} />
+      <FillBar progress={max > 0 ? value / max : 0} color={color} height={5} delay={delay} />
     </View>
   );
 }
@@ -357,9 +381,11 @@ function MealCard({
   // damit alle Karten darunter (auch Supplements) im selben Takt mitrücken.
   return (
     <View style={styles.meal}>
+      <CardSurface />
       <View style={styles.mealHeader}>
-        <View style={styles.mealIcon}>
-          <Icon name={meal} size={15} color={FOOD.color} />
+        {/* Leere Mahlzeit: Symbol grau – so sieht man auf einen Blick, wo schon etwas steht. */}
+        <View style={[styles.mealIcon, !visible.length && styles.mealIconEmpty]}>
+          <Icon name={meal} size={19} color={visible.length ? FOOD.color : colors.textMuted} />
         </View>
         <View style={styles.mealText}>
           {/* Einzeilig: auf schmalen iPhones wird der Titel etwas kleiner statt mitten im Wort umzubrechen. */}
@@ -376,28 +402,20 @@ function MealCard({
               <Text variant="caption" style={styles.mealKcal}>
                 {formatKcal(sum.kcal)} kcal
               </Text>
+              <Text variant="caption" tone="faint">
+                {'  ·'}
+              </Text>
               <MealMacro value={sum.proteinG} label="P" color={RING_COLOR.protein} />
               <MealMacro value={sum.carbsG} label="KH" color={RING_COLOR.carbs} />
               <MealMacro value={sum.fatG} label="F" color={RING_COLOR.fat} />
             </Text>
           ) : (
-            <Text variant="caption" tone="faint">
+            <Text variant="caption" tone="muted" style={styles.mealEmpty}>
               Noch nichts eingetragen
             </Text>
           )}
         </View>
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={`${label} hinzufügen`}
-          scaleTo={0.9}
-          hitSlop={6}
-          onPress={() => {
-            haptic.select();
-            onAdd();
-          }}
-          style={styles.add}>
-          <Icon name="plus" size={17} color={FOOD.color} />
-        </PressableScale>
+        <AddButton label={label} onPress={onAdd} />
       </View>
 
       {/* Leichte Trennung zwischen Mahlzeit und Gerichten – klappt mit der letzten Zeile zu. */}
@@ -472,23 +490,41 @@ function Collapse({ collapsed, onCollapsed, children }: { collapsed: boolean; on
   );
 }
 
-/** Eine Makro-Angabe in der Summenzeile: Zahl hell, Kürzel in der Ringfarbe (P = Protein, KH, F = Fett). */
+/** Eine Makro-Angabe in der Summenzeile – ganz in der Ringfarbe, ohne Kästchen (P = Protein, KH, F = Fett). */
 function MealMacro({ value, label, color }: { value: number; label: string; color: string }) {
   return (
-    <Text variant="caption" style={styles.macroValue}>
-      {` ${formatGram(Math.round(value))} `}
-      <Text variant="caption" style={{ color, fontWeight: '700' }}>
-        {label}
-      </Text>
+    <Text variant="caption" style={[styles.macroValue, { color }]}>
+      {` ${formatGram(Math.round(value))} ${label}`}
     </Text>
   );
 }
 
+/** Rundes Plus: dreht sich beim Antippen um 90° und federt zurück. */
+function AddButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const k = useSharedValue(0);
+  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${k.value * 90}deg` }, { scale: 1 - 0.1 * k.value }] }));
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label} hinzufügen`}
+      hitSlop={6}
+      onPressIn={() => k.set(withTiming(1, { duration: 250, easing: SPRINGY }))}
+      onPressOut={() => k.set(withTiming(0, { duration: 250, easing: SPRINGY }))}
+      onPress={() => {
+        haptic.select();
+        onPress();
+      }}>
+      <Animated.View style={[styles.add, style]}>
+        <Icon name="plus" size={17} color={FOOD.color} />
+      </Animated.View>
+    </Pressable>
+  );
+}
+
 const DELETE_WIDTH = 84;
-const MEAL_ICON = 30;
-const ENTRY_INSET = space.lg + MEAL_ICON + space.md;
+const MEAL_ICON = 38;
 /** Höhe von Suchfeld und Scanner – gleich hoch, damit sie als eine Zeile wirken. */
-const ACTION_HEIGHT = 50;
+const ACTION_HEIGHT = 46;
 
 /**
  * Eintrag: Tippen öffnet Menge/Mahlzeit/Löschen, nach links wischen zeigt „Löschen“ (wie bei Apple).
@@ -664,11 +700,29 @@ function EntrySheet({
 
 const styles = StyleSheet.create({
   page: { gap: space.md },
-  metricRow: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm, flexWrap: 'wrap' },
-  track: { backgroundColor: colors.surface2, borderRadius: radius.pill, overflow: 'hidden' },
-  macros: { flexDirection: 'row', gap: space.md, marginTop: space.xs },
-  macro: { flex: 1, gap: 3 },
-  fiber: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.xs },
+  headValue: { fontSize: 12.5 },
+  headStrong: { fontSize: 12.5, fontWeight: '600', color: colors.text },
+  big: { flexDirection: 'row', alignItems: 'baseline', gap: 7, marginTop: 6, marginBottom: 8 },
+  bigNumber: { fontSize: 46, lineHeight: 50, letterSpacing: -1.8 },
+  bigUnit: { fontSize: 15, fontWeight: '500' },
+  macros: { flexDirection: 'row', gap: 14, marginTop: 12 },
+  macro: { flex: 1, gap: 6 },
+  macroHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  macroDot: { width: 6, height: 6, borderRadius: 3, shadowOpacity: 0.8, shadowRadius: 3, shadowOffset: { width: 0, height: 0 } },
+  macroLabel: { fontSize: 12.5 },
+  macroNumber: { fontSize: 18, lineHeight: 22 },
+  macroMax: { fontSize: 12 },
+  fiber: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 10,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: colors.separator,
+  },
+  fiberLabel: { fontSize: 13 },
+  fiberValue: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
   // Etwas mehr Luft bis zu den Mahlzeiten, damit Erfassen als eigener Block steht.
   actions: { flexDirection: 'row', gap: space.sm, marginBottom: space.xs },
   // Suche und Scanner in derselben Glas-Form wie die Kacheln darüber und darunter – wirkt wie ein Teil der Seite.
@@ -676,33 +730,22 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.md,
     height: ACTION_HEIGHT,
     paddingHorizontal: space.lg,
-    borderRadius: radius.card,
-    borderCurve: 'continuous',
-    backgroundColor: colors.glass,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassEdge,
+    borderRadius: ACTION_HEIGHT / 2,
+    backgroundColor: colors.cardBottom,
   },
   scan: {
     width: ACTION_HEIGHT,
     height: ACTION_HEIGHT,
-    borderRadius: radius.card,
-    borderCurve: 'continuous',
-    backgroundColor: colors.glass,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassEdge,
+    borderRadius: ACTION_HEIGHT / 2,
+    backgroundColor: colors.cardBottom,
     alignItems: 'center',
     justifyContent: 'center',
   },
   meal: {
-    backgroundColor: colors.glass,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassEdge,
+    backgroundColor: colors.cardBottom,
     borderRadius: radius.card,
     borderCurve: 'continuous',
     overflow: 'hidden',
@@ -710,27 +753,29 @@ const styles = StyleSheet.create({
   mealHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
+    gap: 12,
     paddingHorizontal: space.lg,
-    paddingVertical: space.md,
+    paddingVertical: 14,
   },
   mealText: { flex: 1, gap: 2 },
-  mealSum: { fontVariant: ['tabular-nums'] },
-  macroValue: { color: colors.textMuted, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  mealSum: { fontSize: 12.5, fontVariant: ['tabular-nums'] },
+  mealEmpty: { fontSize: 13 },
+  macroValue: { fontSize: 12.5, fontWeight: '500', fontVariant: ['tabular-nums'] },
   mealIcon: {
     width: MEAL_ICON,
     height: MEAL_ICON,
-    borderRadius: 9,
+    borderRadius: 12,
     borderCurve: 'continuous',
     backgroundColor: FOOD.soft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  mealTitle: { fontSize: 18, fontWeight: '700', letterSpacing: 0.1 },
-  mealKcal: { color: colors.text, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  mealDivider: { height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator },
-  // Linien laufen durchgehend von Rand zu Rand; nur der Text der Gerichte steht bündig unter dem Titel.
-  entryDivider: { height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator },
+  mealIconEmpty: { backgroundColor: colors.surface2 },
+  mealTitle: { fontSize: 17, letterSpacing: -0.2 },
+  mealKcal: { fontSize: 12.5, color: colors.text, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  // Feine Linien mit Abstand zum Kachelrand – wie in der Referenz.
+  mealDivider: { height: 1, marginHorizontal: space.lg, backgroundColor: colors.separator },
+  entryDivider: { height: 1, marginHorizontal: space.lg, backgroundColor: colors.separator },
   add: {
     width: 32,
     height: 32,
@@ -744,13 +789,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.md,
     minHeight: 54,
-    paddingLeft: ENTRY_INSET,
-    paddingRight: space.lg,
+    paddingHorizontal: space.lg,
     // Optisch ausgeglichen: Unterlängen der Unterzeile wirken wie zusätzlicher Raum unten.
     paddingTop: space.sm + 2,
     paddingBottom: space.sm - 1,
   },
-  entryKcal: { fontVariant: ['tabular-nums'], minWidth: 40, textAlign: 'right' },
+  entryKcal: { fontWeight: '600', fontVariant: ['tabular-nums'], minWidth: 40, textAlign: 'right' },
   deleteAction: { width: DELETE_WIDTH, height: '100%' },
   deleteFill: {
     position: 'absolute',
@@ -777,7 +821,7 @@ const styles = StyleSheet.create({
     height: 56,
     color: colors.text,
     fontSize: 32,
-    fontWeight: '700',
+    fontFamily: fontFamily('display', '700'), fontWeight: 'normal',
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },

@@ -1,5 +1,5 @@
 export { Button, IconButton } from './Button';
-export { Card } from './Card';
+export { Card, CardSurface, HalfRow } from './Card';
 export { CoachMark } from './CoachMark';
 export { EmptyState } from './EmptyState';
 export { Icon, type IconName } from './Icon';
@@ -12,3 +12,4 @@ export { Segmented } from './Segmented';
 export { Group, Row } from './List';
 export { Skeleton, SkeletonList } from './Skeleton';
 export { HeroDivider } from './HeroDivider';
+export { EmptyMark, FillBar, Rise, rise, useCountUp, usePulse, useSpin } from './motion';

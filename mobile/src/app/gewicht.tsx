@@ -12,6 +12,7 @@ import { haptic } from '@/lib/haptics';
 import { toDayKey } from '@/lib/date';
 import { nowIso } from '@/lib/id';
 import { useLoad } from '@/lib/use-load';
+import { fontFamily } from '@/theme/fonts';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
 type When = 'heute' | 'gestern';
@@ -146,7 +147,7 @@ const styles = StyleSheet.create({
   input: {
     width: 200,
     fontSize: 64,
-    fontWeight: '700',
+    fontFamily: fontFamily('display', '700'), fontWeight: 'normal',
     color: colors.text,
     textAlign: 'center',
     fontVariant: ['tabular-nums'],

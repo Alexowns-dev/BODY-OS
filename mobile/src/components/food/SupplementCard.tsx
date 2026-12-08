@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
-import { Icon, PressableScale, Sheet, Text } from '@/components/ui';
+import { CardSurface, Icon, PressableScale, Sheet, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import {
   addSupplement,
@@ -13,6 +13,7 @@ import {
 } from '@/db/supplements';
 import { formatTime, fromDayKey, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
+import { fontFamily } from '@/theme/fonts';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
 const FOOD = areas.food;
@@ -73,9 +74,10 @@ export function SupplementCard({ day, today, list, onChange }: { day: string; to
 
   return (
     <View style={styles.card}>
+      <CardSurface />
       <View style={styles.header}>
         <View style={styles.icon}>
-          <Icon name="pill" size={15} color={FOOD.color} />
+          <Icon name="pill" size={19} color={FOOD.color} />
         </View>
         <View style={{ flex: 1, gap: 1 }}>
           <Text variant="headline" style={styles.title}>
@@ -193,14 +195,11 @@ export function SupplementCard({ day, today, list, onChange }: { day: string; to
   );
 }
 
-const ICON = 30;
+const ICON = 38;
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.glass,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassEdge,
+    backgroundColor: colors.cardBottom,
     borderRadius: radius.card,
     borderCurve: 'continuous',
     overflow: 'hidden',
@@ -210,28 +209,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.md,
     paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    backgroundColor: 'rgba(255, 255, 255, 0.035)',
+    paddingVertical: 14,
   },
   icon: {
     width: ICON,
     height: ICON,
-    borderRadius: 9,
+    borderRadius: 12,
     borderCurve: 'continuous',
     backgroundColor: FOOD.soft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontSize: 18, fontWeight: '700', letterSpacing: 0.1 },
+  title: { fontSize: 17, letterSpacing: -0.2 },
   add: { width: 32, height: 32, borderRadius: 16, backgroundColor: FOOD.soft, alignItems: 'center', justifyContent: 'center' },
-  divider: { height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator },
+  divider: { height: 1, marginHorizontal: space.lg, backgroundColor: colors.separator },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
     minHeight: 58,
-    paddingLeft: space.lg + ICON + space.md,
-    paddingRight: space.lg,
+    paddingHorizontal: space.lg,
     paddingVertical: space.sm,
   },
   check: {
@@ -245,6 +242,7 @@ const styles = StyleSheet.create({
   },
   checkOn: { backgroundColor: FOOD.color, borderColor: FOOD.color },
   input: {
+    fontFamily: fontFamily('body'),
     color: colors.text,
     fontSize: 16,
     minHeight: 48,

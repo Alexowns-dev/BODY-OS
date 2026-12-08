@@ -1,28 +1,25 @@
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
+import Animated, { LinearTransition } from 'react-native-reanimated';
 
 import { Rings } from '@/components/charts/Rings';
-import { Sparkline } from '@/components/charts/Sparkline';
 import { ClockProvider, useDesignClock } from '@/components/home/design-clock';
 import { DesignGraphic, lighten, vivid } from '@/components/home/DesignGraphic';
 import { BAR_KIND, DesignLegendRow } from '@/components/home/DesignLegend';
 import { DesignSheet } from '@/components/home/DesignSheet';
 import { CARD_META } from '@/components/home/card-meta';
 import { HomeEditor } from '@/components/home/HomeEditor';
-import { Card, HeroDivider, Icon, Screen, SkeletonList, Text } from '@/components/ui';
+import { CoachTile, ComebackTile, RecoveryTile, WeightTile } from '@/components/home/TodayTiles';
+import { Card, HalfRow, HeroDivider, Icon, rise, Screen, SkeletonList, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import type { PlanSessionInfo } from '@/db/plan';
 import { takeSupplement, untakeSupplement, type Supplement } from '@/db/supplements';
 import { startWorkout } from '@/db/workouts';
-import { COMEBACK_WEEKS } from '@/domain/comeback';
-import { formatSleep } from '@/domain/health';
 import type { HomeCard } from '@/domain/home-cards';
 import { formatKcal, MEALS, type Meal } from '@/domain/nutrition';
 import { formatDurationShort } from '@/domain/training';
 import { isGoalRing, ringDetail, ringView, type RingDetail, type RingInput, type RingView } from '@/domain/rings';
-import { formatSigned, formatWeight } from '@/domain/weight';
 import { setHomeCards, useHomeCards } from '@/features/home-cards';
 import {
   openDesignSheet,
@@ -36,7 +33,7 @@ import { RING_COLOR, useRingSettings } from '@/features/ring-settings';
 import { needsWelcome } from '@/features/first-run';
 import { useHealthSettings } from '@/features/health-settings';
 import { loadToday, type TodayData } from '@/features/today';
-import { formatDayLong, formatDayShort, formatMonthRange, fromDayKey, toDayKey } from '@/lib/date';
+import { formatDayLong, formatDayShort, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { kv } from '@/lib/kv';
 import { useLoad } from '@/lib/use-load';
@@ -56,14 +53,30 @@ const HREF: Record<RingView['metric'], Href> = {
   steps: '/einstellungen/apple-health',
 };
 
-/** Dezentes, gestaffeltes Einblenden der Karten beim ersten Öffnen. */
+/** Kacheln blenden gestaffelt ein (von unten, leicht vergrößernd) – einmal beim Öffnen. */
 function Reveal({ i, children }: { i: number; children: ReactNode }) {
-  // `layout`: klappen die Ringe auf, gleiten die Karten weich nach unten statt zu springen.
+  // `layout`: ändert sich etwas darüber, gleiten die Karten weich nach unten statt zu springen.
   return (
-    <Animated.View entering={FadeInDown.duration(420).delay(80 + i * 60)} layout={LinearTransition.duration(420)}>
+    <Animated.View entering={rise(i)} layout={LinearTransition.duration(420)}>
       {children}
     </Animated.View>
   );
+}
+
+/** Diese Karten passen als halbe Kacheln nebeneinander, wenn sie direkt aufeinander folgen. */
+const HALF: readonly HomeCard[] = ['weight', 'comeback'];
+
+/** Sichtbare Karten in Zeilen: einzeln oder als Paar halber Kacheln. */
+function rows(ids: HomeCard[]): HomeCard[][] {
+  const out: HomeCard[][] = [];
+  for (let i = 0; i < ids.length; i++) {
+    const next = ids[i + 1];
+    if (HALF.includes(ids[i]) && next && HALF.includes(next)) {
+      out.push([ids[i], next]);
+      i++;
+    } else out.push([ids[i]]);
+  }
+  return out;
 }
 
 export default function TodayScreen() {
@@ -117,7 +130,7 @@ export default function TodayScreen() {
   );
 
   return (
-    <Screen title="Heute" area="today" eyebrow={formatDayLong(new Date())} showSettings scrollEnabled={!dragging}>
+    <Screen title="Heute" area="today" eyebrow={formatDayLong(new Date())} showSettings scrollEnabled={!dragging} stagger={false}>
       {data ? (
         <>
           <DayRings d={data} />
@@ -133,13 +146,19 @@ export default function TodayScreen() {
                   <ActiveWorkout id={data.activeWorkoutId} />
                 </Reveal>
               ) : null}
-              {cards
-                .filter((id) => isVisible(id, data))
-                .map((id, i) => (
-                  <Reveal key={id} i={i + 2}>
-                    <HomeCardView id={id} d={data} onEdit={edit} reload={reload} />
-                  </Reveal>
-                ))}
+              {rows(cards.filter((id) => isVisible(id, data))).map((row, i) => (
+                <Reveal key={row.join('+')} i={i + 2}>
+                  {row.length === 2 ? (
+                    <HalfRow>
+                      {row.map((id) => (
+                        <HomeCardView key={id} id={id} d={data} onEdit={edit} reload={reload} half />
+                      ))}
+                    </HalfRow>
+                  ) : (
+                    <HomeCardView id={row[0]} d={data} onEdit={edit} reload={reload} />
+                  )}
+                </Reveal>
+              ))}
               <Pressable
                 accessibilityRole="button"
                 accessibilityHint="Karten verschieben, entfernen und hinzufügen"
@@ -168,16 +187,28 @@ function isVisible(id: HomeCard, d: TodayData): boolean {
   return true;
 }
 
-function HomeCardView({ id, d, onEdit, reload }: { id: HomeCard; d: TodayData; onEdit: () => void; reload: () => void }) {
+function HomeCardView({
+  id,
+  d,
+  onEdit,
+  reload,
+  half,
+}: {
+  id: HomeCard;
+  d: TodayData;
+  onEdit: () => void;
+  reload: () => void;
+  half?: boolean;
+}) {
   switch (id) {
     case 'coach':
-      return <BriefCard d={d} onEdit={onEdit} />;
+      return <CoachTile d={d} onEdit={onEdit} />;
     case 'training':
       return d.nextSession ? <NextSession session={d.nextSession} onEdit={onEdit} /> : null;
     case 'weight':
-      return <WeightCard d={d} onEdit={onEdit} />;
+      return <WeightTile d={d} half={half} onEdit={onEdit} />;
     case 'comeback':
-      return <ComebackCard d={d} onEdit={onEdit} />;
+      return <ComebackTile d={d} half={half} onEdit={onEdit} />;
     case 'meals':
       return <MealsCard d={d} onEdit={onEdit} />;
     case 'supplements':
@@ -194,7 +225,7 @@ function HomeCardView({ id, d, onEdit, reload }: { id: HomeCard; d: TodayData; o
     case 'lastWorkout':
       return d.lastWorkout ? <LastWorkoutCard w={d.lastWorkout} onEdit={onEdit} /> : null;
     case 'recovery':
-      return <RecoveryCard d={d} onEdit={onEdit} />;
+      return <RecoveryTile d={d} onEdit={onEdit} />;
   }
 }
 
@@ -409,18 +440,6 @@ function Legend({ view }: { view: RingView }) {
   );
 }
 
-/** Begrüßung plus ein Wochenmuster – die Tageszahlen stehen schon in den Ringen darüber. */
-function BriefCard({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
-  return (
-    <Card label="Coach" icon="coach" area="coach" glow onPress={() => router.push('/coach')} onLongPress={onEdit}>
-      <Text variant="headline">{d.greeting}</Text>
-      <Text variant="callout" style={styles.insight}>
-        {d.insight.text}
-      </Text>
-    </Card>
-  );
-}
-
 function ActiveWorkout({ id }: { id: string }) {
   return (
     <Card
@@ -466,85 +485,6 @@ function NextSession({ session, onEdit }: { session: PlanSessionInfo; onEdit: ()
   );
 }
 
-function WeightCard({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
-  const w = d.weight;
-  const blue = areas.progress.color;
-  if (!w) {
-    return (
-      <Card label="Gewicht" icon="scale" area="progress" onPress={() => router.push('/gewicht')} onLongPress={onEdit}>
-        <Text variant="headline">Erste Messung eintragen</Text>
-        <Text variant="callout" tone="muted">
-          Morgens nach dem Aufstehen – daraus entsteht dein Trend.
-        </Text>
-      </Card>
-    );
-  }
-  const goalText =
-    d.goalWeightKg !== null
-      ? `Ziel ${formatWeight(d.goalWeightKg)} kg${
-          d.goalEtaDay ? ` · ca. ${formatMonthRange(fromDayKey(d.goalEtaDay), fromDayKey(d.goalEtaLateDay ?? d.goalEtaDay))}` : ''
-        }`
-      : null;
-  return (
-    <Card label="Gewicht" icon="scale" area="progress" onPress={() => router.push('/fortschritt')} onLongPress={onEdit}>
-      <View style={styles.weightRow}>
-        <Text variant="metricSmall">
-          {formatWeight(w.trendKg)}
-          <Text variant="callout" tone="muted">
-            {' '}
-            kg
-          </Text>
-        </Text>
-        {w.perWeekKg !== null ? (
-          <View style={[styles.pill, { backgroundColor: areas.progress.soft }]}>
-            <Text variant="caption" style={{ color: blue }}>
-              {formatSigned(w.perWeekKg)} kg/Woche
-            </Text>
-          </View>
-        ) : null}
-      </View>
-      {d.weightSeries.length >= 2 ? <Sparkline values={d.weightSeries} color={blue} /> : null}
-      {/* Nach dem Wiegen: Ausreißer gleich einordnen – sonst das Ziel. */}
-      {d.weightNote ? (
-        <Text variant="caption" tone="muted" style={{ lineHeight: 17 }}>
-          {d.weightNote}
-        </Text>
-      ) : goalText ? (
-        <Text variant="caption" tone="muted">
-          {goalText}
-        </Text>
-      ) : null}
-    </Card>
-  );
-}
-
-function ComebackCard({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
-  const c = d.comeback;
-  const active = c ? c.perWeek.filter((n) => n > 0).length : 0;
-  return (
-    <Card label="Comeback" icon="flag" area="today" onLongPress={onEdit}>
-      <View style={styles.comebackHead}>
-        <Text variant="headline">{c ? `Woche ${c.week} von ${COMEBACK_WEEKS}` : 'Startet mit dem ersten Training'}</Text>
-        {c ? (
-          <Text variant="caption" tone="muted">
-            {active} {active === 1 ? 'Woche' : 'Wochen'} aktiv
-          </Text>
-        ) : null}
-      </View>
-      <View
-        style={styles.weeks}
-        accessible
-        accessibilityLabel={c ? `Woche ${c.week} von ${COMEBACK_WEEKS}` : 'Noch nicht gestartet'}>
-        {Array.from({ length: COMEBACK_WEEKS }, (_, i) => {
-          const trained = (c?.perWeek[i] ?? 0) > 0;
-          const current = c ? i === c.week - 1 : false;
-          return <View key={i} style={[styles.week, trained && styles.weekDone, current && !trained && styles.weekNow]} />;
-        })}
-      </View>
-    </Card>
-  );
-}
-
 const styles = StyleSheet.create({
   hero: {
     flexDirection: 'row',
@@ -571,8 +511,6 @@ const styles = StyleSheet.create({
   // Endet auf Höhe des Karteninhalts (Kartenrand minus Innenabstand) – nicht ganz am Rand.
   legendTrack: { height: 3, borderRadius: 2, marginTop: 5, marginRight: space.lg, overflow: 'hidden' },
   legendFill: { height: 3, borderRadius: 2 },
-  // Punkt sitzt mittig auf der ersten Textzeile (Zeilenhöhe 20 → 7 px Abstand bei 6 px Punkt).
-  insight: { color: colors.textMuted, lineHeight: 21 },
   sessionRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   playHalo: { padding: 4, borderRadius: radius.pill, backgroundColor: colors.accentSoft },
   play: {
@@ -583,13 +521,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  weightRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  pill: { paddingHorizontal: space.sm, paddingVertical: 4, borderRadius: radius.pill },
-  comebackHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: space.sm },
-  weeks: { flexDirection: 'row', gap: 4, marginTop: space.xs },
-  week: { flex: 1, height: 6, borderRadius: radius.pill, backgroundColor: colors.border },
-  weekDone: { backgroundColor: areas.today.color },
-  weekNow: { backgroundColor: areas.today.soft, borderWidth: 1, borderColor: areas.today.color },
   editLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, alignSelf: 'center', paddingVertical: space.sm },
   mealGrid: { flexDirection: 'row', marginTop: space.xs },
   mealTile: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: space.xs },
@@ -617,9 +548,6 @@ const styles = StyleSheet.create({
   chipOn: { backgroundColor: colors.accentSoft },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   pulse: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  triple: { flexDirection: 'row', marginTop: space.xs },
-  tripleItem: { flex: 1, alignItems: 'center', gap: 2 },
-  tripleDivider: { width: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator },
   tabular: { fontVariant: ['tabular-nums'] },
 });
 
@@ -761,51 +689,6 @@ function LastWorkoutCard({ w, onEdit }: { w: NonNullable<TodayData['lastWorkout'
             </Text>
           </View>
         ) : null}
-      </View>
-    </Card>
-  );
-}
-
-/** Schlaf letzte Nacht, Ruhepuls und HRV im Wochenschnitt – nebeneinander, ohne Bewertung. */
-function RecoveryCard({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
-  const items = [
-    { label: 'Schlaf', value: d.sleepMinutes !== null ? `${formatSleep(d.sleepMinutes)} h` : null, hint: 'letzte Nacht' },
-    { label: 'Ruhepuls', value: d.restingHr7 !== null ? `${Math.round(d.restingHr7)} /min` : null, hint: 'Ø 7 Tage' },
-    { label: 'HRV', value: d.hrv7 !== null ? `${Math.round(d.hrv7)} ms` : null, hint: 'Ø 7 Tage' },
-  ];
-  if (items.every((it) => it.value === null)) {
-    return (
-      <Card
-        label={CARD_META.recovery.label}
-        icon="heart"
-        area="progress"
-        onPress={() => router.push('/einstellungen/apple-health')}
-        onLongPress={onEdit}>
-        <Text variant="callout" tone="muted">
-          Kommt aus Apple Health und deiner Watch – noch keine Werte da.
-        </Text>
-      </Card>
-    );
-  }
-  return (
-    <Card label={CARD_META.recovery.label} icon="heart" area="progress" onPress={() => router.push('/fortschritt')} onLongPress={onEdit}>
-      <View style={styles.triple}>
-        {items.map((it, i) => (
-          <Fragment key={it.label}>
-            {i > 0 ? <View style={styles.tripleDivider} /> : null}
-            <View style={styles.tripleItem}>
-              <Text variant="caption" tone="muted">
-                {it.label}
-              </Text>
-              <Text variant="headline" tone={it.value ? 'default' : 'faint'} style={styles.tabular}>
-                {it.value ?? '–'}
-              </Text>
-              <Text variant="caption" tone="faint">
-                {it.hint}
-              </Text>
-            </View>
-          </Fragment>
-        ))}
       </View>
     </Card>
   );

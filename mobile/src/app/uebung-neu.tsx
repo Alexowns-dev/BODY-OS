@@ -7,6 +7,7 @@ import { useDb } from '@/db';
 import { createExercise } from '@/db/exercises';
 import { addExercise } from '@/db/workouts';
 import { AREAS, EQUIPMENT, type Area, type Equipment, type Tracking } from '@/domain/exercise-catalog';
+import { fontFamily } from '@/theme/fonts';
 import { colors, radius, space, touch } from '@/theme/tokens';
 
 const TRACKING: { value: Tracking; label: string }[] = [
@@ -124,6 +125,7 @@ const styles = StyleSheet.create({
   content: { padding: space.lg, gap: space.lg, paddingBottom: 64 },
   header: { flexDirection: 'row', alignItems: 'center' },
   input: {
+    fontFamily: fontFamily('body'),
     height: touch.large,
     borderRadius: radius.field,
     backgroundColor: colors.surface2,

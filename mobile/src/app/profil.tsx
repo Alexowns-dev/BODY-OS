@@ -18,6 +18,7 @@ import { loadTargets } from '@/features/targets';
 import { haptic } from '@/lib/haptics';
 import { closeModal } from '@/lib/navigation';
 import { useLoad } from '@/lib/use-load';
+import { fontFamily } from '@/theme/fonts';
 import { areas, colors, radius, space, touch } from '@/theme/tokens';
 
 const RATES = [
@@ -492,7 +493,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.field,
     paddingHorizontal: space.md,
   },
-  input: { flex: 1, minWidth: 0, height: touch.min + 4, color: colors.text, fontSize: 18, fontWeight: '600' },
+  input: { flex: 1, minWidth: 0, height: touch.min + 4, color: colors.text, fontSize: 18, fontFamily: fontFamily('body', '600'), fontWeight: 'normal' },
   choice: {
     flexDirection: 'row',
     alignItems: 'center',

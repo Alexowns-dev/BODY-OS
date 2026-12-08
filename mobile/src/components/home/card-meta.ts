@@ -8,7 +8,7 @@ export const CARD_META: Record<HomeCard, { label: string; detail: string; icon: 
   coach: { label: 'Coach', detail: 'Gruß und dein Wochenmuster', icon: 'coach', area: 'coach' },
   training: { label: 'Nächste Einheit', detail: 'Nächstes Training aus dem Plan', icon: 'training', area: 'training' },
   weight: { label: 'Gewicht', detail: 'Trend, Tempo und Ziel', icon: 'scale', area: 'progress' },
-  comeback: { label: 'Comeback', detail: `Deine ${COMEBACK_WEEKS} Wochen auf einen Blick`, icon: 'flag', area: 'today' },
+  comeback: { label: 'Comeback', detail: `Deine ${COMEBACK_WEEKS} Wochen auf einen Blick`, icon: 'flag', area: 'training' },
   meals: { label: 'Mahlzeiten', detail: 'Früh, Mittag, Abend und Snacks', icon: 'food', area: 'food' },
   supplements: { label: 'Supplements', detail: 'Direkt hier abhaken', icon: 'pill', area: 'food' },
   lastWorkout: { label: 'Letztes Training', detail: 'Dauer, Sätze und Watch-Puls', icon: 'history', area: 'training' },

@@ -13,6 +13,7 @@ import { formatDayShort } from '@/lib/date';
 import { usePushed } from '@/lib/navigation';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
+import { fontFamily } from '@/theme/fonts';
 import { colors, radius, space, touch } from '@/theme/tokens';
 
 /** Übungsauswahl (mit workoutId) bzw. Übungskatalog zum Stöbern (ohne). */
@@ -186,7 +187,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.field,
     backgroundColor: colors.surface2,
   },
-  searchInput: { flex: 1, color: colors.text, fontSize: 17, height: '100%' },
+  searchInput: { fontFamily: fontFamily('body'), flex: 1, color: colors.text, fontSize: 17, height: '100%' },
   chips: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
   chip: {
     height: 36,

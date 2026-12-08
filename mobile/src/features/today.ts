@@ -36,6 +36,8 @@ export type TodayData = {
   targets: Targets | null;
   trainedToday: boolean;
   workoutsThisWeek: number;
+  /** Trainiert an Mo … So dieser Woche (Wochenleiste). */
+  weekTrained: boolean[];
   trainingDays: number | null;
   comeback: Comeback | null;
   /** Nächste Einheit aus dem Plan (Rotation). */
@@ -55,6 +57,8 @@ export type TodayData = {
   /** Ruhepuls und HRV als Schnitt der letzten 7 Tage (null = keine Daten). */
   restingHr7: number | null;
   hrv7: number | null;
+  /** HRV je Tag der letzten 7 Tage, ältester zuerst (null = kein Wert) – für die kleinen Balken. */
+  hrvDays: (number | null)[];
 };
 
 /** Alles, was „Heute“ braucht – in einem Rutsch, damit der Screen nicht stückweise aufploppt. */
@@ -97,6 +101,9 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
   const targets = t.result.ok ? t.result.targets : null;
   const trainedToday = trainingDayKeys.includes(today);
   const workoutsThisWeek = trainingDayKeys.filter((d) => d >= monday && d <= today).length;
+  const weekTrained = Array.from({ length: 7 }, (_, i) => trainingDayKeys.includes(addDays(monday, i)));
+  const hrvByDay = new Map(health.map((h) => [h.day, h.hrvMs]));
+  const hrvDays = Array.from({ length: 7 }, (_, i) => hrvByDay.get(addDays(today, i - 6)) ?? null);
 
   const insight = weeklyInsight({
     days: week,
@@ -120,6 +127,7 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
     targets,
     trainedToday,
     workoutsThisWeek,
+    weekTrained,
     trainingDays: t.profile.trainingDays,
     comeback: comebackProgress(trainingDayKeys, today),
     nextSession: plan?.next ?? null,
@@ -132,5 +140,6 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
     lastWorkout: last ? { ...last, hrAvg: lastWatch?.hrAvg ?? null } : null,
     restingHr7: recovery.restingHr,
     hrv7: recovery.hrvMs,
+    hrvDays,
   };
 }

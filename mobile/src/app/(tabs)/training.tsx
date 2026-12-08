@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Button, Card, EmptyState, Group, HeroDivider, Icon, Row, Screen, Sheet, SkeletonList, Text } from '@/components/ui';
+import { Button, Card, EmptyState, Group, Icon, Row, Screen, Sheet, SkeletonList, Text, type IconName } from '@/components/ui';
 import { useDb } from '@/db';
 import { getPlan } from '@/db/plan';
 import { deleteTemplate, listTemplates, type TemplateSummary } from '@/db/templates';
@@ -12,7 +12,7 @@ import { useHealthSettings } from '@/features/health-settings';
 import { formatDayShort, formatTime } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
-import { colors, space } from '@/theme/tokens';
+import { areas, colors, space } from '@/theme/tokens';
 
 /** So viele Einheiten zeigt der Verlauf, bevor „Alle anzeigen“ kommt. */
 const HISTORY_PREVIEW = 3;
@@ -52,31 +52,38 @@ export default function TrainingScreen() {
       {!data ? <SkeletonList heights={[170, 150, 110]} /> : null}
 
       {data?.active ? (
-        <Card label="Läuft gerade" icon="timer" area="training">
-          <Text variant="title">{data.active.title}</Text>
-          <Text variant="callout" tone="muted">
-            Gestartet {formatTime(new Date(data.active.startedAt))} Uhr ·{' '}
-            {data.active.exercises.flatMap((e) => e.sets).filter((s) => s.completed).length} Sätze erledigt
+        <Card label="Läuft gerade" icon="timer" area="training" glow>
+          <Text variant="title" style={styles.heroTitle} numberOfLines={2}>
+            {data.active.title}
           </Text>
-          <View style={styles.action}>
-            <Button title="Weiter trainieren" icon="play" onPress={() => open(data.active!.id)} />
+          <View style={styles.meta}>
+            <MetaItem icon="timer" text={`seit ${formatTime(new Date(data.active.startedAt))} Uhr`} />
+            <MetaItem
+              icon="checkCircle"
+              text={`${data.active.exercises.flatMap((e) => e.sets).filter((s) => s.completed).length} Sätze erledigt`}
+            />
           </View>
+          <Button title="Weiter trainieren" icon="play" variant="light" sheen onPress={() => open(data.active!.id)} />
         </Card>
       ) : null}
 
       {/* Die nächste Einheit ist die eine Entscheidung auf diesem Screen – groß, ruhig, ein Knopf. */}
       {plan && next ? (
-        <Card label="Als Nächstes" icon="training" area="training" style={busy && styles.dimmed}>
-          <Text variant="title">{next.name}</Text>
-          <Text variant="callout" tone="muted">
-            {sessionMeta(next.exerciseNames.length, next.minutes)}
+        <Card label="Als Nächstes" icon="training" area="training" glow style={busy && styles.dimmed}>
+          <Text variant="title" style={styles.heroTitle} numberOfLines={2}>
+            {next.name}
           </Text>
-          <View style={styles.action}>
-            <Button title="Starten" icon="play" disabled={busy} onPress={() => start(next.templateId)} />
+          <View style={styles.meta}>
+            <MetaItem icon="timer" text={`ca. ${next.minutes} Min`} />
+            <MetaItem
+              icon="list"
+              text={`${next.exerciseNames.length} ${next.exerciseNames.length === 1 ? 'Übung' : 'Übungen'}`}
+            />
           </View>
+          <Button title="Starten" icon="play" variant="light" sheen disabled={busy} onPress={() => start(next.templateId)} />
         </Card>
       ) : data && !busy ? (
-        <Card label="Trainingsplan" icon="plan" area="training">
+        <Card label="Trainingsplan" icon="plan" area="training" glow>
           <Text variant="headline">Mit Plan trainierst du gezielter</Text>
           <Text variant="callout" tone="muted">
             Feste Übungen, die Gewichte steigen automatisch mit. Verpasste Tage verschieben nur die Reihenfolge.
@@ -91,9 +98,6 @@ export default function TrainingScreen() {
           </View>
         </Card>
       ) : null}
-
-      {/* Wie auf „Heute“: eine feine Linie trennt die Entscheidung oben vom Rest. */}
-      {data ? <HeroDivider area="training" /> : null}
 
       {plan && next ? (
         <Group
@@ -119,8 +123,8 @@ export default function TrainingScreen() {
       {data ? (
         <Group>
           {!busy ? <Row icon="plus" area="training" label="Freies Training" value="" onPress={() => start()} /> : null}
-          <Row icon="list" label="Alle Übungen" value="" onPress={() => router.push('/uebungen')} />
-          {plan ? <Row icon="plan" label="Plan wechseln" value="" onPress={() => router.push('/plaene')} /> : null}
+          <Row icon="list" area="training" label="Alle Übungen" value="" onPress={() => router.push('/uebungen')} />
+          {plan ? <Row icon="plan" area="training" label="Plan wechseln" value="" onPress={() => router.push('/plaene')} /> : null}
         </Group>
       ) : null}
 
@@ -193,8 +197,16 @@ export default function TrainingScreen() {
   );
 }
 
-function sessionMeta(exercises: number, minutes: number) {
-  return `${exercises} ${exercises === 1 ? 'Übung' : 'Übungen'} · ca. ${minutes} Min`;
+/** Kleine Angabe mit Symbol in Trainingsfarbe, z. B. „ca. 45 Min“. */
+function MetaItem({ icon, text }: { icon: IconName; text: string }) {
+  return (
+    <View style={styles.metaItem}>
+      <Icon name={icon} size={15} color={areas.training.color} />
+      <Text variant="callout" tone="muted" style={styles.metaText}>
+        {text}
+      </Text>
+    </View>
+  );
 }
 
 /** Listenzeile: Titel links, eine knappe Angabe rechts, dahinter ein leises Symbol. */
@@ -248,7 +260,7 @@ function ItemRow({
       </Text>
       {trailing === 'play' ? (
         <View style={styles.play}>
-          <Icon name="play" size={12} color={colors.textMuted} />
+          <Icon name="play" size={13} color={colors.text} />
         </View>
       ) : (
         <Icon name="chevron" size={13} color={colors.textFaint} />
@@ -258,7 +270,10 @@ function ItemRow({
 }
 
 const styles = StyleSheet.create({
-  action: { marginTop: space.sm },
+  heroTitle: { fontSize: 30, lineHeight: 33, letterSpacing: -0.9, marginTop: 8 },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 12 },
+  metaItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  metaText: { fontSize: 14 },
   choices: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
   dimmed: { opacity: 0.5 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingHorizontal: space.lg },
@@ -267,9 +282,9 @@ const styles = StyleSheet.create({
   tabular: { fontVariant: ['tabular-nums'] },
   pressed: { backgroundColor: colors.surfacePressed },
   play: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: colors.surface2,
     alignItems: 'center',
     justifyContent: 'center',

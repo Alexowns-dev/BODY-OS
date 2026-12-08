@@ -15,6 +15,7 @@ import { haptic } from '@/lib/haptics';
 import { useKeyboardInset } from '@/lib/keyboard';
 import { closeModal } from '@/lib/navigation';
 import { useLoad } from '@/lib/use-load';
+import { fontFamily } from '@/theme/fonts';
 import { areas, colors, metricColors, radius, space } from '@/theme/tokens';
 
 const COACH = areas.coach;
@@ -228,6 +229,7 @@ const styles = StyleSheet.create({
   },
   noteLabel: { paddingHorizontal: space.lg, letterSpacing: 0.6 },
   note: {
+    fontFamily: fontFamily('body'),
     color: colors.text,
     fontSize: 16,
     lineHeight: 21,

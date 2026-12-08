@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useNavigation } from 'expo-router';
-import { useCallback, useEffect, type ReactNode } from 'react';
+import { Children, isValidElement, useCallback, useEffect, type ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
@@ -21,6 +21,7 @@ import { useResolveColor } from '@/theme/use-color';
 
 import { IconButton } from './Button';
 import { Icon } from './Icon';
+import { Rise } from './motion';
 import { PressableScale } from './PressableScale';
 import { Text } from './Text';
 
@@ -38,6 +39,8 @@ type Props = {
   /** Titel und Datumszeile antippbar (z. B. Tagesübersicht im Essen-Tab) – mit kleinem Pfeil an der Datumszeile. */
   onTitlePress?: () => void;
   titlePressLabel?: string;
+  /** Kacheln gestaffelt einblenden (Standard). „Heute“ macht das selbst. */
+  stagger?: boolean;
 };
 
 const COMPACT_HEADER = 44;
@@ -51,7 +54,17 @@ const GLOW_BLEED = 300;
  * Beim Scrollen blendet eine kompakte Kopfzeile ein, damit Inhalt nie unter Uhrzeit
  * und Akku-Symbol der Statusleiste rutscht.
  */
-export function Screen({ title, area, eyebrow, children, showSettings, scrollEnabled = true, onTitlePress, titlePressLabel }: Props) {
+export function Screen({
+  title,
+  area,
+  eyebrow,
+  children,
+  showSettings,
+  scrollEnabled = true,
+  onTitlePress,
+  titlePressLabel,
+  stagger = true,
+}: Props) {
   const insets = useSafeAreaInsets();
   const tint = areas[area];
   const r = useResolveColor();
@@ -160,7 +173,7 @@ export function Screen({ title, area, eyebrow, children, showSettings, scrollEna
               {/* Die Zeile ist immer da (notfalls leer): so stehen Titel und Coach-Knopf auf jedem Tab
                   exakt gleich hoch und nichts springt beim schnellen Wechseln. */}
               <View style={styles.eyebrow}>
-                <Text variant="caption" style={{ color: tint.color }} numberOfLines={1}>
+                <Text variant="caption" style={{ color: tint.color, fontWeight: '600' }} numberOfLines={1}>
                   {eyebrow ?? ' '}
                 </Text>
                 {onTitlePress ? <Icon name="down" size={11} color={tint.color} /> : null}
@@ -174,7 +187,19 @@ export function Screen({ title, area, eyebrow, children, showSettings, scrollEna
               <IconButton icon="coach" label="Coach öffnen" area="coach" onPress={() => router.push('/coach')} />
             </View>
           </View>
-          <View style={styles.body}>{children}</View>
+          <View style={styles.body}>
+            {stagger
+              ? Children.toArray(children).map((child, i) =>
+                  isValidElement(child) ? (
+                    <Rise key={child.key ?? i} i={i}>
+                      {child}
+                    </Rise>
+                  ) : (
+                    child
+                  ),
+                )
+              : children}
+          </View>
         </Animated.ScrollView>
 
         <Animated.View
@@ -249,8 +274,9 @@ const styles = StyleSheet.create({
     right: 0,
     height: GLOW_BLEED + GLOW_HEIGHT,
   },
+  // 18 pt seitlich wie in der Referenz – etwas mehr Luft als der Standard-Abstand.
   content: {
-    paddingHorizontal: space.lg,
+    paddingHorizontal: 18,
   },
   header: {
     flexDirection: 'row',

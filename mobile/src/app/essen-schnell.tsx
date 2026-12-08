@@ -13,6 +13,7 @@ import { coachReady, useCoachAi } from '@/features/coach-ai';
 import { dayParam } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { closeAllModals } from '@/lib/navigation';
+import { fontFamily } from '@/theme/fonts';
 import { areas, colors, radius, space, touch } from '@/theme/tokens';
 
 const FOOD = areas.food;
@@ -275,5 +276,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.field,
     paddingHorizontal: space.md,
   },
-  input: { flex: 1, minWidth: 0, height: touch.min + 4, color: colors.text, fontSize: 17, fontWeight: '600' },
+  input: { flex: 1, minWidth: 0, height: touch.min + 4, color: colors.text, fontSize: 17, fontFamily: fontFamily('body', '600'), fontWeight: 'normal' },
 });

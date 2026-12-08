@@ -6,6 +6,7 @@ import type { Tracking } from '@/domain/exercise-catalog';
 import { formatKg, parseDecimal, parseIntSafe, type Suggestion } from '@/domain/training';
 import type { SetPatch, WorkoutSet } from '@/db/workouts';
 import { haptic } from '@/lib/haptics';
+import { fontFamily } from '@/theme/fonts';
 import { colors, radius, space } from '@/theme/tokens';
 
 type Props = {
@@ -262,7 +263,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface2,
     color: colors.text,
     fontSize: 18,
-    fontWeight: '600',
+    fontFamily: fontFamily('display', '600'), fontWeight: 'normal',
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
     borderWidth: 1,

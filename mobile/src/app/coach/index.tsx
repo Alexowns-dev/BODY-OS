@@ -1,11 +1,11 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import Animated, { FadeIn, FadeInDown, useAnimatedStyle, ZoomIn, ZoomOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CoachOrb, ThinkingDots } from '@/components/coach/CoachOrb';
-import { Button, Card, Group, Icon, IconButton, PressableScale, Segmented, Sheet, Text, type IconName } from '@/components/ui';
+import { Button, Card, CardSurface, Group, Icon, IconButton, PressableScale, Segmented, Sheet, Text, type IconName } from '@/components/ui';
 import { useDb } from '@/db';
 import { latestConversation } from '@/db/coach';
 import { budget, formatCents, formatUsd, modelLabel, type ChatMessage, type FoodLogDraft } from '@/domain/coach-ai';
@@ -47,6 +47,7 @@ import { haptic } from '@/lib/haptics';
 import { useKeyboardInset } from '@/lib/keyboard';
 import { closeModal } from '@/lib/navigation';
 import { useLoad } from '@/lib/use-load';
+import { bodyFont, fontFamily } from '@/theme/fonts';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
 const COACH = areas.coach;
@@ -96,6 +97,9 @@ export default function CoachScreen() {
   const action: 'mic' | 'stop' | 'send' = dictation.listening ? 'stop' : draft.trim() ? 'send' : 'mic';
   const ready = coachReady(s);
   const b = budget(usage, s.limitUsd);
+  // Aus der Coach-Kachel auf „Heute“: „Essen eintragen“ füllt das Feld vor, „Training planen“ fragt direkt.
+  const { start } = useLocalSearchParams<{ start?: string }>();
+  const started = useRef(false);
 
   const restBottom = Math.max(insets.bottom, space.md);
   const keyboard = useKeyboardInset(() => scroll.current?.scrollToEnd({ animated: true }));
@@ -150,6 +154,21 @@ export default function CoachScreen() {
     setDraft(st.prefill ?? '');
     input.current?.focus();
   }
+
+  useEffect(() => {
+    if (started.current || !ready || (start !== 'food' && start !== 'training')) return;
+    started.current = true;
+    // Kurz warten, bis das Öffnen (leere Seite) durch ist – sonst würde es die Frage gleich wieder wegräumen.
+    const timer = setTimeout(() => {
+      const st = STARTERS[start === 'food' ? 0 : 3];
+      if (st.send) void sendToCoach(db, st.send);
+      else {
+        setDraft(st.prefill ?? '');
+        input.current?.focus();
+      }
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [start, ready, db]);
 
   const openSettings = () => router.push('/coach/einstellungen');
   const checkinDue = !!(
@@ -218,8 +237,9 @@ export default function CoachScreen() {
                       haptic.select();
                       void resumeConversation(db, resume.id, resume.kind, resume.title);
                     }}
-                    style={styles.resume}
-                    pressedStyle={{ backgroundColor: colors.glassPressed }}>
+                    scaleTo={0.975}
+                    style={styles.resume}>
+                    <CardSurface />
                     <View style={styles.resumeIcon}>
                       <Icon name="history" size={15} color={COACH.color} />
                     </View>
@@ -240,8 +260,9 @@ export default function CoachScreen() {
                       key={st.label}
                       accessibilityRole="button"
                       onPress={() => starter(st)}
-                      style={styles.tile}
-                      pressedStyle={{ backgroundColor: colors.glassPressed }}>
+                      scaleTo={0.975}
+                      style={styles.tile}>
+                      <CardSurface />
                       <Icon name={st.icon} size={17} color={st.color} />
                       <Text variant="callout" style={styles.tileText} numberOfLines={2}>
                         {st.label}
@@ -818,11 +839,13 @@ function SetupCard({ enabled, onSetup }: { enabled: boolean; onSetup: () => void
 }
 
 const glass = {
-  backgroundColor: colors.glass,
-  borderWidth: StyleSheet.hairlineWidth,
-  borderColor: colors.glassBorder,
-  borderTopColor: colors.glassEdge,
+  backgroundColor: colors.cardBottom,
+  borderWidth: 1,
+  borderColor: colors.cardBorder,
 } as const;
+
+/** Kachel-Fläche kommt von <CardSurface /> (Verlauf und Rand). */
+const surface = { backgroundColor: colors.cardBottom } as const;
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
@@ -837,7 +860,14 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xl, gap: space.lg },
   section: { gap: 2, marginTop: space.sm, marginBottom: -space.xs },
   hero: { alignItems: 'center', gap: space.md, paddingTop: space.md, paddingBottom: space.sm },
-  heroText: { fontSize: 18, lineHeight: 26, fontWeight: '500', color: colors.text, paddingHorizontal: space.lg },
+  heroText: {
+    fontSize: 20,
+    lineHeight: 26,
+    letterSpacing: -0.3,
+    fontFamily: fontFamily('display', '700'),
+    color: colors.text,
+    paddingHorizontal: space.md,
+  },
   ask: { gap: space.md },
   resume: {
     flexDirection: 'row',
@@ -847,9 +877,9 @@ const styles = StyleSheet.create({
     paddingVertical: space.md,
     borderRadius: radius.card,
     borderCurve: 'continuous',
-    ...glass,
+    ...surface,
   },
-  resumeIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: COACH.soft, alignItems: 'center', justifyContent: 'center' },
+  resumeIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: COACH.soft, alignItems: 'center', justifyContent: 'center' },
   resumeText: { flex: 1, gap: 1 },
   checkinActions: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
   agRow: { paddingHorizontal: space.md, paddingVertical: space.md },
@@ -867,9 +897,9 @@ const styles = StyleSheet.create({
     padding: space.md,
     borderRadius: radius.card,
     borderCurve: 'continuous',
-    ...glass,
+    ...surface,
   },
-  tileText: { lineHeight: 19 },
+  tileText: { lineHeight: 19, fontWeight: '600' },
   userRow: { alignItems: 'flex-end', paddingLeft: space.xxl },
   userBubble: {
     paddingHorizontal: space.md,
@@ -927,7 +957,7 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     ...glass,
   },
-  input: { flex: 1, color: colors.text, fontSize: 16, lineHeight: 21, maxHeight: 110, paddingTop: 7, paddingBottom: 7 },
+  input: { ...bodyFont(), flex: 1, color: colors.text, fontSize: 16, lineHeight: 21, maxHeight: 110, paddingTop: 7, paddingBottom: 7 },
   mic: {
     width: 34,
     height: 34,

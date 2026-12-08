@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { haptic } from '@/lib/haptics';
 import { areas, colors, radius, space, type Area } from '@/theme/tokens';
 
+import { CardSurface } from './Card';
 import { CoachMark } from './CoachMark';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
@@ -42,7 +43,7 @@ export function Group({
                 haptic.select();
                 action.onPress();
               }}>
-              <Text variant="callout" tone="accent">
+              <Text variant="callout" style={styles.action}>
                 {action.label}
               </Text>
             </Pressable>
@@ -50,6 +51,7 @@ export function Group({
         </View>
       ) : null}
       <View style={styles.groupBox}>
+        <CardSurface />
         {items.map((child, i) => (
           <View key={i}>
             {i > 0 ? <View style={[styles.separator, { marginLeft: inset }]} /> : null}
@@ -109,18 +111,16 @@ export function Row({
 
 const styles = StyleSheet.create({
   group: { gap: space.sm },
-  groupHead: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginHorizontal: space.md },
+  groupHead: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginHorizontal: space.xs, marginTop: 6 },
+  action: { fontWeight: '600', color: colors.text },
   groupBox: {
-    backgroundColor: colors.glass,
-    borderRadius: radius.card - 4,
+    backgroundColor: colors.cardBottom,
+    borderRadius: radius.card,
     borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassEdge,
     overflow: 'hidden',
   },
   groupFooter: { marginHorizontal: space.md },
-  separator: { height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingHorizontal: space.md },
-  rowIcon: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  separator: { height: 1, backgroundColor: colors.separator },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 58, paddingHorizontal: space.lg },
+  rowIcon: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
 });

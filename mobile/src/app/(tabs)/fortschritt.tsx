@@ -1,10 +1,24 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { LineChart } from '@/components/charts/LineChart';
-import { Card, Group, Icon, PressableScale, Row, Screen, Segmented, SkeletonList, Text } from '@/components/ui';
+import { Sparkline } from '@/components/charts/Sparkline';
+import {
+  Card,
+  EmptyState,
+  Group,
+  Icon,
+  PressableScale,
+  Row,
+  Screen,
+  Segmented,
+  SkeletonList,
+  Text,
+  useCountUp,
+} from '@/components/ui';
 import { useDb } from '@/db';
 import { healthDays } from '@/db/health';
 import { getProfile } from '@/db/profile';
@@ -39,6 +53,8 @@ const BLUE = areas.progress.color;
 const DAY_MS = 86_400_000;
 /** So viele Übungen zeigt „Kraft“ zuerst – der Rest auf Wunsch. */
 const STRENGTH_SHOWN = 4;
+/** Die kleine Linie oben zeigt den Trend der letzten Wochen – so viele Messtage höchstens. */
+const SPARK_DAYS = 30;
 const CHART_KEY = 'bodyos-progress-chart-open';
 const dayLabel = (t: number) => formatDayCompact(fromDayKey(new Date(t).toISOString().slice(0, 10)));
 
@@ -76,7 +92,7 @@ export default function ProgressScreen() {
     <Screen title="Fortschritt" area="progress">
       {!data ? <SkeletonList heights={[150, 330, 150]} /> : null}
 
-      {data ? <WeightHero stats={stats} /> : null}
+      {data ? <WeightHero stats={stats} daily={daily} /> : null}
 
       {stats ? (
         <TrendCard daily={daily} stats={stats} goal={goal} height={height} range={range} onRange={setRange} today={today} />
@@ -103,8 +119,8 @@ export default function ProgressScreen() {
   );
 }
 
-/** Oben mittig: Trendgewicht, Tempo und der Knopf zum Eintragen – ohne Rahmen, wie die Ringe auf „Heute“. */
-function WeightHero({ stats }: { stats: Stats | null }) {
+/** Oben mittig: Trendgewicht, Verlaufslinie und der Knopf zum Eintragen – ohne Rahmen, wie die Ringe auf „Heute“. */
+function WeightHero({ stats, daily }: { stats: Stats | null; daily: Daily }) {
   if (!stats) {
     return (
       <View style={styles.hero}>
@@ -122,31 +138,64 @@ function WeightHero({ stats }: { stats: Stats | null }) {
       </View>
     );
   }
+  return <WeightHeroValue stats={stats} daily={daily} />;
+}
+
+function WeightHeroValue({ stats, daily }: { stats: Stats; daily: Daily }) {
+  const shown = useCountUp(stats.trendKg);
   const pace = ratePace(stats.perWeekPct);
+  const spark = smoothTrend(daily).slice(-SPARK_DAYS);
+  // Ein Hinweis zum Tempo nur, wenn er etwas Wichtiges sagt – sonst steht hier ruhig das Datum.
+  const note =
+    pace?.tone === 'warn' ? pace.label : `Zuletzt gewogen ${formatDayCompact(fromDayKey(stats.latest.day))}`;
   return (
     <View style={styles.hero}>
+      <HeroGlow />
       <Text variant="overline" style={{ color: BLUE }}>
         Trendgewicht
       </Text>
-      <View style={styles.heroValue}>
+      <View style={styles.heroValue} accessible accessibilityLabel={`Trendgewicht ${formatWeight(stats.trendKg)} Kilogramm`}>
         <Text variant="metric" style={styles.heroNumber}>
-          {formatWeight(stats.trendKg)}
+          {formatWeight(shown)}
         </Text>
-        <Text variant="title" tone="muted">
+        <Text variant="title" tone="muted" style={styles.heroUnit}>
           kg
         </Text>
       </View>
       {stats.perWeekKg !== null ? (
         <View style={[styles.pacePill, { backgroundColor: areas.progress.soft }]}>
-          <Text variant="callout" style={{ color: BLUE, fontWeight: '600' }}>
+          <Text variant="caption" style={{ color: BLUE, fontWeight: '600' }}>
             {formatSigned(stats.perWeekKg)} kg pro Woche
           </Text>
         </View>
       ) : null}
+      {spark.length >= 2 ? (
+        <View style={styles.heroSpark}>
+          <Sparkline values={spark} color={BLUE} height={54} minSpan={2} />
+        </View>
+      ) : null}
       <Text variant="caption" tone="muted" align="center" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.heroText}>
-        {pace ? pace.label : `Zuletzt gewogen ${formatDayCompact(fromDayKey(stats.latest.day))}`}
+        {note}
       </Text>
       <AddWeightButton />
+    </View>
+  );
+}
+
+/** Weicher blauer Schein hinter der großen Zahl. */
+function HeroGlow() {
+  const id = `glow-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  return (
+    <View style={styles.glow} pointerEvents="none">
+      <Svg width="100%" height="100%">
+        <Defs>
+          <RadialGradient id={id} cx="50%" cy="50%" rx="50%" ry="50%">
+            <Stop offset="0" stopColor={BLUE} stopOpacity={0.2} />
+            <Stop offset="1" stopColor={BLUE} stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill={`url(#${id})`} />
+      </Svg>
     </View>
   );
 }
@@ -204,7 +253,7 @@ function TrendCard({
   };
 
   return (
-    <Card>
+    <Card area="progress">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={open ? 'Verlauf zuklappen' : 'Verlauf aufklappen'}
@@ -213,9 +262,9 @@ function TrendCard({
         hitSlop={8}
         style={styles.chartHeader}>
         <View style={[styles.chartBadge, { backgroundColor: areas.progress.soft }]}>
-          <Icon name="progress" size={13} color={BLUE} />
+          <Icon name="progress" size={15} color={BLUE} />
         </View>
-        <Text variant="overline" style={{ color: BLUE, flex: 1 }}>
+        <Text variant="overline" style={styles.chartLabel}>
           Verlauf
         </Text>
         <Icon name={open ? 'up' : 'down'} size={14} color={colors.textFaint} />
@@ -263,9 +312,7 @@ function TrendCard({
           value={enough ? `${formatSigned(stats.totalChangeKg)} kg` : '–'}
           hint={enough ? `ab ${formatDayCompact(fromDayKey(stats.first.day))}` : 'ab 2. Messung'}
         />
-        <View style={styles.statDivider} />
         <GoalTile trendKg={stats.trendKg} goal={goal} perWeekKg={stats.perWeekKg} today={today} />
-        <View style={styles.statDivider} />
         <Stat
           label="BMI"
           value={height ? formatWeight(bmi(stats.trendKg, height)) : '–'}
@@ -324,11 +371,11 @@ function Stat({
         haptic.select();
         onPress?.();
       }}
-      style={({ pressed }) => [styles.stat, pressed && { opacity: 0.6 }]}>
+      style={({ pressed }) => [styles.stat, pressed && styles.statPressed]}>
       <Text variant="caption" tone="muted" numberOfLines={1}>
         {label}
       </Text>
-      <Text variant="headline" numberOfLines={1} style={accent ? { color: BLUE } : undefined}>
+      <Text variant="metricSmall" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.statValue, accent && { color: BLUE }]}>
         {value}
       </Text>
       <Text variant="caption" tone="faint" numberOfLines={1}>
@@ -344,10 +391,12 @@ function StrengthGroup({ items }: { items: StrengthSummary[] }) {
   if (items.length === 0) {
     return (
       <Group title="Kraft">
-        <View style={styles.emptyRow}>
-          <Text variant="callout" tone="muted">
-            Nach deinen ersten Trainings steht hier je Übung, wie viel du etwa schaffst und wie es sich entwickelt.
-          </Text>
+        <View style={styles.emptyBox}>
+          <EmptyState
+            icon="training"
+            area="training"
+            message="Nach deinen ersten Trainings steht hier je Übung, wie viel du etwa schaffst und wie es sich entwickelt."
+          />
         </View>
       </Group>
     );
@@ -406,11 +455,7 @@ function StrengthRow({ s }: { s: StrengthSummary }) {
           {formatKg(Math.round(s.lastE1rm))} kg
         </Text>
         {s.sessions > 1 ? (
-          <View style={[styles.changePill, { backgroundColor: pct > 0 ? colors.accentSoft : colors.surface2 }]}>
-            <Text variant="caption" style={{ color: pct > 0 ? colors.accent : colors.textMuted, fontWeight: '600' }}>
-              {pct === 0 ? '± 0 %' : `${pct > 0 ? '+' : '−'}${Math.abs(pct)} %`}
-            </Text>
-          </View>
+          <ChangePill pct={pct} />
         ) : (
           <Text variant="caption" tone="faint">
             Start
@@ -419,6 +464,18 @@ function StrengthRow({ s }: { s: StrengthSummary }) {
       </View>
       <Icon name="chevron" size={13} color={colors.textFaint} />
     </Pressable>
+  );
+}
+
+/** Veränderung in Prozent: grün, wenn mehr – sonst neutral grau, ohne Wertung. */
+function ChangePill({ pct }: { pct: number }) {
+  const up = pct > 0;
+  return (
+    <View style={[styles.changePill, { backgroundColor: up ? colors.accentSoft : colors.surface2 }]}>
+      <Text variant="caption" style={[styles.tabular, { color: up ? colors.accent : colors.textMuted, fontWeight: '600' }]}>
+        {pct === 0 ? '± 0 %' : `${up ? '+' : '−'}${Math.abs(pct)} %`}
+      </Text>
+    </View>
   );
 }
 
@@ -474,9 +531,9 @@ function HealthGroup({ days, today }: { days: HealthDayValues[]; today: string }
   const weekFrom = addDays(today, -6);
   const w = healthAverages(days.filter((d) => d.day >= weekFrom));
   const b = healthAverages(days.filter((d) => d.day < weekFrom));
-  const rows: { key: keyof HealthAverages; label: string; fmt: (n: number) => string }[] = [
+  const rows: { key: keyof HealthAverages; label: string; fmt: (n: number) => string; change?: boolean }[] = [
     { key: 'sleepMin', label: 'Schlaf', fmt: (n) => `${formatSleep(n)} h` },
-    { key: 'steps', label: 'Schritte', fmt: (n) => Math.round(n).toLocaleString('de-DE') },
+    { key: 'steps', label: 'Schritte', fmt: (n) => Math.round(n).toLocaleString('de-DE'), change: true },
     { key: 'restingHr', label: 'Ruhepuls', fmt: (n) => `${Math.round(n)} /min` },
     { key: 'hrvMs', label: 'HRV', fmt: (n) => `${Math.round(n)} ms` },
   ];
@@ -492,6 +549,7 @@ function HealthGroup({ days, today }: { days: HealthDayValues[]; today: string }
             <Text variant="body" style={{ flex: 1 }}>
               {r.label}
             </Text>
+            {r.change && before ? <ChangePill pct={Math.round(((now - before) / before) * 100)} /> : null}
             {before != null ? (
               <Text variant="caption" tone="faint" style={styles.tabular}>
                 davor {r.fmt(before)}
@@ -508,7 +566,10 @@ function HealthGroup({ days, today }: { days: HealthDayValues[]; today: string }
 }
 
 const styles = StyleSheet.create({
-  hero: { alignItems: 'center', gap: space.xs, paddingTop: space.xs, paddingBottom: space.sm },
+  hero: { alignItems: 'center', gap: space.xs, paddingTop: space.sm, paddingBottom: space.sm },
+  glow: { position: 'absolute', top: -30, alignSelf: 'center', width: 300, height: 190 },
+  heroSpark: { width: '100%', maxWidth: 300, marginTop: space.sm },
+  heroUnit: { fontSize: 22 },
   heroBadge: {
     width: 48,
     height: 48,
@@ -518,42 +579,49 @@ const styles = StyleSheet.create({
     marginBottom: space.xs,
   },
   heroValue: { flexDirection: 'row', alignItems: 'baseline', gap: space.xs },
-  heroNumber: { fontSize: 52, lineHeight: 60 },
+  heroNumber: { fontSize: 60, lineHeight: 66, letterSpacing: -2 },
   heroText: { maxWidth: 320 },
   addButton: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'center',
     gap: 6,
-    height: 40,
-    paddingHorizontal: 18,
+    height: 42,
+    paddingHorizontal: 20,
     marginTop: space.sm,
     borderRadius: radius.pill,
     borderCurve: 'continuous',
     backgroundColor: colors.accentSoft,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(63, 214, 138, 0.4)',
+    borderColor: 'rgba(94, 224, 160, 0.35)',
   },
-  pacePill: { paddingHorizontal: space.md, paddingVertical: 3, borderRadius: radius.pill, marginTop: 2 },
-  changePill: { paddingHorizontal: 7, paddingVertical: 1, borderRadius: radius.pill },
-  addButtonPressed: { backgroundColor: 'rgba(63, 214, 138, 0.22)' },
+  pacePill: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: radius.pill },
+  changePill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill },
+  addButtonPressed: { backgroundColor: 'rgba(94, 224, 160, 0.24)' },
   addLabel: { color: colors.accent, fontWeight: '600' },
-  chartHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  chartBadge: { width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  chartHeader: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  chartBadge: { width: 24, height: 24, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  chartLabel: { color: BLUE, flex: 1, fontSize: 11, letterSpacing: 1.1 },
   chartEmpty: { paddingVertical: space.xl },
-  stats: { flexDirection: 'row', marginTop: space.xs },
-  statsOpen: {
-    marginTop: space.sm,
-    paddingTop: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth * 2,
-    borderTopColor: colors.separator,
+  stats: { flexDirection: 'row', gap: 8, marginTop: space.sm },
+  statsOpen: { marginTop: space.md },
+  // Drei kleine Flächen: Beschriftung, Wert, Hinweis – mittig.
+  stat: {
+    flex: 1,
+    gap: 3,
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+    borderRadius: 16,
+    borderCurve: 'continuous',
+    backgroundColor: 'rgba(255, 255, 255, 0.035)',
   },
-  // Mittig: Wert, Beschriftung und Hinweis stehen ruhig unter- und zwischen den Trennlinien.
-  stat: { flex: 1, gap: 2, alignItems: 'center', paddingHorizontal: space.xs },
-  statDivider: { width: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator, marginHorizontal: space.xs },
+  statPressed: { backgroundColor: 'rgba(255, 255, 255, 0.07)' },
+  statValue: { fontSize: 18, lineHeight: 23 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 50, paddingHorizontal: space.lg },
   rowTall: { minHeight: 58, paddingVertical: space.sm },
   emptyRow: { paddingHorizontal: space.lg, paddingVertical: space.md },
+  emptyBox: { padding: space.lg },
   pressed: { backgroundColor: colors.surfacePressed },
   value: { minWidth: 84, textAlign: 'right' },
   tabular: { fontVariant: ['tabular-nums'] },
