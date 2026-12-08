@@ -342,28 +342,35 @@ function MealCard({
   const sum = sumNutrients(entries);
   return (
     <Animated.View layout={layout} style={styles.meal}>
-      {/* Kopfzeile als eigenes, leicht helleres Band – so heben sich Mahlzeit und Gerichte klar voneinander ab. */}
-      <View style={styles.mealBand}>
       <View style={styles.mealHeader}>
         <View style={styles.mealIcon}>
           <Icon name={meal} size={15} color={FOOD.color} />
         </View>
-        <View style={{ flex: 1, gap: 1 }}>
+        <View style={styles.mealText}>
           {/* Einzeilig: auf schmalen iPhones wird der Titel etwas kleiner statt mitten im Wort umzubrechen. */}
           <Text variant="headline" style={styles.mealTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
             {label}
           </Text>
-          {entries.length === 0 ? (
+          {/* Eine ruhige Zeile in einer Schrift: kcal, dann die Makros mit Kürzeln in den Ringfarben. */}
+          {entries.length ? (
+            <Text
+              variant="caption"
+              style={styles.mealSum}
+              numberOfLines={1}
+              accessibilityLabel={`${formatKcal(sum.kcal)} kcal, ${formatGram(Math.round(sum.proteinG))} Gramm Protein, ${formatGram(Math.round(sum.carbsG))} Gramm Kohlenhydrate, ${formatGram(Math.round(sum.fatG))} Gramm Fett`}>
+              <Text variant="caption" style={styles.mealKcal}>
+                {formatKcal(sum.kcal)} kcal
+              </Text>
+              <MealMacro value={sum.proteinG} label="P" color={RING_COLOR.protein} />
+              <MealMacro value={sum.carbsG} label="KH" color={RING_COLOR.carbs} />
+              <MealMacro value={sum.fatG} label="F" color={RING_COLOR.fat} />
+            </Text>
+          ) : (
             <Text variant="caption" tone="faint">
               Noch nichts eingetragen
             </Text>
-          ) : null}
+          )}
         </View>
-        {entries.length ? (
-          <Text variant="callout" style={styles.mealKcal}>
-            {formatKcal(sum.kcal)} kcal
-          </Text>
-        ) : null}
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={`${label} hinzufügen`}
@@ -376,19 +383,6 @@ function MealCard({
           style={styles.add}>
           <Icon name="plus" size={17} color={FOOD.color} />
         </PressableScale>
-      </View>
-      {/* Summe der Mahlzeit: Makros als ruhige Zeile unter dem Titel – Zahl hell, Einheit leise. */}
-      {entries.length ? (
-        <View
-          style={styles.mealMacros}
-          accessible
-          accessibilityLabel={`${label}: ${formatGram(sum.proteinG)} Gramm Protein, ${formatGram(sum.carbsG)} Gramm Kohlenhydrate, ${formatGram(sum.fatG)} Gramm Fett`}>
-          {/* Gleiche Farben wie die Ringe auf „Heute“. */}
-          <MealMacro value={sum.proteinG} label="Protein" color={RING_COLOR.protein} />
-          <MealMacro value={sum.carbsG} label="KH" color={RING_COLOR.carbs} />
-          <MealMacro value={sum.fatG} label="Fett" color={RING_COLOR.fat} />
-        </View>
-      ) : null}
       </View>
 
       {/* Leichte Trennung zwischen Mahlzeit und Gerichten. */}
@@ -404,18 +398,15 @@ function MealCard({
   );
 }
 
-/** Eine Makro-Angabe im Mahlzeiten-Kopf: kleiner Farbpunkt, Zahl, Einheit. */
+/** Eine Makro-Angabe in der Summenzeile: Zahl hell, Kürzel in der Ringfarbe (P = Protein, KH, F = Fett). */
 function MealMacro({ value, label, color }: { value: number; label: string; color: string }) {
   return (
-    <View style={styles.mealMacro}>
-      <View style={[styles.macroDot, { backgroundColor: color }]} />
-      <Text variant="caption" style={styles.macroValue}>
-        {formatGram(Math.round(value))}
-        <Text variant="caption" tone="faint">
-          {` g ${label}`}
-        </Text>
+    <Text variant="caption" style={styles.macroValue}>
+      {` ${formatGram(Math.round(value))} `}
+      <Text variant="caption" style={{ color, fontWeight: '700' }}>
+        {label}
       </Text>
-    </View>
+    </Text>
   );
 }
 
@@ -642,7 +633,6 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     overflow: 'hidden',
   },
-  mealBand: { backgroundColor: 'rgba(255, 255, 255, 0.035)' },
   mealHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -650,19 +640,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
   },
-  // Bündig unter dem Titel, rückt nah an die Kopfzeile heran.
-  mealMacros: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    columnGap: space.md,
-    rowGap: 2,
-    paddingLeft: space.lg + MEAL_ICON + space.md,
-    paddingRight: space.lg,
-    marginTop: -space.sm,
-    paddingBottom: space.md,
-  },
-  mealMacro: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  macroDot: { width: 6, height: 6, borderRadius: 3 },
+  mealText: { flex: 1, gap: 2 },
+  mealSum: { fontVariant: ['tabular-nums'] },
   macroValue: { color: colors.textMuted, fontWeight: '600', fontVariant: ['tabular-nums'] },
   mealIcon: {
     width: MEAL_ICON,
@@ -674,7 +653,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   mealTitle: { fontSize: 18, fontWeight: '700', letterSpacing: 0.1 },
-  mealKcal: { color: colors.textMuted, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  mealKcal: { color: colors.text, fontWeight: '600', fontVariant: ['tabular-nums'] },
   mealDivider: { height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator },
   // Linien laufen durchgehend von Rand zu Rand; nur der Text der Gerichte steht bündig unter dem Titel.
   entryDivider: { height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.separator },
@@ -693,7 +672,9 @@ const styles = StyleSheet.create({
     minHeight: 54,
     paddingLeft: ENTRY_INSET,
     paddingRight: space.lg,
-    paddingVertical: space.sm,
+    // Optisch ausgeglichen: Unterlängen der Unterzeile wirken wie zusätzlicher Raum unten.
+    paddingTop: space.sm + 2,
+    paddingBottom: space.sm - 1,
   },
   entryKcal: { fontVariant: ['tabular-nums'], minWidth: 40, textAlign: 'right' },
   deleteAction: { width: DELETE_WIDTH, height: '100%' },

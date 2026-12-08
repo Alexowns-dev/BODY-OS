@@ -26,11 +26,12 @@ import {
 } from '@/db/coach';
 import { addEstimatedEntry, addFoodEntry, firstFoodDay, listEntries, nutritionByDay, saveCoachFood, searchFoods } from '@/db/food';
 import { healthDays } from '@/db/health';
-import { getPlan } from '@/db/plan';
+import { searchExercises } from '@/db/exercises';
+import { getPlan, getPlanDraft, savePlan } from '@/db/plan';
 import { supplementDays } from '@/db/supplements';
 import { updateProfile } from '@/db/profile';
 import { listWeights, toDaily } from '@/db/weights';
-import { firstWorkoutAt, strengthOverview, workoutDays } from '@/db/workouts';
+import { firstWorkoutAt, strengthOverview, workoutDays, workSetsByExercise } from '@/db/workouts';
 import {
   addUsage,
   AI_ERROR_TEXT,
@@ -99,12 +100,26 @@ import {
   type AkteSection,
   type Checkin,
 } from '@/domain/coach-memory';
+import {
+  CHANGE_TOOL,
+  applySwap,
+  asksForChange,
+  changeRulesText,
+  cooldownLeft,
+  nextAllowedDay,
+  parseProteinChange,
+  parseSwap,
+  type ChangeDraft,
+  type ChangeKind,
+  type ChangeLog,
+} from '@/domain/coach-change';
 import { healthSummaryText } from '@/domain/health';
+import { setsPerGroup, volumeText } from '@/domain/muscle-volume';
 import { LABEL_PROMPT, LABEL_SYSTEM, LABEL_TOOL, LABEL_TOOL_NAME, parseLabelReading, type LabelReading } from '@/domain/label-reading';
-import { ACTIVITY_LEVELS, computeTargets, formatGram, formatKcal, sumNutrients, type Meal, type Per100 } from '@/domain/nutrition';
+import { ACTIVITY_LEVELS, computeTargets, formatGram, formatKcal, proteinReferenceKg, sumNutrients, type Meal, type Per100 } from '@/domain/nutrition';
 import { addDays, weightStats } from '@/domain/weight';
 import { deleteApiKey, getApiKey, setApiKey } from '@/lib/api-key';
-import { formatTime, toDayKey } from '@/lib/date';
+import { formatTime, fromDayKey, toDayKey } from '@/lib/date';
 import { newId, nowIso } from '@/lib/id';
 import { kv } from '@/lib/kv';
 
@@ -434,7 +449,7 @@ export async function testConnection(key?: string): Promise<{ ok: true } | { ok:
 
 export async function loadCoachSnapshot(db: Db, now = new Date()): Promise<CoachSnapshot> {
   const today = toDayKey(now);
-  const [t, entries, week, weights, days, plan, strength, firstWorkout, firstFood] = await Promise.all([
+  const [t, entries, week, weights, days, plan, strength, firstWorkout, firstFood, workSets] = await Promise.all([
     loadTargets(db),
     listEntries(db, today),
     nutritionByDay(db, addDays(today, -7), today),
@@ -444,6 +459,7 @@ export async function loadCoachSnapshot(db: Db, now = new Date()): Promise<Coach
     strengthOverview(db),
     firstWorkoutAt(db),
     firstFoodDay(db),
+    workSetsByExercise(db, fromDayKey(addDays(today, -6)).toISOString()),
   ]);
   const p = t.profile;
   const w = weightStats(toDaily(weights));
@@ -475,6 +491,8 @@ export async function loadCoachSnapshot(db: Db, now = new Date()): Promise<Coach
       lastDays: trainingDays,
       plan: plan?.name ?? null,
       next: plan?.next.name ?? null,
+      sessions: plan?.sessions.map((x) => ({ name: x.name, exercises: x.exerciseNames })),
+      volume: volumeText(setsPerGroup(workSets)),
       lifts: strength.slice(0, 5).map((s) => ({
         name: s.name,
         firstE1rm: s.firstE1rm,
@@ -799,7 +817,12 @@ async function askCoach(db: Db, question: string, opts: { kind?: 'chat' | 'check
       cache_control: { type: 'ephemeral' },
     },
   ];
-  const tools = [FOOD_TOOL, AKTE_TOOL, AGREEMENT_TOOL, ...lookupTools(s.share)];
+  // Änderungen nur mit Freigabe der betroffenen Daten: Protein braucht Essen, ein Tausch braucht Training.
+  const asked = asksForChange(text);
+  const changeLog = readChangeLog();
+  const canChange = s.share.food || s.share.training;
+  const tools = [FOOD_TOOL, AKTE_TOOL, AGREEMENT_TOOL, ...(canChange ? [CHANGE_TOOL] : []), ...lookupTools(s.share)];
+  if (canChange) system[1].text += `${NL}${NL}${changeRulesText(changeLog, today, asked)}`;
   const messages = toApiMessages(history, text);
   const activeAgreements = overview.agreements.filter((a) => a.status === 'active').length;
 
@@ -808,6 +831,7 @@ async function askCoach(db: Db, question: string, opts: { kind?: 'chat' | 'check
   const memos: string[] = [];
   const lookups: string[] = [];
   let agreement: AgreementDraft | undefined;
+  let change: ChangeDraft | undefined;
   let totalUsd = 0;
   let model = AI_MODELS[choice.key].id;
   let truncated = false;
@@ -842,7 +866,7 @@ async function askCoach(db: Db, question: string, opts: { kind?: 'chat' | 'check
     const reply = readReply(message);
     if (reply.kind === 'refusal') throw new CoachAiError('refusal');
     if (reply.kind === 'empty') {
-      if (texts.length || foodInputs.length || agreement || memos.length) break;
+      if (texts.length || foodInputs.length || agreement || change || memos.length) break;
       throw new CoachAiError('other', `leere Antwort (${message.stop_reason ?? '–'})`);
     }
     if (reply.text) texts.push(reply.text);
@@ -886,6 +910,14 @@ async function askCoach(db: Db, question: string, opts: { kind?: 'chat' | 'check
           agreement = draft;
           answer('Vorschlag wird angezeigt; der Nutzer nimmt an oder lehnt ab.');
         }
+      } else if (use.name === CHANGE_TOOL.name) {
+        quiet = true;
+        const r = await proposeChange(db, use.input, { asked, log: changeLog, today, share: s.share, already: !!change });
+        if (typeof r === 'string') answer(r, true);
+        else {
+          change = r;
+          answer('Vorschau wird angezeigt; der Nutzer übernimmt oder lehnt ab.');
+        }
       } else if (isLookup(use.name)) {
         const r = await runLookup(db, use.name, use.input, s.share);
         if (!r.isError) lookups.push(r.label);
@@ -905,7 +937,7 @@ async function askCoach(db: Db, question: string, opts: { kind?: 'chat' | 'check
   const proposal = mergeProposals(foodInputs.map(parseFoodProposal));
   const draft = proposal ? await resolveProposal(db, proposal) : undefined;
   let answer = texts.join('\n\n').trim();
-  if (!answer && !draft && !agreement) {
+  if (!answer && !draft && !agreement && !change) {
     if (foodInputs.length) answer = 'Das konnte ich nicht sauber erfassen. Nenn mir bitte Lebensmittel und ungefähre Menge.';
     else if (memos.length) answer = 'Alles klar, hab ich mir notiert.';
     else throw new CoachAiError('other', 'keine Antwort nach dem Nachschlagen');
@@ -919,6 +951,7 @@ async function askCoach(db: Db, question: string, opts: { kind?: 'chat' | 'check
     costUsd: totalUsd,
     draft,
     agreement,
+    change,
     memos: memos.length ? memos : undefined,
     lookups: lookups.length ? [...new Set(lookups)] : undefined,
   });
@@ -987,6 +1020,72 @@ export async function declineAgreement(db: Db, messageId: string): Promise<void>
   const a = chatStore.get().messages.find((m) => m.id === messageId)?.agreement;
   if (!a || a.status !== 'open') return;
   await patchMessage(db, messageId, { agreement: { ...a, status: 'declined' } });
+}
+
+// ---------- Änderungen (Protein-Ziel, Übungstausch) ----------
+
+const CHANGE_LOG_KEY = 'bodyos-coach-changes';
+
+function readChangeLog(): ChangeLog {
+  try {
+    const v = JSON.parse(kv.get(CHANGE_LOG_KEY) ?? '{}') as ChangeLog;
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function noteChange(kind: ChangeKind, day: string): void {
+  kv.set(CHANGE_LOG_KEY, JSON.stringify({ ...readChangeLog(), [kind]: day }));
+}
+
+/** Prüft einen Änderungs-Vorschlag des Coaches: Sperrfrist, Freigabe, Plausibilität. Text = Grund für die Ablehnung. */
+async function proposeChange(
+  db: Db,
+  input: unknown,
+  o: { asked: boolean; log: ChangeLog; today: string; share: CoachShare; already: boolean },
+): Promise<ChangeDraft | string> {
+  if (o.already) return 'Nur eine Änderung pro Antwort.';
+  const r = (input ?? {}) as Record<string, unknown>;
+  const kind: ChangeKind | null = r.art === 'protein_ziel' ? 'protein' : r.art === 'uebung_tauschen' ? 'swap' : null;
+  if (!kind) return 'Unbekannte Art.';
+  if (kind === 'protein' && !o.share.food) return 'Essen ist nicht freigegeben.';
+  if (kind === 'swap' && !o.share.training) return 'Training ist nicht freigegeben.';
+  if (!o.asked && cooldownLeft(o.log, kind, o.today) > 0)
+    return `Zuletzt vor Kurzem vorgeschlagen – von dir aus erst wieder ab ${nextAllowedDay(o.log, kind, o.today)}. Erst wirken lassen.`;
+  let result: ChangeDraft | string;
+  if (kind === 'protein') {
+    const t = await loadTargets(db);
+    const ref = t.weightKg && t.profile.heightCm ? proteinReferenceKg(t.weightKg, t.profile.heightCm, t.profile.goalWeightKg) : null;
+    result = parseProteinChange(input, t.result.ok ? t.result.targets.proteinG : null, ref);
+  } else {
+    const [plan, catalog] = await Promise.all([getPlan(db), searchExercises(db)]);
+    result = parseSwap(input, plan ? { id: plan.id, sessions: plan.sessions } : null, catalog);
+  }
+  // Auch ein abgelehnter Vorschlag zählt für die Sperrfrist – sonst käme er morgen wieder.
+  if (typeof result !== 'string') noteChange(kind, o.today);
+  return result;
+}
+
+export async function acceptChange(db: Db, messageId: string): Promise<void> {
+  const c = chatStore.get().messages.find((m) => m.id === messageId)?.change;
+  if (!c || c.status !== 'open') return;
+  if (c.kind === 'protein') {
+    await updateProfile(db, { proteinTargetG: c.toG });
+  } else {
+    const draft = await getPlanDraft(db, c.planId);
+    if (!draft) throw new Error('Plan nicht gefunden.');
+    if (!draft.sessions.some((x) => x.exercises.some((e) => e.exerciseId === c.fromId))) throw new Error('Übung steht nicht mehr im Plan.');
+    await savePlan(db, applySwap(draft, c.fromId, { id: c.toId, name: c.toName }), c.planId);
+  }
+  await patchMessage(db, messageId, { change: { ...c, status: 'accepted' } });
+  touchCoachData();
+}
+
+export async function declineChange(db: Db, messageId: string): Promise<void> {
+  const c = chatStore.get().messages.find((m) => m.id === messageId)?.change;
+  if (!c || c.status !== 'open') return;
+  await patchMessage(db, messageId, { change: { ...c, status: 'declined' } });
 }
 
 /** Du schließt eine Vereinbarung selbst ab (z. B. „geschafft?“ bei nicht messbaren). */

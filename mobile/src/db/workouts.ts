@@ -1,4 +1,5 @@
 import type { Tracking } from '../domain/exercise-catalog.ts';
+import type { ExerciseSets } from '../domain/muscle-volume.ts';
 import {
   bestsFrom,
   e1rm,
@@ -605,6 +606,29 @@ export type StrengthSummary = {
 };
 
 /** Pro Übung (Gewicht × Wdh.): Start, letzter Stand und Bestwert – zuletzt trainierte zuerst. */
+/** Abgeschlossene Arbeitssätze je Übung aus beendeten Einheiten ab `fromIso` – mit Muskeln, für den Umfang je Muskelgruppe. */
+export async function workSetsByExercise(db: Db, fromIso: string): Promise<ExerciseSets[]> {
+  const rows = await db.getAllAsync<{ primary_muscles: string; secondary_muscles: string; n: number }>(
+    `SELECT e.primary_muscles, e.secondary_muscles, COUNT(*) AS n
+     FROM workout_sets ws
+     JOIN workouts w ON w.id = ws.workout_id
+     JOIN exercises e ON e.id = ws.exercise_id
+     WHERE ws.user_id = ? AND ws.deleted_at IS NULL AND w.deleted_at IS NULL AND w.ended_at IS NOT NULL
+       AND ws.completed = 1 AND ws.set_type = 'work' AND w.started_at >= ?
+     GROUP BY e.id`,
+    [LOCAL_USER_ID, fromIso],
+  );
+  const list = (raw: string): string[] => {
+    try {
+      const v: unknown = JSON.parse(raw);
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+  return rows.map((r) => ({ primary: list(r.primary_muscles), secondary: list(r.secondary_muscles), sets: r.n }));
+}
+
 export async function strengthOverview(db: Db): Promise<StrengthSummary[]> {
   const rows = await db.getAllAsync<{
     exercise_id: string;

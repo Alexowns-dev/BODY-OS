@@ -8,8 +8,9 @@ import { useDb } from '@/db';
 import { healthDays } from '@/db/health';
 import { getProfile } from '@/db/profile';
 import { listWeights, toDaily } from '@/db/weights';
-import { strengthOverview, type StrengthSummary } from '@/db/workouts';
+import { strengthOverview, workSetsByExercise, type StrengthSummary } from '@/db/workouts';
 import { formatSleep, healthAverages, type HealthAverages, type HealthDayValues } from '@/domain/health';
+import { formatSets, SET_RANGE, setsPerGroup, untrained, type GroupSets } from '@/domain/muscle-volume';
 import { formatKg } from '@/domain/training';
 import { addDays } from '@/domain/weight';
 import { useHealthSettings } from '@/features/health-settings';
@@ -54,13 +55,14 @@ export default function ProgressScreen() {
   const { lastSyncAt } = useHealthSettings();
   const { data } = useLoad(async () => {
     const day = toDayKey(new Date());
-    const [entries, profile, strength, health] = await Promise.all([
+    const [entries, profile, strength, health, workSets] = await Promise.all([
       listWeights(db),
       getProfile(db),
       strengthOverview(db),
       healthDays(db, addDays(day, -34), day),
+      workSetsByExercise(db, fromDayKey(addDays(day, -6)).toISOString()),
     ]);
-    return { entries, profile, strength, health };
+    return { entries, profile, strength, health, volume: setsPerGroup(workSets) };
   }, lastSyncAt ?? '');
 
   const today = toDayKey(new Date());
@@ -92,6 +94,8 @@ export default function ProgressScreen() {
       ) : null}
 
       {data ? <StrengthGroup items={data.strength} /> : null}
+
+      {data && data.strength.length > 0 ? <MuscleGroup list={data.volume} /> : null}
 
       {data ? <HealthGroup days={data.health} today={today} /> : null}
     </Screen>
@@ -406,6 +410,53 @@ function StrengthRow({ s }: { s: StrengthSummary }) {
   );
 }
 
+/** Skala der Balken: 0 bis gut über dem Richtwert, damit „viel“ nicht am Rand klebt. */
+const VOLUME_SCALE = SET_RANGE.max * 1.25;
+
+/**
+ * Sätze je Muskelgruppe der letzten 7 Tage – ruhig, ohne Ampel. Der helle Bereich im Balken zeigt
+ * den üblichen Richtwert für Muskelaufbau; ob du darin liegen willst, hängt von deinem Ziel ab.
+ */
+function MuscleGroup({ list }: { list: GroupSets[] }) {
+  const none = untrained(list);
+  const from = (SET_RANGE.min / VOLUME_SCALE) * 100;
+  const width = ((SET_RANGE.max - SET_RANGE.min) / VOLUME_SCALE) * 100;
+  return (
+    <Group
+      title="Sätze je Muskel · 7 Tage"
+      footer={`Abgeschlossene Arbeitssätze: Hauptmuskel zählt voll, mitarbeitende Muskeln halb. Heller Bereich: etwa ${SET_RANGE.min}–${SET_RANGE.max} Sätze pro Woche, ein üblicher Richtwert für Muskelaufbau.`}>
+      {list.length === 0 ? (
+        <View style={styles.emptyRow}>
+          <Text variant="callout" tone="muted">
+            In den letzten 7 Tagen ist kein Training eingetragen.
+          </Text>
+        </View>
+      ) : null}
+      {list.map((g) => (
+        <View key={g.group} style={[styles.row, styles.volumeRow]} accessible accessibilityLabel={`${g.group}: ${formatSets(g.sets)} Sätze`}>
+          <Text variant="callout" numberOfLines={1} style={styles.muscleName}>
+            {g.group}
+          </Text>
+          <View style={styles.volumeTrack}>
+            <View style={[styles.volumeZone, { left: `${from}%`, width: `${width}%` }]} />
+            <View style={[styles.volumeFill, { width: `${Math.min(100, (g.sets / VOLUME_SCALE) * 100)}%` }]} />
+          </View>
+          <Text variant="callout" style={[styles.tabular, styles.volumeValue]}>
+            {formatSets(g.sets)}
+          </Text>
+        </View>
+      ))}
+      {list.length > 0 && none.length > 0 ? (
+        <View style={styles.emptyRow}>
+          <Text variant="caption" tone="faint">
+            Ohne Satz: {none.join(', ')}
+          </Text>
+        </View>
+      ) : null}
+    </Group>
+  );
+}
+
 /** Erholung & Alltag: Schnitt der letzten 7 Tage, daneben die 4 Wochen davor – ohne Bewertung. */
 function HealthGroup({ days, today }: { days: HealthDayValues[]; today: string }) {
   const weekFrom = addDays(today, -6);
@@ -501,4 +552,10 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: colors.surfacePressed },
   value: { minWidth: 84, textAlign: 'right' },
   tabular: { fontVariant: ['tabular-nums'] },
+  volumeRow: { minHeight: 42 },
+  muscleName: { width: 96 },
+  volumeTrack: { flex: 1, height: 6, borderRadius: 3, backgroundColor: colors.surface2, overflow: 'hidden' },
+  volumeZone: { position: 'absolute', top: 0, bottom: 0, backgroundColor: 'rgba(255, 255, 255, 0.09)' },
+  volumeFill: { height: '100%', borderRadius: 3, backgroundColor: BLUE },
+  volumeValue: { minWidth: 32, textAlign: 'right' },
 });

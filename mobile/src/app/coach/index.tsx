@@ -9,16 +9,19 @@ import { Button, Card, Group, Icon, IconButton, PressableScale, Segmented, Sheet
 import { useDb } from '@/db';
 import { latestConversation } from '@/db/coach';
 import { budget, formatCents, formatUsd, modelLabel, type ChatMessage, type FoodLogDraft } from '@/domain/coach-ai';
+import type { ChangeDraft } from '@/domain/coach-change';
 import { calorieSuggestionText, shiftDay, type CalorieSuggestion } from '@/domain/coach-insights';
 import { METRIC_LABEL, type AgreementDraft } from '@/domain/coach-memory';
 import { formatGram, formatKcal, MEALS, sumNutrients, type Meal } from '@/domain/nutrition';
 import {
   acceptAgreement,
   acceptCalorieSuggestion,
+  acceptChange,
   appendCoachError,
   coachReady,
   confirmFoodDraft,
   declineAgreement,
+  declineChange,
   dismissFoodDraft,
   finishAgreement,
   loadCoachOverview,
@@ -322,6 +325,7 @@ function CoachLine({ m }: { m: ChatMessage }) {
         ) : null}
         {m.draft ? <FoodDraftCard messageId={m.id} draft={m.draft} /> : null}
         {m.agreement ? <AgreementDraftCard messageId={m.id} a={m.agreement} /> : null}
+        {m.change ? <ChangeDraftCard messageId={m.id} c={m.change} /> : null}
         {m.memos?.map((t) => (
           <Pressable key={t} accessibilityRole="button" onPress={() => router.push('/coach/akte')} style={styles.note}>
             <Icon name="bookmark" size={13} color={COACH.color} />
@@ -682,6 +686,71 @@ function AgreementDraftCard({ messageId, a }: { messageId: string; a: AgreementD
           </View>
           <View style={{ flex: 1 }}>
             <Button title="Annehmen" icon="check" size="compact" disabled={saving} onPress={() => void act(true)} />
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** Änderungs-Vorschlag: zeigt vorher genau, was sich ändert – erst „Übernehmen“ stellt um. */
+function ChangeDraftCard({ messageId, c }: { messageId: string; c: ChangeDraft }) {
+  const db = useDb();
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const open = c.status === 'open';
+
+  async function act(accept: boolean) {
+    setSaving(true);
+    setFailed(false);
+    try {
+      if (accept) await acceptChange(db, messageId);
+      else await declineChange(db, messageId);
+      haptic.success();
+    } catch {
+      setFailed(true);
+      haptic.error();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const title = c.kind === 'protein' ? `Protein-Ziel ${c.fromG} → ${c.toG} g` : `${c.fromName} → ${c.toName}`;
+  const detail =
+    c.kind === 'protein'
+      ? 'Gilt sofort für Ring und Tagesziele. Im Profil jederzeit wieder änderbar.'
+      : `Im Plan: ${c.sessions.join(', ')} · Sätze und Wiederholungen bleiben. Dein Verlauf bleibt erhalten.`;
+  return (
+    <View style={[styles.draft, c.status === 'declined' && { opacity: 0.5 }]}>
+      <View style={styles.draftHead}>
+        <Icon name={c.kind === 'protein' ? 'food' : 'plan'} size={15} color={COACH.color} />
+        <Text variant="overline" style={{ color: COACH.color, flex: 1 }}>
+          {open ? 'Änderung übernehmen?' : c.status === 'accepted' ? 'Übernommen' : 'Abgelehnt'}
+        </Text>
+      </View>
+      <Text variant="body" style={{ fontWeight: '600' }}>
+        {title}
+      </Text>
+      <Text variant="callout" tone="muted">
+        {c.reason}
+      </Text>
+      {open ? (
+        <Text variant="caption" tone="faint">
+          {detail}
+        </Text>
+      ) : null}
+      {failed ? (
+        <Text variant="caption" style={{ color: colors.warn }}>
+          Hat nicht geklappt – bitte noch einmal versuchen.
+        </Text>
+      ) : null}
+      {open ? (
+        <View style={[styles.draftActions, { marginTop: space.xs }]}>
+          <View style={{ flex: 1 }}>
+            <Button title="Ablehnen" variant="secondary" size="compact" disabled={saving} onPress={() => void act(false)} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button title="Übernehmen" icon="check" size="compact" disabled={saving} onPress={() => void act(true)} />
           </View>
         </View>
       ) : null}

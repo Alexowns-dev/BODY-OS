@@ -57,13 +57,14 @@ export default function SleepEntry() {
 
       <View style={styles.stepper}>
         <Round icon="minus" label="15 Minuten weniger" onPress={() => change(-STEP)} />
-        <Text style={styles.big} accessibilityLabel={`${fmt(value)} Stunden`}>
-          {fmt(value)}
+        {/* Zahl und „h“ getrennt: steckt das kleine „h“ in der großen Zahl, übernimmt iOS dessen Zeilenhöhe
+            und schneidet die Ziffern oben und unten ab. */}
+        <View style={styles.valueRow} accessible accessibilityLabel={`${fmt(value)} Stunden`}>
+          <Text style={styles.big}>{fmt(value)}</Text>
           <Text variant="title" tone="muted">
-            {' '}
             h
           </Text>
-        </Text>
+        </View>
         <Round icon="plus" label="15 Minuten mehr" onPress={() => change(STEP)} />
       </View>
 
@@ -120,13 +121,12 @@ function HealthNight({ d }: { d: SleepDetail }) {
       <Text variant="overline" tone="muted">
         Aus Apple Health
       </Text>
-      <Text style={styles.nightBig}>
-        {fmt(d.minutes ?? 0)}
+      <View style={styles.valueRow}>
+        <Text style={styles.nightBig}>{fmt(d.minutes ?? 0)}</Text>
         <Text variant="title" tone="muted">
-          {' '}
           h
         </Text>
-      </Text>
+      </View>
       {d.start && d.end ? (
         <Text variant="callout" tone="muted">
           {formatTime(new Date(d.start))} – {formatTime(new Date(d.end))}
@@ -167,7 +167,8 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.lg, gap: space.lg },
   stepper: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xl, paddingVertical: space.md },
-  big: { fontSize: 56, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'], minWidth: 150, textAlign: 'center' },
+  valueRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 4, minWidth: 150 },
+  big: { fontSize: 56, lineHeight: 64, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
   round: {
     width: 48,
     height: 48,
@@ -187,7 +188,7 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     backgroundColor: colors.glass,
   },
-  nightBig: { fontSize: 44, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
+  nightBig: { fontSize: 44, lineHeight: 52, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
   bar: { flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden', alignSelf: 'stretch', gap: 2, marginTop: space.xs },
   legend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: space.md, rowGap: space.xs },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },

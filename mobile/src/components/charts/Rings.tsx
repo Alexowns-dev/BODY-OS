@@ -27,8 +27,14 @@ const ANIMATE = Platform.OS !== 'web';
 /** Funken beim Erreichen: so viele, so weit (in Strichbreiten). */
 const SPARKS = 8;
 const SPARK_REACH = 1.9;
+/** Aufzeichnen: Gesamtdauer und Versatz je Ring (Anteil der Dauer) – außen zuerst, innen folgt. */
+const DRAW_MS = 1500;
+const STAGGER = 0.09;
+/** Mehr als zwei Runden zeichnen wir nicht – darüber sähe es ohnehin gleich aus. */
+const MAX_LAPS = 2;
 
 export type Ring = {
+  /** 1 = Ziel. Über 1 läuft der Ring als zweite Runde weiter (wie bei Apple). */
   progress: number;
   color: string;
   /** Unausgefüllter Teil – ohne Angabe ein Hauch der Ringfarbe. */
@@ -47,10 +53,28 @@ function lighten(color: string, amount: number): string {
   return `#${[m[1], m[2], m[3]].map((h) => mix(h).toString(16).padStart(2, '0')).join('')}`;
 }
 
+/** Weich auslaufend mit einem Hauch Nachfedern – der Ring schießt minimal übers Ziel und setzt sich. */
+function easeOutBack(x: number): number {
+  'worklet';
+  const c1 = 1.1;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+/** Wie weit der Ring gerade gezeichnet ist: gesamt, erste Runde, Überrunde (je 0…1). */
+function arcState(total: number) {
+  'worklet';
+  const base = Math.max(0, Math.min(1, total));
+  const over = Math.max(0, Math.min(1, total - 1));
+  return { base, over };
+}
+
 /**
- * Konzentrische Fortschrittsringe (außen → innen). Zeichnen sich beim Öffnen
- * des Tabs weich auf – auf dem UI-Thread, ohne Ruckeln. Volle Ringe glühen leise,
- * sind alle voll, erscheint in der Mitte ein Haken.
+ * Konzentrische Fortschrittsringe (außen → innen). Beim Öffnen zeichnen sie sich
+ * nacheinander auf, ein heller Kometenkopf führt die Spitze, am Ende federn sie
+ * leicht nach. Über dem Ziel läuft der Ring als zweite Runde weiter – mit einem
+ * Schatten an der Spitze, damit man die Überrunde klar sieht. Volle Ringe glühen
+ * leise, sind alle voll, erscheint in der Mitte ein Haken.
  */
 export function Rings({
   rings,
@@ -90,9 +114,9 @@ export function Rings({
   const celebrating = rings.some((r) => r.celebrate);
   useEffect(() => {
     if (!celebrating || still) return;
-    glow.set(withDelay(1000, withSequence(withTiming(1, { duration: 360 }), withTiming(0, { duration: 900 }))));
+    glow.set(withDelay(DRAW_MS, withSequence(withTiming(1, { duration: 360 }), withTiming(0, { duration: 900 }))));
     burst.set(0);
-    burst.set(withDelay(1000, withTiming(1, { duration: 900, easing: Easing.out(Easing.cubic) })));
+    burst.set(withDelay(DRAW_MS, withTiming(1, { duration: 900, easing: Easing.out(Easing.cubic) })));
   }, [celebrating, still, glow, burst]);
 
   // Voll: Schein atmet ruhig (ca. 5 s pro Atemzug) – lebendig, aber nicht zappelig.
@@ -108,11 +132,12 @@ export function Rings({
   useFocusEffect(
     useCallback(() => {
       if (still) return;
+      // Linear – die Kurve (mit Versatz je Ring) rechnet jeder Ring selbst.
       t.set(0);
-      t.set(withDelay(120, withTiming(1, { duration: 900, easing: Easing.out(Easing.cubic) })));
+      t.set(withDelay(100, withTiming(1, { duration: DRAW_MS, easing: Easing.linear })));
       // Nach dem Aufzeichnen gleitet über volle Ringe ein Lichtstreif.
       sweep.set(0);
-      sweep.set(withDelay(1050, withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.cubic) })));
+      sweep.set(withDelay(DRAW_MS + 150, withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.cubic) })));
     }, [still, t, sweep]),
   );
 
@@ -130,6 +155,13 @@ export function Rings({
               <Stop offset="1" stopColor={r.color} />
             </LinearGradient>
           ))}
+          {/* Überrunde etwas heller – hebt sich von der ersten Runde ab, bleibt aber dieselbe Farbe. */}
+          {rings.map((r, i) => (
+            <LinearGradient key={`o${i}`} id={`over-${id}-${i}`} x1="1" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={lighten(r.color, 0.5)} />
+              <Stop offset="1" stopColor={lighten(r.color, 0.18)} />
+            </LinearGradient>
+          ))}
         </Defs>
         {/* Schein voller Ringe zuerst – liegt hinter allen Ringen und trübt die Nachbarn nicht ein. */}
         {rings.map((r, i) =>
@@ -140,11 +172,14 @@ export function Rings({
           return (
             <RingArc
               key={i}
+              index={i}
+              count={rings.length}
               cx={size / 2}
               radius={radius}
               stroke={stroke}
               ring={r}
               gradient={`url(#ring-${id}-${i})`}
+              overGradient={`url(#over-${id}-${i})`}
               t={t}
               max={max}
               glow={glow}
@@ -157,7 +192,7 @@ export function Rings({
       {allDone && check >= 18 ? (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.center]}>
           <Animated.View
-            entering={still ? undefined : ZoomIn.delay(1100).springify().damping(14)}
+            entering={still ? undefined : ZoomIn.delay(DRAW_MS + 100).springify().damping(14)}
             style={[
               styles.check,
               { width: check, height: check, borderRadius: check / 2, backgroundColor: withAlpha(rings[0].color, 0.18) },
@@ -171,22 +206,28 @@ export function Rings({
 }
 
 function RingArc({
+  index,
+  count,
   cx,
   radius,
   stroke,
   ring: raw,
   gradient,
+  overGradient,
   t,
   max,
   glow,
   burst,
   sweep,
 }: {
+  index: number;
+  count: number;
   cx: number;
   radius: number;
   stroke: number;
   ring: Ring;
   gradient: string;
+  overGradient: string;
   t: SharedValue<number>;
   max: SharedValue<number>;
   glow: SharedValue<number>;
@@ -196,12 +237,61 @@ function RingArc({
   const r = useResolveColor();
   const ring = { ...raw, color: r(raw.color), track: r(raw.track ?? withAlpha(raw.color, 0.15)) };
   const circumference = 2 * Math.PI * radius;
-  const target = Math.max(0, Math.min(1, ring.progress));
-  const props = useAnimatedProps(() => {
-    // Easter Egg: `max` schiebt den Stand kurz Richtung voll.
-    const shown = target + (1 - target) * max.value;
-    return { strokeDashoffset: circumference * (1 - shown * t.value), opacity: shown > 0 ? 1 : 0 };
+  const target = Number.isFinite(ring.progress) ? Math.max(0, Math.min(MAX_LAPS, ring.progress)) : 0;
+  const hasOver = target > 1;
+  // Schatten sitzt ein Stück vor der Spitze der Überrunde – wie ein Ende, das über dem Ring liegt.
+  const lead = (stroke * 0.22) / radius;
+
+  /** Gezeichneter Stand dieses Rings: eigener Start (Versatz), weiche Kurve mit Nachfedern, Easter Egg. */
+  const span = 1 - STAGGER * Math.max(0, count - 1);
+  const localNow = () => {
+    'worklet';
+    return Math.max(0, Math.min(1, (t.value - index * STAGGER) / span));
+  };
+  const totalNow = () => {
+    'worklet';
+    const lt = localNow();
+    const shown = target < 1 ? target + (1 - target) * max.value : target;
+    return shown * (lt >= 1 ? 1 : easeOutBack(lt));
+  };
+
+  const baseProps = useAnimatedProps(() => {
+    const { base } = arcState(totalNow());
+    return { strokeDashoffset: circumference * (1 - base), opacity: base > 0.001 ? 1 : 0 };
   });
+  const overProps = useAnimatedProps(() => {
+    const { over } = arcState(totalNow());
+    return { strokeDashoffset: circumference * (1 - over), opacity: over > 0.001 ? 1 : 0 };
+  });
+  const shadowProps = (scale: number, alpha: number) => () => {
+    'worklet';
+    const { over } = arcState(totalNow());
+    const a = 2 * Math.PI * over + lead;
+    return {
+      cx: cx + Math.cos(a) * radius,
+      cy: cx + Math.sin(a) * radius,
+      r: (stroke / 2) * scale,
+      opacity: over > 0.02 ? alpha : 0,
+    };
+  };
+  const shadowOuter = useAnimatedProps(shadowProps(1.18, 0.16));
+  const shadowInner = useAnimatedProps(shadowProps(1, 0.32));
+  // Kometenkopf: heller Punkt an der Spitze, solange der Ring sich zeichnet – danach verglimmt er.
+  const headProps = (scale: number, alpha: number) => () => {
+    'worklet';
+    const total = totalNow();
+    const a = 2 * Math.PI * Math.min(total, MAX_LAPS);
+    const fade = Math.sin(Math.PI * localNow());
+    return {
+      cx: cx + Math.cos(a) * radius,
+      cy: cx + Math.sin(a) * radius,
+      r: stroke * scale,
+      opacity: total > 0.03 ? fade * alpha : 0,
+    };
+  };
+  const headGlow = useAnimatedProps(headProps(0.55, 0.28));
+  const headCore = useAnimatedProps(headProps(0.2, 0.95));
+
   const glowProps = useAnimatedProps(() => ({ opacity: glow.value * 0.4 }));
   // Lichtstreif: kurzes, helles Stück, das einmal im Kreis läuft und an den Enden ausblendet.
   const seg = circumference * 0.16;
@@ -209,39 +299,42 @@ function RingArc({
     strokeDashoffset: seg - sweep.value * (circumference + seg),
     opacity: Math.sin(Math.PI * sweep.value) * 0.75,
   }));
+
+  const dash = `${circumference} ${circumference}`;
+  if (!ANIMATE) {
+    // Vorschau im Browser: Endstand ohne Bewegung.
+    const { base, over } = arcState(target);
+    const a = 2 * Math.PI * over + lead;
+    return (
+      <>
+        <Circle cx={cx} cy={cx} r={radius} stroke={ring.track} strokeWidth={stroke} fill="none" />
+        <Circle cx={cx} cy={cx} r={radius} stroke={gradient} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={dash} strokeDashoffset={circumference * (1 - base)} opacity={base > 0 ? 1 : 0} />
+        {hasOver ? (
+          <>
+            <Circle cx={cx + Math.cos(a) * radius} cy={cx + Math.sin(a) * radius} r={(stroke / 2) * 1.18} fill="#000" opacity={0.16} />
+            <Circle cx={cx + Math.cos(a) * radius} cy={cx + Math.sin(a) * radius} r={stroke / 2} fill="#000" opacity={0.32} />
+            <Circle cx={cx} cy={cx} r={radius} stroke={overGradient} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={dash} strokeDashoffset={circumference * (1 - over)} />
+          </>
+        ) : null}
+      </>
+    );
+  }
+
   return (
     <>
       <Circle cx={cx} cy={cx} r={radius} stroke={ring.track} strokeWidth={stroke} fill="none" />
-      {ANIMATE && raw.celebrate ? (
+      {raw.celebrate ? (
         <AnimatedCircle cx={cx} cy={cx} r={radius} stroke={ring.color} strokeWidth={stroke * 1.9} fill="none" animatedProps={glowProps} />
       ) : null}
-      {ANIMATE ? (
-        <AnimatedCircle
-          cx={cx}
-          cy={cx}
-          r={radius}
-          stroke={gradient}
-          strokeWidth={stroke}
-          fill="none"
-          strokeLinecap="round"
-          strokeDasharray={`${circumference} ${circumference}`}
-          animatedProps={props}
-        />
-      ) : (
-        <Circle
-          cx={cx}
-          cy={cx}
-          r={radius}
-          stroke={gradient}
-          strokeWidth={stroke}
-          fill="none"
-          strokeLinecap="round"
-          strokeDasharray={`${circumference} ${circumference}`}
-          strokeDashoffset={circumference * (1 - target)}
-          opacity={target > 0 ? 1 : 0}
-        />
-      )}
-      {ANIMATE && raw.done ? (
+      <AnimatedCircle cx={cx} cy={cx} r={radius} stroke={gradient} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={dash} animatedProps={baseProps} />
+      {hasOver ? (
+        <>
+          <AnimatedCircle fill="#000" animatedProps={shadowOuter} />
+          <AnimatedCircle fill="#000" animatedProps={shadowInner} />
+          <AnimatedCircle cx={cx} cy={cx} r={radius} stroke={overGradient} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={dash} animatedProps={overProps} />
+        </>
+      ) : null}
+      {raw.done ? (
         <AnimatedCircle
           cx={cx}
           cy={cx}
@@ -254,7 +347,13 @@ function RingArc({
           animatedProps={sweepProps}
         />
       ) : null}
-      {ANIMATE && raw.celebrate
+      {target > 0 ? (
+        <>
+          <AnimatedCircle fill={lighten(ring.color, 0.4)} animatedProps={headGlow} />
+          <AnimatedCircle fill="#FFFFFF" animatedProps={headCore} />
+        </>
+      ) : null}
+      {raw.celebrate
         ? Array.from({ length: SPARKS }, (_, k) => (
             <Spark key={k} index={k} cx={cx} radius={radius} stroke={stroke} color={ring.color} burst={burst} />
           ))

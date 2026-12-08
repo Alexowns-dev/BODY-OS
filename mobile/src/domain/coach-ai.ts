@@ -3,6 +3,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { DayNutrition } from './insight.ts';
 import { formatGram, formatKcal, forAmount, MEALS, type Meal, type FoodDraft, type Nutrients, type Per100 } from './nutrition.ts';
 import { entriesText } from './coach-tools.ts';
+import { changeSummary, type ChangeDraft } from './coach-change.ts';
 import { METRIC_LABEL, type AgreementDraft } from './coach-memory.ts';
 import { formatSigned, formatWeight } from './weight.ts';
 
@@ -399,6 +400,8 @@ export type ChatMessage = {
   memos?: string[];
   /** Nur Coach: vorgeschlagene Vereinbarung, die du annimmst oder ablehnst. */
   agreement?: AgreementDraft;
+  /** Nur Coach: vorgeschlagene Änderung (Protein-Ziel, Übungstausch), die du übernimmst oder ablehnst. */
+  change?: ChangeDraft;
   /** Nur Coach: wo er nachgeschlagen hat, z. B. „Training 10.–17.11.“. */
   lookups?: string[];
   /** Nur Fehler: kurzer technischer Hinweis zur Fehlersuche. */
@@ -422,7 +425,9 @@ export function agreementSummary(a: AgreementDraft): string {
 
 export function toApiMessages(history: readonly ChatMessage[], question: string, max = HISTORY_MESSAGES): Anthropic.MessageParam[] {
   const content = (m: ChatMessage) =>
-    [m.text.trim(), m.draft ? draftSummary(m.draft) : '', m.agreement ? agreementSummary(m.agreement) : ''].filter(Boolean).join('\n');
+    [m.text.trim(), m.draft ? draftSummary(m.draft) : '', m.agreement ? agreementSummary(m.agreement) : '', m.change ? changeSummary(m.change) : '']
+      .filter(Boolean)
+      .join('\n');
   // Fragen, auf die ein Fehler folgte, sind gescheitert – sie gehen nicht mit, sonst greift der Coach sie später wieder auf.
   const failed = new Set(history.filter((m, i) => m.role === 'user' && history[i + 1]?.error).map((m) => m.id));
   const clean = history.filter((m) => !m.error && !failed.has(m.id) && content(m));
@@ -448,7 +453,9 @@ export function transcriptForSummary(messages: readonly ChatMessage[], maxChars 
   const lines = messages
     .filter((m) => !m.error)
     .map((m) => {
-      const extra = [m.draft ? draftSummary(m.draft) : '', m.agreement ? agreementSummary(m.agreement) : ''].filter(Boolean).join(' ');
+      const extra = [m.draft ? draftSummary(m.draft) : '', m.agreement ? agreementSummary(m.agreement) : '', m.change ? changeSummary(m.change) : '']
+        .filter(Boolean)
+        .join(' ');
       return `${m.role === 'user' ? 'Nutzer' : 'Coach'}: ${m.text.replace(/\s+/g, ' ').trim()}${extra ? ` ${extra}` : ''}`;
     });
   let out = lines.join('\n');
@@ -517,6 +524,10 @@ export type CoachSnapshot = {
     lastDays: string[];
     plan: string | null;
     next: string | null;
+    /** Einheiten des aktiven Plans mit ihren Übungen – damit der Coach gezielt tauschen kann. */
+    sessions?: { name: string; exercises: string[] }[];
+    /** Sätze je Muskelgruppe der letzten 7 Tage als fertige Zeile. */
+    volume?: string | null;
     lifts: { name: string; firstE1rm: number; lastE1rm: number; bestE1rm: number; sessions: number }[];
   };
 };
@@ -590,6 +601,8 @@ export function contextText(s: CoachSnapshot, share: CoachShare): string {
         (last ? `, zuletzt vor ${daysAgo(last, s.today)} Tagen (${last}).` : ', noch keine Einheit.'),
     );
     if (tr.plan) lines.push(`Plan: ${tr.plan}${tr.next ? `, als Nächstes „${tr.next}“` : ''}.`);
+    if (tr.sessions?.length) lines.push(`Einheiten im Plan: ${tr.sessions.map((x) => `${x.name}: ${x.exercises.join(', ')}`).join(' | ')}.`);
+    if (tr.volume) lines.push(tr.volume);
     if (tr.lifts.length) {
       const lifts = tr.lifts.map(
         (l) => `${l.name} e1RM ${Math.round(l.firstE1rm)}→${Math.round(l.lastE1rm)} kg (Bestwert ${Math.round(l.bestE1rm)}, ${l.sessions}×)`,
@@ -643,4 +656,4 @@ Vereinbarungen und Check-in:
 
 Eintragen und Ändern:
 • Nennt der Nutzer in seiner letzten Nachricht Essen oder Getränke, die er gegessen hat oder eintragen will, nutze essen_eintragen. Schreib dazu höchstens einen kurzen Satz, z. B. was es für sein Tagesziel bedeutet – die Liste zeigt die App, der Nutzer bestätigt sie. Ältere Nachrichten sind erledigt; was heute wirklich im Tagebuch steht, zeigt „Heute eingetragen“.
-• Änderungen an Plan, Kalorien oder Zielen schlägst du mit kurzer Begründung vor; der Nutzer stellt sie selbst um.`;
+• Ein neues Protein-Ziel oder einen Übungstausch im Plan schlägst du mit aenderung_vorschlagen vor – nur, wenn der Nutzer darum bittet oder die Daten es über mindestens zwei Wochen klar zeigen (z. B. Schmerz, Stillstand über Wochen, Ziel passt nicht mehr zum Gewicht). Lieber gar keine Änderung als eine beliebige; was unter „Änderungen“ gesperrt ist, schlägst du nicht vor. Andere Plan-Änderungen (Tage, Sätze, neuer Plan) beschreibst du kurz; der Nutzer stellt sie selbst um. Das Kalorienziel kommt aus dem gemessenen Verbrauch in der Coach-Zentrale.`;
