@@ -77,6 +77,7 @@ export default function CoachAkteScreen() {
       <Sheet
         visible={section !== undefined}
         onClose={() => setAdding(null)}
+        withKeyboard
         title={section?.label}
         actions={text.trim() ? [{ label: 'Speichern', tone: 'primary', onPress: () => void save() }] : []}>
         <TextInput
