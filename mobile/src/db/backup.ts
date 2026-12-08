@@ -1,4 +1,4 @@
-import { LATEST_VERSION } from './migrations.ts';
+import { LATEST_VERSION, restoreFixes } from './migrations.ts';
 import type { Db, SqlParam } from './types.ts';
 
 /**
@@ -106,7 +106,8 @@ export async function dataCounts(db: Db): Promise<Omit<BackupSummary, 'exportedA
 
 /**
  * Ersetzt ALLE lokalen Daten durch die Sicherung – in einer Transaktion: Klappt etwas nicht,
- * bleibt alles wie vorher. Ältere Sicherungen funktionieren, fehlende Spalten bekommen Standardwerte.
+ * bleibt alles wie vorher. Ältere Sicherungen funktionieren: fehlende Spalten bekommen Standardwerte,
+ * und die Datenkorrekturen späterer App-Versionen werden nachgeholt.
  */
 export async function restoreBackup(db: Db, b: Backup): Promise<void> {
   await db.withTransactionAsync(async () => {
@@ -126,6 +127,7 @@ export async function restoreBackup(db: Db, b: Backup): Promise<void> {
         );
       }
     }
+    for (const fix of restoreFixes(b.dbVersion)) await db.execAsync(fix);
   });
 }
 

@@ -476,6 +476,57 @@ UPDATE food_entries SET fiber_g = (
 
 export const migrations: readonly string[] = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14];
 
+/**
+ * Datenkorrekturen der Migrationen (ohne Tabellenänderungen) – für das Wiederherstellen älterer Sicherungen:
+ * Die Sicherung ersetzt alle Daten, die Migrationen laufen danach aber nicht noch einmal. Ohne diese Liste kämen
+ * z. B. Getränke wieder in g und Grundnahrungsmittel ohne Ballaststoffe zurück.
+ * Alles hier darf mehrfach laufen (OR IGNORE, nur leere Felder) – auch auf Daten, die schon korrigiert sind.
+ * Schlüssel = Migration, deren Datenteil nachgeholt wird.
+ */
+export const RESTORE_FIXES: Readonly<Record<number, string>> = {
+  2: EXERCISE_CATALOG.map(
+    (e) =>
+      `INSERT OR IGNORE INTO exercises (id, user_id, source, name, area, primary_muscles, secondary_muscles, equipment, tracking, weight_step_kg)
+       VALUES (${[e.id, LOCAL_USER_ID, 'seed', e.name, e.area, JSON.stringify(e.primary), JSON.stringify(e.secondary), e.equipment, e.tracking, e.stepKg]
+         .map(sql)
+         .join(', ')});`,
+  ).join('\n'),
+  3: BASIC_FOODS.map(
+    (b) =>
+      `INSERT OR IGNORE INTO foods (id, user_id, source, name, kcal_100, protein_100, carbs_100, fat_100, portions, origin)
+       VALUES (${[`basic_${exerciseSlug(b.name).slice(3)}`, LOCAL_USER_ID, 'seed', b.name, b.kcal, b.protein, b.carbs, b.fat, JSON.stringify(b.portions), 'custom']
+         .map(sql)
+         .join(', ')});`,
+  ).join('\n'),
+  5: `
+UPDATE food_entries SET fiber_g = (
+  SELECT ROUND(f.fiber_100 * food_entries.amount_g / 10.0) / 10.0 FROM foods f WHERE f.id = food_entries.food_id
+) WHERE fiber_g IS NULL AND food_id IS NOT NULL AND amount_g IS NOT NULL;
+INSERT OR IGNORE INTO training_plans (id, user_id, name, days_per_week, template_key, active)
+  SELECT 'plan_' || t.plan_key, t.user_id, COALESCE(MAX(t.notes), 'Mein Plan'),
+    MIN(7, MAX(1, COALESCE((SELECT p.training_days FROM profile p WHERE p.user_id = t.user_id AND p.deleted_at IS NULL), COUNT(*)))),
+    t.plan_key, 1
+  FROM workout_templates t WHERE t.plan_key IS NOT NULL AND t.deleted_at IS NULL
+  GROUP BY t.user_id, t.plan_key;
+UPDATE workout_templates SET plan_id = 'plan_' || plan_key
+  WHERE plan_id IS NULL AND plan_key IS NOT NULL AND 'plan_' || plan_key IN (SELECT id FROM training_plans);
+`,
+  9: BASIC_FOODS.filter((b) => b.unit === 'ml')
+    .map((b) => `UPDATE foods SET unit = 'ml' WHERE source = 'seed' AND name = ${sql(b.name)};`)
+    .join('\n'),
+  11: `UPDATE health_daily SET sleep_manual = 1 WHERE sleep_minutes IS NOT NULL;`,
+  14: v14,
+};
+
+/** Datenkorrekturen für eine Sicherung der Version `from` – in Reihenfolge der Migrationen. */
+export function restoreFixes(from: number): string[] {
+  return Object.keys(RESTORE_FIXES)
+    .map(Number)
+    .filter((v) => v > from && v <= LATEST_VERSION)
+    .sort((a, b) => a - b)
+    .map((v) => RESTORE_FIXES[v]);
+}
+
 export const LATEST_VERSION = migrations.length;
 
 /** Minimale Schnittstelle, die expo-sqlite und der Node-Testadapter beide erfüllen. */

@@ -95,6 +95,21 @@ export function dampOutliers(values: readonly number[]): number[] {
   });
 }
 
+/**
+ * Wie `dampOutliers`, aber nur mit früheren Werten: Weicht ein Wert mehr als 2 kg von den beiden vorherigen ab,
+ * die sich einig sind (≤ 1,5 kg), zählt deren Mittelwert. So ändert eine spätere Messung den Trend eines Tages
+ * nie nachträglich. Ein echter Sprung zählt ab der zweiten Messung auf dem neuen Niveau.
+ */
+export function dampOutliersCausal(values: readonly number[]): number[] {
+  return values.map((v, i) => {
+    if (i < 2) return v;
+    const a = values[i - 2];
+    const b = values[i - 1];
+    const mid = (a + b) / 2;
+    return Math.abs(a - b) <= 1.5 && Math.abs(v - mid) > 2 ? mid : v;
+  });
+}
+
 export type WeightCheck = { kind: 'typo'; suggestionKg: number } | { kind: 'jump'; diffKg: number; days: number };
 
 /**
@@ -116,12 +131,13 @@ export function checkWeight(kg: number, last: DayWeight | null, day: string): We
   return Math.abs(diff) > limit ? { kind: 'jump', diffKg: diff, days } : null;
 }
 
-/** Vorwärts-Trend (für „heute“ und Tempo). Gleiche Länge wie `points`. */
+/** Vorwärts-Trend (für „heute“ und Tempo). Gleiche Länge wie `points`. Nutzt nur frühere Werte –
+ * ein Tag behält seinen Trend, wenn später etwas dazukommt. */
 export function forwardTrend(points: readonly DayWeight[], alpha = TREND_ALPHA): number[] {
   const out: number[] = [];
   for (const [a, b] of segments(points)) {
     const seg = points.slice(a, b);
-    out.push(...ema(dampOutliers(seg.map((p) => p.kg)), dayGaps(seg), alpha));
+    out.push(...ema(dampOutliersCausal(seg.map((p) => p.kg)), dayGaps(seg), alpha));
   }
   return out;
 }

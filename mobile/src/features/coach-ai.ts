@@ -955,6 +955,9 @@ async function askCoach(db: Db, question: string, opts: { kind?: 'chat' | 'check
     memos: memos.length ? memos : undefined,
     lookups: lookups.length ? [...new Set(lookups)] : undefined,
   });
+  // Sperrfrist erst, wenn die Karte wirklich im Gespräch steht – bricht die Antwort vorher ab, zählt der Vorschlag nicht.
+  // Danach zählt auch ein abgelehnter Vorschlag – sonst käme er morgen wieder.
+  if (change) noteChange(change.kind, today);
 }
 
 /**
@@ -1062,8 +1065,6 @@ async function proposeChange(
     const [plan, catalog] = await Promise.all([getPlan(db), searchExercises(db)]);
     result = parseSwap(input, plan ? { id: plan.id, sessions: plan.sessions } : null, catalog);
   }
-  // Auch ein abgelehnter Vorschlag zählt für die Sperrfrist – sonst käme er morgen wieder.
-  if (typeof result !== 'string') noteChange(kind, o.today);
   return result;
 }
 

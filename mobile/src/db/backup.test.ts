@@ -78,6 +78,39 @@ describe('Datensicherung', () => {
     assert.deepEqual([...BACKUP_TABLES].sort(), tables);
   });
 
+  it('ältere Sicherung: Datenkorrekturen späterer Versionen werden nachgeholt', async () => {
+    const src = await createTestDb();
+    await addFoodEntry(src, { foodId: 'basic_haferflocken', grams: 60, meal: 'breakfast', day: '2026-01-05' });
+    src.raw.prepare("INSERT INTO health_daily (id, user_id, day, sleep_minutes) VALUES ('h1', 'local', '2026-01-05', 420)").run();
+    const b = await createBackup(src);
+    // So sah eine Sicherung von Version 8 aus: Getränke in g, keine Ballaststoffe, kein „selbst eingetragen“.
+    b.dbVersion = 8;
+    for (const f of b.tables.foods ?? []) Object.assign(f, { unit: 'g', fiber_100: null });
+    for (const e of b.tables.food_entries ?? []) e.fiber_g = null;
+    for (const h of b.tables.health_daily ?? []) h.sleep_manual = 0;
+
+    const dst = await createTestDb();
+    await restoreBackup(dst, parseBackup(JSON.stringify(b)));
+    const milk = dst.raw.prepare("SELECT unit FROM foods WHERE id = 'basic_milch_1_5'").get() as { unit: string } | undefined;
+    const oats = dst.raw.prepare("SELECT fiber_100 FROM foods WHERE id = 'basic_haferflocken'").get() as { fiber_100: number };
+    const entry = dst.raw.prepare('SELECT fiber_g FROM food_entries').get() as { fiber_g: number };
+    const sleep = dst.raw.prepare("SELECT sleep_manual FROM health_daily WHERE id = 'h1'").get() as { sleep_manual: number };
+    assert.equal(milk?.unit, 'ml');
+    assert.equal(oats.fiber_100, 10);
+    assert.equal(entry.fiber_g, 6);
+    assert.equal(sleep.sleep_manual, 1);
+  });
+
+  it('sehr alte, leere Sicherung: Übungen und Grundnahrungsmittel sind danach wieder da', async () => {
+    const dst = await createTestDb();
+    await restoreBackup(dst, parseBackup('{"app":"BODY OS","format":1,"dbVersion":1,"tables":{}}'));
+    const n = (t: string) => (dst.raw.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
+    const fresh = await createTestDb();
+    const m = (t: string) => (fresh.raw.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
+    assert.equal(n('exercises'), m('exercises'));
+    assert.equal(n('foods'), m('foods'));
+  });
+
   it('lehnt fremde oder neuere Dateien verständlich ab', () => {
     assert.throws(() => parseBackup('kein json'), /keine BODY-OS-Sicherung/);
     assert.throws(() => parseBackup('{"app":"X"}'), /keine BODY-OS-Sicherung/);

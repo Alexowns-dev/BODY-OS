@@ -13,12 +13,18 @@ export type ChangeKind = 'protein' | 'swap';
 /** Nach einem Vorschlag (angenommen oder nicht) so lange keinen neuen derselben Art von sich aus. */
 export const CHANGE_COOLDOWN_DAYS = 14;
 
-/** Du bittest selbst um eine Änderung – dann gilt keine Sperrfrist. */
-const CHANGE_REQUEST =
-  /(änder|anpass|umstell|tausch|ersetz|austausch|erhöh|senk|reduzier|neues? ziel|andere übung|statt\b|weglass|rausnehm|zwickt|schmerz|tut weh|mag .* nicht)/i;
+/**
+ * Du bittest selbst um eine Änderung – dann gilt keine Sperrfrist. Dafür braucht es beides: ein Wort fürs Ändern
+ * und ein Thema, das hier geändert werden kann (Protein-Ziel, Plan, eine Übung). „Wie senke ich meinen
+ * Körperfettanteil?“ oder „Was esse ich statt Chips?“ sind keine Änderungswünsche.
+ */
+const CHANGE_WORD =
+  /(änder|anpass|umstell|tausch|ersetz|erhöh|senk|reduzier|statt|weglass|rausnehm|zwickt|schmerz|tut weh|tun weh|mag [a-zäöüß ]*nicht|andere)/i;
+const CHANGE_TOPIC =
+  /(protein|ziel|plan|übung|einheit|drücken|ziehen|heben|beugen|strecken|curls?\b|rudern|dips|presse|kniebeug|klimmz|fly|crunch)/i;
 
 export function asksForChange(question: string): boolean {
-  return CHANGE_REQUEST.test(question);
+  return CHANGE_WORD.test(question) && CHANGE_TOPIC.test(question);
 }
 
 export const CHANGE_TOOL: Anthropic.Tool = {

@@ -35,6 +35,11 @@ describe('Coach-Änderungen', () => {
     assert.ok(asksForChange('Tausch bitte die Dips aus'));
     assert.ok(!asksForChange('Wie viel Protein fehlt mir heute noch?'));
     assert.ok(!asksForChange('Wie lief mein Training diese Woche?'));
+    assert.ok(asksForChange('Nimm stattdessen Dips'));
+    assert.ok(asksForChange('Kannst du den Plan anpassen?'));
+    assert.ok(!asksForChange('Wie senke ich meinen Körperfettanteil?'));
+    assert.ok(!asksForChange('Was esse ich statt Chips?'));
+    assert.ok(!asksForChange('Ich will mein Gewicht reduzieren'));
   });
 
   it('Protein: Bereich je kg, spürbare Änderung, auf 5 g gerundet', () => {

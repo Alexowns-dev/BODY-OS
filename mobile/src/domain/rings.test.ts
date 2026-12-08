@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { DEFAULT_RINGS, normalizeRings, ringDetail, ringView, type RingInput } from './rings.ts';
+import { DEFAULT_RINGS, isGoalRing, normalizeRings, ringDetail, ringView, type RingInput } from './rings.ts';
 
 // Erfundene Testwerte.
 const input: RingInput = {
@@ -50,5 +50,18 @@ describe('Ringe', () => {
     const tr = ringDetail('training', { ...input, trainedToday: true });
     assert.deepEqual([tr.amount, tr.status], ['1 von 3 Einheiten diese Woche', 'Heute erledigt']);
     assert.equal(ringDetail('sleep', input).percent, null);
+  });
+
+  it('Grenzen (Kalorien, Kohlenhydrate, Fett) gelten über dem Ziel nicht als geschafft', () => {
+    assert.deepEqual((['kcal', 'carbs', 'fat'] as const).map(isGoalRing), [false, false, false]);
+    assert.deepEqual((['protein', 'fiber', 'training', 'sleep', 'steps'] as const).map(isGoalRing), [true, true, true, true, true]);
+    const fat = ringDetail('fat', { ...input, food: { ...input.food, fatG: 90 } });
+    assert.equal(fat.achieved, false);
+  });
+
+  it('gerundete Gramm passen zum Status (159,6 von 160 g)', () => {
+    const p = ringDetail('protein', { ...input, targets: { ...input.targets!, proteinG: 160 }, food: { ...input.food, proteinG: 159.6 } });
+    assert.deepEqual([p.amount, p.status, p.achieved], ['160 von 160 g', 'Ziel erreicht', true]);
+    assert.equal(ringView('protein', { ...input, targets: { ...input.targets!, proteinG: 160 }, food: { ...input.food, proteinG: 159.6 } }).progress, 1);
   });
 });

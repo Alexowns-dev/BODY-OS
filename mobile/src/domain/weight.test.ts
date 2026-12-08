@@ -59,6 +59,19 @@ describe('Trend', () => {
     assert.ok(u[5] < 101 && u[5] > 100);
   });
 
+  it('ändert den Trend eines Tages nicht nachträglich', () => {
+    const pts = [
+      { day: '2026-01-01', kg: 80 },
+      { day: '2026-01-02', kg: 80.2 },
+      { day: '2026-01-03', kg: 83.5 },
+    ];
+    const before = forwardTrend(pts);
+    const after = forwardTrend([...pts, { day: '2026-01-04', kg: 80.1 }]);
+    assert.deepEqual(after.slice(0, 3), before);
+    // Der einzelne Ausreißer verzieht auch den Trend „heute“ nicht.
+    assert.ok(before[2] < 80.2);
+  });
+
   it('überbrückt lange Lücken nicht', () => {
     const pts = [
       { day: '2025-01-01', kg: 110 },

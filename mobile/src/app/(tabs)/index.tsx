@@ -17,7 +17,7 @@ import { formatSleep } from '@/domain/health';
 import type { HomeCard } from '@/domain/home-cards';
 import { formatKcal, MEALS, type Meal } from '@/domain/nutrition';
 import { formatDurationShort } from '@/domain/training';
-import { ringDetail, ringView, type RingDetail, type RingInput, type RingView } from '@/domain/rings';
+import { isGoalRing, ringDetail, ringView, type RingDetail, type RingInput, type RingView } from '@/domain/rings';
 import { formatSigned, formatWeight } from '@/domain/weight';
 import { setHomeCards, useHomeCards } from '@/features/home-cards';
 import { RING_COLOR, useRingSettings } from '@/features/ring-settings';
@@ -225,8 +225,8 @@ function DayRings({ d }: { d: TodayData }) {
             progress: v.progress,
             color: TONE[v.tone],
             celebrate: celebrate.includes(v.metric),
-            // Voll heißt geschafft – über dem Kalorienziel („over“) leuchtet nichts.
-            done: v.progress >= 1 && v.tone !== 'over',
+            // Voll heißt nur bei Ziel-Ringen geschafft – Kalorien, KH und Fett sind Obergrenzen, dort leuchtet nichts.
+            done: isGoalRing(v.metric) && v.progress >= 1,
           }))}
         />
       </Pressable>

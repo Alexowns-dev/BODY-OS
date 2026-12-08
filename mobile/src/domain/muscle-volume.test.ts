@@ -31,6 +31,18 @@ describe('Sätze je Muskelgruppe', () => {
     assert.deepEqual(missing, []);
   });
 
+  it('Kardio und Dehnen zählen nicht als Kraftsätze', () => {
+    const list = setsPerGroup([
+      { area: 'Kardio', primary: ['Quadrizeps', 'Oberschenkelbeuger', 'Wadenmuskeln'], secondary: ['Gesässmuskeln'], sets: 1 },
+      { area: 'Dehnen', primary: ['Quadrizeps'], secondary: [], sets: 2 },
+      { area: 'Beine', primary: ['Quadrizeps'], secondary: ['Gesässmuskeln'], sets: 3 },
+    ]);
+    assert.deepEqual(list, [
+      { group: 'Quadrizeps', sets: 3 },
+      { group: 'Gesäß', sets: 1.5 },
+    ]);
+  });
+
   it('ignoriert leere oder kaputte Angaben', () => {
     assert.deepEqual(setsPerGroup([{ primary: [], secondary: [], sets: 5 }, { primary: ['Brustmuskeln'], secondary: [], sets: 0 }]), []);
   });

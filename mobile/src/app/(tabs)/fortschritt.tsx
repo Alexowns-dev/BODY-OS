@@ -424,7 +424,7 @@ function MuscleGroup({ list }: { list: GroupSets[] }) {
   return (
     <Group
       title="Sätze je Muskel · 7 Tage"
-      footer={`Abgeschlossene Arbeitssätze: Hauptmuskel zählt voll, mitarbeitende Muskeln halb. Heller Bereich: etwa ${SET_RANGE.min}–${SET_RANGE.max} Sätze pro Woche, ein üblicher Richtwert für Muskelaufbau.`}>
+      footer={`Abgeschlossene Arbeitssätze ohne Kardio und Dehnen: Hauptmuskel zählt voll, mitarbeitende Muskeln halb. Heller Bereich: etwa ${SET_RANGE.min}–${SET_RANGE.max} Sätze pro Woche, ein üblicher Richtwert für Muskelaufbau.`}>
       {list.length === 0 ? (
         <View style={styles.emptyRow}>
           <Text variant="callout" tone="muted">

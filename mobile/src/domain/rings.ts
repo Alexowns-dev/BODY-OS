@@ -63,15 +63,19 @@ function hours(min: number): string {
 
 export function ringView(metric: RingMetric, i: RingInput): RingView {
   const t = i.targets;
-  const macro = (have: number, goal: number | undefined, label: string): RingView => ({
-    metric,
-    progress: goal ? have / goal : 0,
-    tone: metric,
-    value: de(have),
-    suffix: goal ? `/ ${de(goal)} g` : 'g',
-    label,
-    missing: false,
-  });
+  // Mit ganzen Gramm rechnen – so passen Ring, Zahl und „Noch … g“ immer zusammen (159,6 g zeigt „160“ und ist voll).
+  const macro = (raw: number, goal: number | undefined, label: string): RingView => {
+    const have = Math.round(raw);
+    return {
+      metric,
+      progress: goal ? have / goal : 0,
+      tone: metric,
+      value: de(have),
+      suffix: goal ? `/ ${de(goal)} g` : 'g',
+      label,
+      missing: false,
+    };
+  };
   switch (metric) {
     case 'kcal': {
       if (!t) return { metric, progress: 0, tone: 'kcal', value: de(i.food.kcal), label: 'kcal gegessen', missing: false };
@@ -135,6 +139,11 @@ export function ringView(metric: RingMetric, i: RingInput): RingView {
 /** Ringe, bei denen „voll“ ein Erfolg ist. Kalorien, KH und Fett sind Obergrenzen – dort wird nicht gefeiert. */
 const CELEBRATE: readonly RingMetric[] = ['protein', 'fiber', 'training', 'sleep', 'steps'];
 
+/** Ist „voll“ bei diesem Ring ein Erfolg (Leuchten, Haken)? Bei Obergrenzen wie Kalorien, KH, Fett nicht. */
+export function isGoalRing(metric: RingMetric): boolean {
+  return CELEBRATE.includes(metric);
+}
+
 export type RingDetail = {
   metric: RingMetric;
   title: string;
@@ -155,8 +164,9 @@ export function ringDetail(metric: RingMetric, i: RingInput): RingDetail {
   const pct = (p: number) => Math.round(Math.max(0, p) * 100);
   const achieved = CELEBRATE.includes(metric) && !view.missing && view.progress >= 1;
   const t = i.targets;
-  const macro = (have: number, goal: number | undefined): RingDetail =>
-    goal
+  const macro = (raw: number, goal: number | undefined): RingDetail => {
+    const have = Math.round(raw);
+    return goal
       ? {
           metric,
           title,
@@ -166,6 +176,7 @@ export function ringDetail(metric: RingMetric, i: RingInput): RingDetail {
           achieved,
         }
       : { metric, title, amount: `${de(have)} g`, status: 'Kein Ziel festgelegt', percent: null, achieved: false };
+  };
 
   switch (metric) {
     case 'kcal': {

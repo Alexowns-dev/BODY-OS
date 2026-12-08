@@ -608,8 +608,8 @@ export type StrengthSummary = {
 /** Pro Übung (Gewicht × Wdh.): Start, letzter Stand und Bestwert – zuletzt trainierte zuerst. */
 /** Abgeschlossene Arbeitssätze je Übung aus beendeten Einheiten ab `fromIso` – mit Muskeln, für den Umfang je Muskelgruppe. */
 export async function workSetsByExercise(db: Db, fromIso: string): Promise<ExerciseSets[]> {
-  const rows = await db.getAllAsync<{ primary_muscles: string; secondary_muscles: string; n: number }>(
-    `SELECT e.primary_muscles, e.secondary_muscles, COUNT(*) AS n
+  const rows = await db.getAllAsync<{ area: string; primary_muscles: string; secondary_muscles: string; n: number }>(
+    `SELECT e.area, e.primary_muscles, e.secondary_muscles, COUNT(*) AS n
      FROM workout_sets ws
      JOIN workouts w ON w.id = ws.workout_id
      JOIN exercises e ON e.id = ws.exercise_id
@@ -626,7 +626,7 @@ export async function workSetsByExercise(db: Db, fromIso: string): Promise<Exerc
       return [];
     }
   };
-  return rows.map((r) => ({ primary: list(r.primary_muscles), secondary: list(r.secondary_muscles), sets: r.n }));
+  return rows.map((r) => ({ area: r.area, primary: list(r.primary_muscles), secondary: list(r.secondary_muscles), sets: r.n }));
 }
 
 export async function strengthOverview(db: Db): Promise<StrengthSummary[]> {
