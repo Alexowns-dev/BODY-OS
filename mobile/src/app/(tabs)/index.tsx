@@ -5,6 +5,10 @@ import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated'
 
 import { Rings } from '@/components/charts/Rings';
 import { Sparkline } from '@/components/charts/Sparkline';
+import { ClockProvider, useDesignClock } from '@/components/home/design-clock';
+import { DesignGraphic, lighten } from '@/components/home/DesignGraphic';
+import { BAR_KIND, DesignLegendRow } from '@/components/home/DesignLegend';
+import { DesignSheet } from '@/components/home/DesignSheet';
 import { CARD_META } from '@/components/home/card-meta';
 import { HomeEditor } from '@/components/home/HomeEditor';
 import { Card, HeroDivider, Icon, Screen, SkeletonList, Text } from '@/components/ui';
@@ -20,6 +24,14 @@ import { formatDurationShort } from '@/domain/training';
 import { isGoalRing, ringDetail, ringView, type RingDetail, type RingInput, type RingView } from '@/domain/rings';
 import { formatSigned, formatWeight } from '@/domain/weight';
 import { setHomeCards, useHomeCards } from '@/features/home-cards';
+import {
+  openDesignSheet,
+  previewInput,
+  replayHomeDesign,
+  setPreviewMode,
+  useHomeDesign,
+  type HomeDesign,
+} from '@/features/home-design';
 import { RING_COLOR, useRingSettings } from '@/features/ring-settings';
 import { needsWelcome } from '@/features/first-run';
 import { useHealthSettings } from '@/features/health-settings';
@@ -78,6 +90,16 @@ export default function TodayScreen() {
     setEditing(true);
   };
 
+  // Design-Auswahl aus dem Profil: öffnet hier, sobald das Profil zu ist – so sieht man den Bereich dahinter live.
+  const { pendingSheet } = useHomeDesign();
+  useFocusEffect(
+    useCallback(() => {
+      if (!pendingSheet) return;
+      const timer = setTimeout(openDesignSheet, 450);
+      return () => clearTimeout(timer);
+    }, [pendingSheet]),
+  );
+
   // Solange gar nichts eingetragen ist: erst das Willkommen-Fenster, damit Ziele und Coach etwas haben.
   // Bei jedem Zurückkommen auf „Heute“ geprüft – z. B. nach „Wiederherstellen“ ohne Sicherung.
   useFocusEffect(
@@ -100,6 +122,7 @@ export default function TodayScreen() {
         <>
           <DayRings d={data} />
           <HeroDivider area="today" afterOpen />
+          <DesignSheet />
           {editing ? (
             <HomeEditor cards={cards} onChange={setHomeCards} onDone={() => setEditing(false)} onDragging={setDragging} />
           ) : (
@@ -188,10 +211,11 @@ const CELEBRATED_KEY = 'rings.celebrated';
 function DayRings({ d }: { d: TodayData }) {
   const { width } = useWindowDimensions();
   const metrics = useRingSettings();
+  const { design, preview, replay } = useHomeDesign();
   const [boost, setBoost] = useState(0);
   const inner = Math.min(width, 640) - space.lg * 2;
   const ringSize = Math.round(Math.max(112, Math.min(156, inner * PHI_MINOR)));
-  const input: RingInput = {
+  const live: RingInput = {
     food: d.food,
     targets: d.targets,
     workoutsThisWeek: d.workoutsThisWeek,
@@ -202,40 +226,120 @@ function DayRings({ d }: { d: TodayData }) {
     steps: d.steps,
     stepsGoal: d.stepsGoal,
   };
+  // Vorschau „Alles voll“ / „Überzogen“ aus der Design-Auswahl – nur angezeigt, nie gespeichert oder gefeiert.
+  const input = previewInput(live, preview);
   const views = metrics.map((m) => ringView(m, input));
-  const celebrate = useCelebration(metrics.map((m) => ringDetail(m, input)));
+  const celebrate = useCelebration(preview === 'today' ? metrics.map((m) => ringDetail(m, input)) : []);
   const stroke = Math.round(ringSize * (views.length >= 4 ? 0.075 : views.length === 3 ? 0.095 : 0.11));
+  if (design !== 'original') {
+    return (
+      <View>
+        {preview !== 'today' ? <PreviewPill /> : null}
+        <DesignHero key={`${design}-${preview}-${replay}`} design={design} views={views} size={ringSize} />
+      </View>
+    );
+  }
   return (
-    <View style={styles.hero}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Tagesringe"
-        onPress={() => {
-          haptic.select();
-          setBoost((b) => b + 1);
-          // Vibration genau dann, wenn die Ringe voll sind.
-          setTimeout(() => haptic.success(), 400);
-        }}>
-        <Rings
-          size={ringSize}
-          stroke={stroke}
-          gap={3}
-          boost={boost}
-          rings={views.map((v) => ({
-            progress: v.progress,
-            color: TONE[v.tone],
-            celebrate: celebrate.includes(v.metric),
-            // Voll heißt nur bei Ziel-Ringen geschafft – Kalorien, KH und Fett sind Obergrenzen, dort leuchtet nichts.
-            done: isGoalRing(v.metric) && v.progress >= 1,
-          }))}
-        />
-      </Pressable>
-      <View style={[styles.legend, views.length >= 4 && { gap: space.sm }]}>
-        {views.map((v) => (
-          <Legend key={v.metric} view={v} />
-        ))}
+    <View>
+      {preview !== 'today' ? <PreviewPill /> : null}
+      <View style={styles.hero}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Tagesringe"
+          onPress={() => {
+            haptic.select();
+            setBoost((b) => b + 1);
+            // Vibration genau dann, wenn die Ringe voll sind.
+            setTimeout(() => haptic.success(), 400);
+          }}>
+          <Rings
+            key={replay}
+            size={ringSize}
+            stroke={stroke}
+            gap={3}
+            boost={boost}
+            rings={views.map((v) => ({
+              progress: v.progress,
+              color: TONE[v.tone],
+              celebrate: celebrate.includes(v.metric),
+              // Voll heißt nur bei Ziel-Ringen geschafft – Kalorien, KH und Fett sind Obergrenzen, dort leuchtet nichts.
+              done: isGoalRing(v.metric) && v.progress >= 1,
+            }))}
+          />
+        </Pressable>
+        <View style={[styles.legend, views.length >= 4 && { gap: space.sm }]}>
+          {views.map((v) => (
+            <Legend key={v.metric} view={v} />
+          ))}
+        </View>
       </View>
     </View>
+  );
+}
+
+/** Oberer Bereich in einem der neuen Designs: Grafik links, Werte mit passender Leiste rechts – gleiche Anordnung wie die Ringe. */
+function DesignHero({ design, views, size }: { design: Exclude<HomeDesign, 'original'>; views: RingView[]; size: number }) {
+  const clock = useDesignClock();
+  const color = (v: RingView) => RING_COLOR[v.metric];
+  return (
+    <ClockProvider clock={clock}>
+      <View style={styles.hero}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Tagesziele – Animation neu starten"
+          onPress={() => {
+            haptic.select();
+            replayHomeDesign();
+          }}>
+          <DesignGraphic
+            design={design}
+            size={size}
+            items={views.map((v) => ({
+              progress: v.progress,
+              color: color(v),
+              light: lighten(color(v), 0.6),
+              goal: isGoalRing(v.metric),
+            }))}
+          />
+        </Pressable>
+        <View style={[styles.legend, views.length >= 4 && { gap: space.sm }]}>
+          {views.map((v) => (
+            <DesignLegendRow
+              key={v.metric}
+              view={v}
+              kind={BAR_KIND[design]}
+              color={color(v)}
+              light={lighten(color(v), 0.6)}
+              goal={isGoalRing(v.metric)}
+              onPress={() => {
+                haptic.select();
+                router.push(HREF[v.metric]);
+              }}
+            />
+          ))}
+        </View>
+      </View>
+    </ClockProvider>
+  );
+}
+
+/** Solange ein Vorschau-Stand aktiv ist: gut sichtbarer Hinweis, Antippen = zurück zu den echten Werten. */
+function PreviewPill() {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Vorschau beenden, echte Werte zeigen"
+      hitSlop={8}
+      onPress={() => {
+        haptic.select();
+        setPreviewMode('today');
+      }}
+      style={({ pressed }) => [styles.previewPill, pressed && { opacity: 0.7 }]}>
+      <Text variant="caption" style={styles.previewText}>
+        Vorschau
+      </Text>
+      <Icon name="close" size={11} color={colors.warn} />
+    </Pressable>
   );
 }
 
@@ -450,6 +554,19 @@ const styles = StyleSheet.create({
     paddingBottom: space.md,
   },
   legend: { flex: 1, gap: space.md },
+  previewPill: {
+    // Nur während der Vorschau: klein über dem Bereich, verdeckt weder Grafik noch Werte.
+    alignSelf: 'flex-start',
+    marginBottom: space.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 24,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    backgroundColor: colors.warnSoft,
+  },
+  previewText: { color: colors.warn, fontWeight: '700' },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   // Endet auf Höhe des Karteninhalts (Kartenrand minus Innenabstand) – nicht ganz am Rand.
   legendTrack: { height: 3, borderRadius: 2, marginTop: 5, marginRight: space.lg, overflow: 'hidden' },

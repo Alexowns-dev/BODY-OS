@@ -35,6 +35,10 @@ type Props = {
    * sondern fährt im selben Takt wie die Tastatur hoch – eine Bewegung, nichts liegt kurz dahinter.
    */
   withKeyboard?: boolean;
+  /** Abdunklung dahinter (Standard 0,6) – schwächer, wenn man dahinter etwas live sehen soll. */
+  dim?: number;
+  /** Beschriftung des unteren Knopfs (Standard „Abbrechen“). */
+  cancelLabel?: string;
 };
 
 type PanelProps = Omit<Props, 'visible'>;
@@ -57,7 +61,7 @@ export function Sheet({ visible, ...rest }: Props) {
 
 const KEYBOARD_EASING = Easing.bezier(0.17, 0.59, 0.4, 0.77);
 
-function Panel({ onClose, title, message, actions = [], children, withKeyboard }: PanelProps) {
+function Panel({ onClose, title, message, actions = [], children, withKeyboard, dim, cancelLabel = 'Abbrechen' }: PanelProps) {
   const insets = useSafeAreaInsets();
   // Tastatur: das Blatt bleibt unten am Rand, nur sein Inhalt wandert im Takt der Tastatur mit nach oben
   // (eigene Messung statt KeyboardAvoidingView – die rechnet im Modal zu spät und zu wenig).
@@ -88,7 +92,11 @@ function Panel({ onClose, title, message, actions = [], children, withKeyboard }
   }));
   return (
     <>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Schließen" />
+      <Pressable
+        style={[styles.backdrop, dim !== undefined && { backgroundColor: `rgba(0,0,0,${dim})` }]}
+        onPress={onClose}
+        accessibilityLabel="Schließen"
+      />
       <View style={styles.bottom} pointerEvents="box-none">
         <Animated.View
           entering={ride ? undefined : enter}
@@ -136,7 +144,7 @@ function Panel({ onClose, title, message, actions = [], children, withKeyboard }
             onPress={onClose}
             style={({ pressed }) => [styles.action, styles.cancel, pressed && styles.pressed]}>
             <Text variant="headline" tone="muted">
-              Abbrechen
+              {cancelLabel}
             </Text>
           </Pressable>
         </View>

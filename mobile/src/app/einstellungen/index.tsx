@@ -10,12 +10,14 @@ import { formatWeight } from '@/domain/weight';
 import { RING_INFO, type RingMetric } from '@/domain/rings';
 import { coachReady, useCoachAi, type CoachAiSettings } from '@/features/coach-ai';
 import { healthSupported } from '@/features/health';
+import { DESIGN_LABEL, requestDesignSheet, useHomeDesign } from '@/features/home-design';
 import { pickProfilePhoto, removeProfilePhoto, useProfilePhoto } from '@/features/profile-photo';
 import { useHealthSettings } from '@/features/health-settings';
 import { getReminderSettings } from '@/features/reminders';
 import { useRingSettings } from '@/features/ring-settings';
 import { loadTargets } from '@/features/targets';
 import { haptic } from '@/lib/haptics';
+import { closeModal } from '@/lib/navigation';
 import { useLoad } from '@/lib/use-load';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
@@ -25,6 +27,7 @@ export default function SettingsScreen() {
   const { data } = useLoad(() => loadTargets(db));
   const p = data?.profile;
   const rings = useRingSettings();
+  const homeDesign = useHomeDesign().design;
   const coach = useCoachAi();
   const health = useHealthSettings();
   const photo = useProfilePhoto();
@@ -126,6 +129,17 @@ export default function SettingsScreen() {
 
       <Group title="Heute">
         <Row icon="rings" area="today" label="Ringe anpassen" value={ringSummary(rings)} onPress={() => router.push('/einstellungen/ringe')} />
+        <Row
+          icon="star"
+          area="today"
+          label="Design"
+          value={DESIGN_LABEL[homeDesign]}
+          onPress={() => {
+            // Zurück zu „Heute“ – dort öffnet die Auswahl unten, der obere Bereich bleibt dahinter sichtbar.
+            requestDesignSheet();
+            closeModal();
+          }}
+        />
       </Group>
 
       <Group title="App">
