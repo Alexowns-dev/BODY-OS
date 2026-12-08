@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import Animated, { FadeIn, FadeInDown, useAnimatedStyle, ZoomIn, ZoomOut } from 'react-native-reanimated';
@@ -97,9 +97,6 @@ export default function CoachScreen() {
   const action: 'mic' | 'stop' | 'send' = dictation.listening ? 'stop' : draft.trim() ? 'send' : 'mic';
   const ready = coachReady(s);
   const b = budget(usage, s.limitUsd);
-  // Aus der Coach-Kachel auf „Heute“: „Essen eintragen“ füllt das Feld vor, „Training planen“ fragt direkt.
-  const { start } = useLocalSearchParams<{ start?: string }>();
-  const started = useRef(false);
 
   const restBottom = Math.max(insets.bottom, space.md);
   const keyboard = useKeyboardInset(() => scroll.current?.scrollToEnd({ animated: true }));
@@ -154,21 +151,6 @@ export default function CoachScreen() {
     setDraft(st.prefill ?? '');
     input.current?.focus();
   }
-
-  useEffect(() => {
-    if (started.current || !ready || (start !== 'food' && start !== 'training')) return;
-    started.current = true;
-    // Kurz warten, bis das Öffnen (leere Seite) durch ist – sonst würde es die Frage gleich wieder wegräumen.
-    const timer = setTimeout(() => {
-      const st = STARTERS[start === 'food' ? 0 : 3];
-      if (st.send) void sendToCoach(db, st.send);
-      else {
-        setDraft(st.prefill ?? '');
-        input.current?.focus();
-      }
-    }, 450);
-    return () => clearTimeout(timer);
-  }, [start, ready, db]);
 
   const openSettings = () => router.push('/coach/einstellungen');
   const checkinDue = !!(
