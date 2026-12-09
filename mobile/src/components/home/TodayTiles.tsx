@@ -21,7 +21,7 @@ import { SPRINGY } from '@/components/ui/motion';
 import { COMEBACK_WEEKS } from '@/domain/comeback';
 import { formatSleep } from '@/domain/health';
 import type { RecoveryMetric } from '@/domain/recovery-metrics';
-import { formatBedtime } from '@/domain/sleep-score';
+import { formatBedtime } from '@/domain/sleep-times';
 import { useRecoveryMetrics } from '@/features/recovery-tile';
 import { formatSigned, formatWeight } from '@/domain/weight';
 import type { TodayData } from '@/features/today';
@@ -31,7 +31,7 @@ import { areas, colors, radius, space, withAlpha } from '@/theme/tokens';
 
 /**
  * Kacheln auf „Heute“ im Kachel-Stil der Referenz: Coach mit Lichtrand, Gewicht und Comeback als halbe Kacheln,
- * Erholung mit frei wählbaren Werten (Schlafwert-Ring, Schlaf-Balken, Uhrzeiten, Pulslinie, HRV-Balken). Alle Werte kommen aus deinen Daten.
+ * Erholung mit frei wählbaren Werten (Schlafring, Uhrzeiten, Pulslinie, HRV-Balken). Alle Werte kommen aus deinen Daten.
  */
 
 // Im Browser laufen animierte SVG-Eigenschaften nicht zuverlässig – dort stehen Linien und Ringe gleich.
@@ -247,23 +247,14 @@ function avgOf(list: (number | null)[]): number | null {
   return v.length >= 2 ? v.reduce((a, b) => a + b, 0) / v.length : null;
 }
 
-/** Eine Spalte der Kachel je gewähltem Wert. Schlaf ohne Schlafwert daneben zeigt den Ring wie am Anfang. */
-function recoveryCol(m: RecoveryMetric, d: TodayData, withScore: boolean): Col {
+/** Eine Spalte der Kachel je gewähltem Wert. */
+function recoveryCol(m: RecoveryMetric, d: TodayData): Col {
   const sleep = d.sleepMinutes;
   switch (m) {
-    case 'score':
-      return {
-        key: m,
-        visual: <SleepRing progress={d.sleepScore ? d.sleepScore.total / 100 : 0} />,
-        value: d.sleepScore ? String(d.sleepScore.total) : null,
-        unit: '',
-        label: 'Schlafwert',
-        hint: d.sleepScore?.rating ?? 'letzte Nacht',
-      };
     case 'sleep':
       return {
         key: m,
-        visual: withScore ? <WeekBars days={d.sleepWeek} /> : <SleepRing progress={sleep !== null ? sleep / d.sleepGoalMinutes : 0} />,
+        visual: <SleepRing progress={sleep !== null ? sleep / d.sleepGoalMinutes : 0} />,
         value: sleep !== null ? formatSleep(sleep) : null,
         unit: 'h',
         label: 'Schlaf',
@@ -304,7 +295,7 @@ function recoveryCol(m: RecoveryMetric, d: TodayData, withScore: boolean): Col {
   }
 }
 
-/** Erholung: bis zu drei frei gewählte Werte (Schlafwert, Schlaf, Uhrzeiten, Ruhepuls, HRV) – je mit kleiner Grafik. */
+/** Erholung: bis zu drei frei gewählte Werte (Schlaf, Uhrzeiten, Ruhepuls, HRV) – je mit kleiner Grafik. */
 export function RecoveryTile({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
   const metrics = useRecoveryMetrics();
   const none = d.sleepMinutes === null && d.sleepWeek.every((v) => v === null) && d.restingHr7 === null && d.hrv7 === null;
@@ -317,9 +308,9 @@ export function RecoveryTile({ d, onEdit }: { d: TodayData; onEdit: () => void }
       </Card>
     );
   }
-  const cols = metrics.map((m) => recoveryCol(m, d, metrics.includes('score')));
+  const cols = metrics.map((m) => recoveryCol(m, d));
   return (
-    <Card label="Erholung" icon="heart" area="progress" onPress={() => router.push('/schlafwert')} onLongPress={onEdit}>
+    <Card label="Erholung" icon="heart" area="progress" onPress={() => router.push('/schlaf-verlauf')} onLongPress={onEdit}>
       <View style={styles.triple}>
         {cols.map((c, i) => (
           <Fragment key={c.key}>
@@ -349,7 +340,7 @@ export function RecoveryTile({ d, onEdit }: { d: TodayData; onEdit: () => void }
   );
 }
 
-/** Schlafwert-Ring (40 pt, Strich 4) mit Mond – gefüllt nach Schlafwert ÷ 100, zeichnet sich beim Öffnen. */
+/** Schlafring (40 pt, Strich 4) mit Mond – gefüllt nach Schlaf ÷ Schlafziel, zeichnet sich beim Öffnen. */
 function SleepRing({ progress }: { progress: number }) {
   const reduced = useReducedMotion();
   const size = 40;
@@ -434,7 +425,7 @@ function PulseLine({ on }: { on: boolean }) {
   );
 }
 
-/** Werte der letzten 7 Tage (Schlaf oder HRV) als kleine Balken; der letzte leuchtet. Wachsen beim Öffnen gestaffelt von unten. */
+/** HRV der letzten 7 Tage als kleine Balken; der letzte leuchtet. Wachsen beim Öffnen gestaffelt von unten. */
 function WeekBars({ days }: { days: (number | null)[] }) {
   const max = Math.max(1, ...days.map((v) => v ?? 0));
   return (

@@ -1,10 +1,9 @@
 /** Was die Kachel „Erholung“ zeigt – frei wählbar, höchstens drei, in dieser Reihenfolge. */
 
-export const RECOVERY_METRICS = ['score', 'sleep', 'bedtime', 'wake', 'restingHr', 'hrv'] as const;
+export const RECOVERY_METRICS = ['sleep', 'bedtime', 'wake', 'restingHr', 'hrv'] as const;
 export type RecoveryMetric = (typeof RECOVERY_METRICS)[number];
 
 export const RECOVERY_LABEL: Record<RecoveryMetric, string> = {
-  score: 'Schlafwert',
   sleep: 'Schlaf',
   bedtime: 'Eingeschlafen',
   wake: 'Aufgewacht',
@@ -13,7 +12,7 @@ export const RECOVERY_LABEL: Record<RecoveryMetric, string> = {
 };
 
 export const RECOVERY_MAX = 3;
-export const RECOVERY_DEFAULT: RecoveryMetric[] = ['score', 'sleep', 'bedtime'];
+export const RECOVERY_DEFAULT: RecoveryMetric[] = ['sleep', 'bedtime', 'wake'];
 /** So sah die Kachel am Anfang aus. */
 export const RECOVERY_CLASSIC: RecoveryMetric[] = ['sleep', 'restingHr', 'hrv'];
 

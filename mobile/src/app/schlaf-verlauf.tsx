@@ -1,23 +1,21 @@
 import { router } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   ReduceMotion,
-  useAnimatedProps,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withDelay,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Circle } from 'react-native-svg';
 
-import { Button, Icon, ModalHeader, Text, useCountUp, type IconName } from '@/components/ui';
+import { Button, Icon, ModalHeader, Text, type IconName } from '@/components/ui';
 import { useDb } from '@/db';
 import { healthDays } from '@/db/health';
 import { formatSleep, type HealthDayValues } from '@/domain/health';
-import { bedtimeMinutes, formatBedtime, SCORE_MAX, scoreNights, usualBedtime, type SleepScore } from '@/domain/sleep-score';
+import { bedtimeMinutes, formatBedtime, usualBedtime } from '@/domain/sleep-times';
 import { RECOVERY_CLASSIC, RECOVERY_LABEL, RECOVERY_MAX, RECOVERY_METRICS, toggleRecovery } from '@/domain/recovery-metrics';
 import { useHealthSettings } from '@/features/health-settings';
 import { setRecoveryMetrics, useRecoveryMetrics } from '@/features/recovery-tile';
@@ -29,31 +27,26 @@ import { useToday } from '@/lib/use-today';
 import { areas, colors, radius, space, withAlpha } from '@/theme/tokens';
 
 /**
- * Schlaf im Verlauf: Schlafwert der gewählten Nacht mit seinen drei Teilen, die letzten 14 Nächte als Balken
+ * Schlaf im Verlauf: Dauer und Uhrzeiten der gewählten Nacht, die letzten 14 Nächte als Balken
  * von Einschlafen bis Aufwachen (antippen wählt eine Nacht) und – mit Watch – die Phasen.
  */
 
 const SKY = areas.progress.color;
 const NIGHTS = 14;
-// Im Browser laufen animierte SVG-Eigenschaften nicht zuverlässig – dort steht der Ring gleich.
-const SVG_MOTION = process.env.EXPO_OS !== 'web';
 const EASE = Easing.bezier(0.2, 0.8, 0.2, 1);
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const WEEKDAY = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 
-type Night = HealthDayValues & { score: SleepScore | null; bed: number | null; wake: number | null };
+type Night = HealthDayValues & { bed: number | null; wake: number | null };
 
-export default function SleepScoreScreen() {
+export default function SleepHistoryScreen() {
   const db = useDb();
   const today = useToday();
   const health = useHealthSettings();
   const { data } = useLoad(async () => {
     // Davor bis zu 13 Nächte, damit auch die älteste gezeigte Nacht eine „übliche“ Einschlafzeit hat.
     const days = (await healthDays(db, addDays(today, -(NIGHTS + 13)), today)).filter((d) => (d.sleepMinutes ?? 0) > 0);
-    const scores = scoreNights(days);
-    const all: Night[] = days.map((d, i) => ({
+    const all: Night[] = days.map((d) => ({
       ...d,
-      score: scores[i],
       bed: d.sleepStart ? bedtimeMinutes(d.sleepStart) : null,
       wake: d.sleepEnd ? bedtimeMinutes(d.sleepEnd) : null,
     }));
@@ -76,12 +69,8 @@ export default function SleepScoreScreen() {
       ) : (
         <>
           <Hero night={sel} isToday={sel.day === today} />
-          <Parts score={sel.score} />
           <Chart nights={nights} sel={sel.day} usual={data.usual} today={today} onPick={(d) => setPicked(d)} />
           <Phases night={sel} />
-          <Text variant="caption" tone="faint" align="center">
-            Eigener Wert nach Apples Aufbau – kann von der Watch etwas abweichen.
-          </Text>
         </>
       )}
       {data ? <TilePicker /> : null}
@@ -97,41 +86,41 @@ function dayLabel(day: string, today: string): string {
   return `Nacht zum ${WEEKDAY[d.getDay()]}, ${d.getDate()}.${d.getMonth() + 1}.`;
 }
 
-// ---------- Kopf: großer Ring mit Wert ----------
+// ---------- Kopf: Dauer und Uhrzeiten ----------
 
 function Hero({ night, isToday }: { night: Night; isToday: boolean }) {
   const today = useToday();
-  const total = night.score?.total ?? 0;
-  const shown = useCountUp(total, 1100);
   return (
     <View style={styles.hero}>
-      <Ring progress={total / 100} size={168} stroke={12}>
-        <Text style={styles.heroValue}>{night.score ? Math.round(shown) : '–'}</Text>
-        <Text variant="callout" style={{ color: SKY }}>
-          {night.score?.rating ?? 'kein Wert'}
+      <View style={styles.moon}>
+        <View style={styles.glow} />
+        <Icon name="moon" size={30} color={SKY} />
+      </View>
+      <View style={styles.valueRow}>
+        <Text style={styles.heroValue}>{formatSleep(night.sleepMinutes ?? 0)}</Text>
+        <Text variant="title" tone="muted">
+          h
         </Text>
-      </Ring>
-      <Text variant="headline">{isToday ? 'Letzte Nacht' : dayLabel(night.day, today)}</Text>
-      {/* Uhrzeiten klar nebeneinander: eingeschlafen · Dauer · aufgewacht. */}
-      <View style={styles.times}>
-        <TimeStat icon="dinner" label="Eingeschlafen" value={night.bed !== null ? formatBedtime(night.bed) : '–'} />
-        <View style={styles.timesLine}>
-          <Text variant="caption" style={{ color: SKY, fontWeight: '600' }}>
-            {formatSleep(night.sleepMinutes ?? 0)} h
-          </Text>
+      </View>
+      <Text variant="callout" tone="muted">
+        {isToday ? 'Letzte Nacht' : dayLabel(night.day, today)}
+      </Text>
+      {/* Uhrzeiten klar nebeneinander: eingeschlafen – aufgewacht. */}
+      {night.bed !== null && night.wake !== null ? (
+        <View style={styles.times}>
+          <TimeStat icon="dinner" label="Eingeschlafen" value={formatBedtime(night.bed)} />
           <View style={styles.timesTrack}>
             <View style={styles.timesDot} />
             <View style={styles.timesBar} />
             <View style={styles.timesDot} />
           </View>
+          <TimeStat icon="breakfast" label="Aufgewacht" value={formatBedtime(night.wake)} />
         </View>
-        <TimeStat icon="breakfast" label="Aufgewacht" value={night.wake !== null ? formatBedtime(night.wake) : '–'} />
-      </View>
-      {night.bed === null ? (
+      ) : (
         <Text variant="caption" tone="faint">
           Selbst eingetragen – ohne Uhrzeiten.
         </Text>
-      ) : null}
+      )}
     </View>
   );
 }
@@ -146,77 +135,6 @@ function TimeStat({ icon, label, value }: { icon: IconName; label: string; value
       </Text>
     </View>
   );
-}
-
-function Ring({ progress, size, stroke, children }: { progress: number; size: number; stroke: number; children: ReactNode }) {
-  const reduced = useReducedMotion();
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const p = Math.max(0, Math.min(1, progress));
-  const still = reduced || !SVG_MOTION;
-  const k = useSharedValue(still ? p : 0);
-  useEffect(() => {
-    if (still) return;
-    k.set(withTiming(p, { duration: 1100, easing: EASE, reduceMotion: ReduceMotion.System }));
-  }, [k, p, still]);
-  const props = useAnimatedProps(() => ({ strokeDashoffset: c * (1 - k.value) }));
-  const ring = { cx: size / 2, cy: size / 2, r, stroke: SKY, strokeWidth: stroke, fill: 'none', strokeLinecap: 'round' as const, strokeDasharray: [c, c] };
-  return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <View style={[styles.glow, { width: size * 0.7, height: size * 0.7, borderRadius: size }]} />
-      <Svg width={size} height={size} style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }] }]}>
-        <Circle cx={size / 2} cy={size / 2} r={r} stroke={withAlpha(SKY, 0.15)} strokeWidth={stroke} fill="none" />
-        {still ? <Circle {...ring} strokeDashoffset={c * (1 - p)} /> : <AnimatedCircle {...ring} animatedProps={props} />}
-      </Svg>
-      {children}
-    </View>
-  );
-}
-
-// ---------- Die drei Teile ----------
-
-const PARTS: { key: 'duration' | 'bedtime' | 'interruptions'; label: string; missing: string }[] = [
-  { key: 'duration', label: 'Dauer', missing: '' },
-  { key: 'bedtime', label: 'Einschlafzeit', missing: 'ohne Uhrzeit' },
-  { key: 'interruptions', label: 'Unterbrechungen', missing: 'ohne Watch-Phasen' },
-];
-
-function Parts({ score }: { score: SleepScore | null }) {
-  return (
-    <View style={styles.card}>
-      {PARTS.map((p, i) => {
-        const v = score ? score[p.key] : null;
-        const max = SCORE_MAX[p.key];
-        return (
-          <View key={p.key} style={styles.partRow}>
-            <View style={styles.partHead}>
-              <Text variant="callout">{p.label}</Text>
-              <Text variant="callout" tone={v === null ? 'faint' : 'muted'} style={{ fontVariant: ['tabular-nums'] }}>
-                {v === null ? p.missing || '–' : `${v} / ${max}`}
-              </Text>
-            </View>
-            <View style={styles.track}>
-              <Fill share={v === null ? 0 : v / max} i={i} />
-            </View>
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-function Fill({ share, i }: { share: number; i: number }) {
-  const reduced = useReducedMotion();
-  const k = useSharedValue(reduced ? share : 0);
-  useEffect(() => {
-    if (reduced) {
-      k.set(share);
-      return;
-    }
-    k.set(withDelay(150 + i * 110, withTiming(share, { duration: 800, easing: EASE, reduceMotion: ReduceMotion.System }), ReduceMotion.System));
-  }, [k, share, i, reduced]);
-  const style = useAnimatedStyle(() => ({ transform: [{ scaleX: Math.max(0, Math.min(1, k.value)) }] }));
-  return <Animated.View style={[styles.fill, style]} />;
 }
 
 // ---------- 14 Nächte: Balken von Einschlafen bis Aufwachen ----------
@@ -427,8 +345,10 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.lg, gap: space.lg, paddingBottom: space.xxl },
   hero: { alignItems: 'center', gap: space.md, paddingTop: space.sm },
-  heroValue: { fontSize: 52, lineHeight: 58, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'], letterSpacing: -1.5 },
-  glow: { position: 'absolute', backgroundColor: withAlpha(SKY, 0.1) },
+  moon: { width: 64, height: 64, alignItems: 'center', justifyContent: 'center' },
+  glow: { position: 'absolute', width: 64, height: 64, borderRadius: 32, backgroundColor: withAlpha(SKY, 0.14) },
+  valueRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4, marginTop: -space.xs },
+  heroValue: { fontSize: 52, lineHeight: 60, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'], letterSpacing: -1.5 },
   card: {
     padding: space.lg,
     gap: space.md,
@@ -436,10 +356,6 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     backgroundColor: colors.glass,
   },
-  partRow: { gap: 6 },
-  partHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-  track: { height: 6, borderRadius: 3, backgroundColor: withAlpha(SKY, 0.14), overflow: 'hidden' },
-  fill: { height: 6, width: '100%', borderRadius: 3, backgroundColor: SKY, transformOrigin: 'left' },
   chartHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   gridRow: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center', height: 1 },
   hour: { width: 34, fontSize: 11, fontVariant: ['tabular-nums'] },
@@ -455,8 +371,7 @@ const styles = StyleSheet.create({
   times: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', marginTop: space.xs },
   timeStat: { alignItems: 'center', gap: 2, width: 104 },
   timeValue: { fontSize: 24, lineHeight: 29, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
-  timesLine: { flex: 1, alignItems: 'center', gap: 6, marginTop: -14 },
-  timesTrack: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
+  timesTrack: { flex: 1, flexDirection: 'row', alignItems: 'center', marginTop: 6 },
   timesDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: SKY },
   timesBar: { flex: 1, height: 2, backgroundColor: withAlpha(SKY, 0.4) },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },

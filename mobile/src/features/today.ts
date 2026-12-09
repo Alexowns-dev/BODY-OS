@@ -11,7 +11,7 @@ import { weeklyInsight, type Insight } from '@/domain/insight';
 import { comebackProgress, weekStart, type Comeback } from '@/domain/comeback';
 import { completeDayFilter } from '@/domain/day-completeness';
 import { healthAverages } from '@/domain/health';
-import { bedtimeMinutes, scoreNights, type SleepScore } from '@/domain/sleep-score';
+import { bedtimeMinutes } from '@/domain/sleep-times';
 import { MEALS, sumNutrients, type Meal, type Nutrients, type Targets } from '@/domain/nutrition';
 import { addDays, goalEtaRange, smoothTrend, weightNote, weightStats } from '@/domain/weight';
 import { toDayKey } from '@/lib/date';
@@ -56,8 +56,6 @@ export type TodayData = {
   supplements: Supplement[];
   /** Letztes abgeschlossenes Training, mit Ø Puls, wenn eine Watch lief. */
   lastWorkout: (WorkoutSummary & { hrAvg: number | null }) | null;
-  /** Eigener Schlafwert der letzten Nacht (null = kein Schlaf). */
-  sleepScore: SleepScore | null;
   /** Schlaf je Nacht der letzten 7 Tage in Minuten, älteste zuerst (null = kein Wert) – für die kleinen Balken. */
   sleepWeek: (number | null)[];
   /** Einschlaf- und Aufwachzeit je Nacht der letzten 7 Tage (Minuten ab Mittag), älteste zuerst. */
@@ -85,8 +83,7 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
     getSteps(db, today),
     listSupplements(db, today),
     listWorkouts(db, { limit: 1 }),
-    // 3 Wochen: 7 Nächte für die Kachel, davor bis zu 13 Nächte für die übliche Einschlafzeit.
-    healthDays(db, addDays(today, -20), today),
+    healthDays(db, addDays(today, -6), today),
   ]);
   const plan = await getPlan(db);
   const last = recent[0] ?? null;
@@ -113,15 +110,13 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
   const workoutsThisWeek = trainingDayKeys.filter((d) => d >= monday && d <= today).length;
   const weekTrained = Array.from({ length: 7 }, (_, i) => trainingDayKeys.includes(addDays(monday, i)));
   const nights = health.filter((h) => h.sleepMinutes !== null && h.sleepMinutes > 0);
-  const scores = scoreNights(nights);
-  const nightByDay = new Map(nights.map((n, i) => [n.day, { n, score: scores[i] }]));
+  const nightByDay = new Map(nights.map((n) => [n.day, { n }]));
   const week = Array.from({ length: 7 }, (_, i) => nightByDay.get(addDays(today, i - 6)));
   const sleepWeek = week.map((w) => w?.n.sleepMinutes ?? null);
   const bedtimeWeek = week.map((w) => (w?.n.sleepStart ? bedtimeMinutes(w.n.sleepStart) : null));
   const wakeWeek = week.map((w) => (w?.n.sleepEnd ? bedtimeMinutes(w.n.sleepEnd) : null));
-  const last7 = health.filter((h) => h.day >= addDays(today, -6));
-  const recovery = healthAverages(last7);
-  const hrvByDay = new Map(last7.map((h) => [h.day, h.hrvMs]));
+  const recovery = healthAverages(health);
+  const hrvByDay = new Map(health.map((h) => [h.day, h.hrvMs]));
   const hrvDays = Array.from({ length: 7 }, (_, i) => hrvByDay.get(addDays(today, i - 6)) ?? null);
 
   // Wochenanalyse nur aus vollständig eingetragenen Tagen der letzten 7 Tage (ohne heute).
@@ -161,7 +156,6 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
     meals,
     supplements,
     lastWorkout: last ? { ...last, hrAvg: lastWatch?.hrAvg ?? null } : null,
-    sleepScore: nightByDay.get(today)?.score ?? null,
     sleepWeek,
     bedtimeWeek,
     wakeWeek,
