@@ -55,13 +55,6 @@ export function useDesignClock(): Clock {
   return { intro, loop, animate };
 }
 
-/** Stehender Takt (Endzustand, ohne Bewegung) – für die kurz eingeblendete volle Grafik beim Antippen. */
-export function useStillClock(): Clock {
-  const intro = useSharedValue(END);
-  const loop = useSharedValue(0);
-  return { intro, loop, animate: false };
-}
-
 export function ClockProvider({ clock, children }: { clock: Clock; children: ReactNode }) {
   return <ClockContext.Provider value={clock}>{children}</ClockContext.Provider>;
 }

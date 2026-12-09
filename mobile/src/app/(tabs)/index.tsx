@@ -5,7 +5,7 @@ import Animated, { LinearTransition } from 'react-native-reanimated';
 
 import { Rings } from '@/components/charts/Rings';
 import { ClockProvider, useDesignClock } from '@/components/home/design-clock';
-import { DesignBoost } from '@/components/home/DesignBoost';
+import { lifted, useBoostLift } from '@/components/home/design-boost';
 import { DesignGraphic, lighten, vivid } from '@/components/home/DesignGraphic';
 import { BAR_KIND, DesignLegendRow } from '@/components/home/DesignLegend';
 import { DesignSheet } from '@/components/home/DesignSheet';
@@ -315,9 +315,10 @@ function DayRings({ d }: { d: TodayData }) {
 function DesignHero({ design, views, size }: { design: Exclude<HomeDesign, 'original'>; views: RingView[]; size: number }) {
   const clock = useDesignClock();
   const [boost, setBoost] = useState(0);
+  const lift = useBoostLift(boost);
   const color = (v: RingView) => vivid(RING_COLOR[v.metric]);
   const items = views.map((v) => ({
-    progress: v.progress,
+    progress: lifted(v.progress, lift),
     color: color(v),
     light: lighten(color(v), 0.6),
     goal: isGoalRing(v.metric),
@@ -334,7 +335,6 @@ function DesignHero({ design, views, size }: { design: Exclude<HomeDesign, 'orig
             setBoost((b) => b + 1);
           }}>
           <DesignGraphic design={design} size={size} items={items} />
-          <DesignBoost boost={boost} design={design} items={items} size={size} />
         </Pressable>
         <View style={[styles.legend, views.length >= 4 && { gap: space.sm }]}>
           {views.map((v) => (
