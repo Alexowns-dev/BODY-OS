@@ -115,6 +115,7 @@ import {
 } from '@/domain/coach-change';
 import { healthSummaryText } from '@/domain/health';
 import { setsPerGroup, volumeText } from '@/domain/muscle-volume';
+import { ESTIMATE_SYSTEM, ESTIMATE_TOOL, ESTIMATE_TOOL_NAME, estimatePrompt, parseFoodEstimate } from '@/domain/food-estimate';
 import { LABEL_PROMPT, LABEL_SYSTEM, LABEL_TOOL, LABEL_TOOL_NAME, parseLabelReading, type LabelReading } from '@/domain/label-reading';
 import { ACTIVITY_LEVELS, computeTargets, formatGram, formatKcal, proteinReferenceKg, sumNutrients, type Meal, type Per100 } from '@/domain/nutrition';
 import { addDays, weightStats } from '@/domain/weight';
@@ -740,6 +741,44 @@ export async function readNutritionLabel(jpegBase64: string): Promise<LabelReadi
   const use = message.content.find((b) => b.type === 'tool_use' && b.name === LABEL_TOOL_NAME);
   if (!use || use.type !== 'tool_use') throw new CoachAiError('other', `keine Werte (${message.stop_reason ?? '–'})`);
   return parseLabelReading(use.input);
+}
+
+/**
+ * KI-Schätzung aus der Suche („Weckmann“): schickt nur den Suchbegriff an Claude – ohne deine Daten – und bekommt
+ * typische Werte pro 100 g/ml zurück. Braucht den eingeschalteten Coach und zählt aufs Monatslimit (unter 1 Cent).
+ */
+export async function estimateFoodByName(term: string): Promise<LabelReading> {
+  const s = getCoachAi();
+  if (!s.enabled) throw new CoachAiError('off');
+  const key = await getApiKey();
+  if (!key) throw new CoachAiError('nokey');
+  const month = monthKey(new Date());
+  if (budget(currentUsage(usageStore.get(), month), s.limitUsd).blocked) throw new CoachAiError('limit');
+  const body: Anthropic.MessageCreateParamsNonStreaming = {
+    // Nährwert-Wissen statt Rechnerei – Sonnet trifft typische Werte deutlich verlässlicher als Haiku.
+    model: AI_MODELS.sonnet.id,
+    max_tokens: 400,
+    system: ESTIMATE_SYSTEM,
+    tools: [ESTIMATE_TOOL],
+    tool_choice: { type: 'tool', name: ESTIMATE_TOOL_NAME },
+    messages: [{ role: 'user', content: estimatePrompt(term) }],
+  };
+  let res: Response;
+  try {
+    res = await request('/messages', key, { method: 'POST', body: JSON.stringify(body) });
+  } catch {
+    throw new CoachAiError('network');
+  }
+  if (!res.ok) {
+    const f = await failureInfo(res);
+    throw new CoachAiError(f.kind, f.detail);
+  }
+  const message = (await res.json()) as Anthropic.Message;
+  usageStore.set(addUsage(usageStore.get(), month, costUsd(message.model, message.usage)));
+  if (message.stop_reason === 'refusal') throw new CoachAiError('refusal');
+  const use = message.content.find((b) => b.type === 'tool_use' && b.name === ESTIMATE_TOOL_NAME);
+  if (!use || use.type !== 'tool_use') throw new CoachAiError('other', `keine Werte (${message.stop_reason ?? '–'})`);
+  return parseFoodEstimate(use.input, term);
 }
 
 /** Langzeit-Teil des Datenpakets – geht bei jeder Frage mit, bleibt durch feste Grenzen klein. */

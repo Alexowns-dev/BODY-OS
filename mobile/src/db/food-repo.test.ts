@@ -56,6 +56,16 @@ describe('Lebensmittel', () => {
     for (const f of await searchFoods(db, 'reis')) assert.match(f.name.toLowerCase(), /reis/);
   });
 
+  it('eigene Liste kennt regionale Wörter („Topfen“ → Quark)', async () => {
+    const db = await createTestDb();
+    const quark = await searchFoods(db, 'quark');
+    assert.ok(quark.length > 0);
+    assert.deepEqual(
+      (await searchFoods(db, 'Topfen')).map((f) => f.id),
+      quark.map((f) => f.id),
+    );
+  });
+
   it('kennt Ballaststoffe der Grundnahrungsmittel', async () => {
     const db = await createTestDb();
     const oats = (await searchFoods(db, 'Haferflocken')).find((f) => f.id === 'basic_haferflocken');

@@ -1,5 +1,6 @@
 import { blsDraft, blsFoodId, type BlsFood } from '../domain/bls.ts';
 import { estimateToFood, type FoodLogDraft } from '../domain/coach-ai.ts';
+import { withSynonyms } from '../domain/food-synonyms.ts';
 import { fuzzyMatch } from '../domain/fuzzy.ts';
 import type { DayNutrition } from '../domain/insight.ts';
 import {
@@ -115,7 +116,7 @@ export async function searchFoods(db: Db, query: string, limit = 30): Promise<Fo
   );
   const q = normalize(query.trim());
   const words = q.split(/\s+/).filter(Boolean);
-  const rank = (typoTolerant: boolean) =>
+  const rank = (typoTolerant: boolean, terms: readonly string[]) =>
     rows
       .map((r) => {
         const name = normalize(`${r.name} ${r.brand ?? ''}`);
@@ -123,17 +124,23 @@ export async function searchFoods(db: Db, query: string, limit = 30): Promise<Fo
         const compact = name.replace(/[^a-z0-9]/g, '');
         const base = r.favorite * 100 + Math.min(r.uses, 50) * 2;
         if (typoTolerant) {
-          const typos = fuzzyMatch(words, name, compact);
+          const typos = fuzzyMatch(terms, name, compact);
           return typos === null ? null : { r, score: base - typos * 40 };
         }
-        if (!words.every((w) => name.includes(w) || compact.includes(w))) return null;
-        const prefix = words.some((w) => name.startsWith(w) || name.includes(` ${w}`)) ? 1 : 0;
+        if (!terms.every((w) => name.includes(w) || compact.includes(w))) return null;
+        const prefix = terms.some((w) => name.startsWith(w) || name.includes(` ${w}`)) ? 1 : 0;
         return { r, score: base + prefix * 10 };
       })
       .filter((x): x is { r: FoodRow & { uses: number }; score: number } => x !== null);
-  let hits = rank(false);
+  let hits = rank(false, words);
+  // Regionale Wörter: „Semmel“ findet auch „Brötchen“ (mit kleinem Abschlag gegenüber genauen Treffern).
+  const synonyms = withSynonyms(words);
+  if (synonyms) {
+    const seen = new Set(hits.map((h) => h.r.id));
+    for (const h of rank(false, synonyms)) if (!seen.has(h.r.id)) hits.push({ ...h, score: h.score - 5 });
+  }
   // Nichts gefunden? Dann mit Tippfehlern („Jogurt“ → „Joghurt“).
-  if (!hits.length && words.length) hits = rank(true);
+  if (!hits.length && words.length) hits = rank(true, words);
   return hits
     .sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name, 'de'))
     .slice(0, limit)

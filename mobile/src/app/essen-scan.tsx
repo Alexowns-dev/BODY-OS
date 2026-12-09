@@ -9,7 +9,7 @@ import { useDb } from '@/db';
 import { findFoodByBarcode, refreshFoodUnit, saveFood } from '@/db/food';
 import { gtinFromCode } from '@/domain/barcode';
 import { coachReady, useCoachAi } from '@/features/coach-ai';
-import { fetchOffProduct } from '@/features/open-food-facts';
+import { fetchOffProduct, lookupOffBarcode } from '@/features/open-food-facts';
 import { haptic } from '@/lib/haptics';
 import { closeModal } from '@/lib/navigation';
 import { fontFamily } from '@/theme/fonts';
@@ -18,7 +18,7 @@ import { areas, colors, radius, space } from '@/theme/tokens';
 type Status =
   | { kind: 'scanning' }
   | { kind: 'looking'; code: string }
-  | { kind: 'unknown'; code: string }
+  | { kind: 'unknown'; code: string; name: string | null; brand: string | null }
   | { kind: 'error'; code: string; message: string };
 
 /** Barcode scannen → Produkt aus deiner Liste oder Open Food Facts → Menge wählen. */
@@ -50,12 +50,19 @@ export default function FoodScan() {
           .catch(() => false)
           .finally(() => clearTimeout(timer));
       }
-      const foodId = known?.id ?? (await fetchOffProduct(code).then((d) => (d ? saveFood(db, d, 'off') : null)));
+      let foodId = known?.id ?? null;
+      // Kennt Open Food Facts nur Name und Marke (ohne Nährwerte), sind die beim Anlegen schon eingetragen.
+      let hint: { name: string | null; brand: string | null } = { name: null, brand: null };
+      if (!foodId) {
+        const found = await lookupOffBarcode(code);
+        if (found?.draft) foodId = await saveFood(db, found.draft, 'off');
+        else if (found) hint = { name: found.name, brand: found.brand };
+      }
       if (foodId) {
         router.replace({ pathname: '/essen-menge', params: { foodId, meal: params.meal, day: params.day } });
         return;
       }
-      setStatus({ kind: 'unknown', code });
+      setStatus({ kind: 'unknown', code, ...hint });
     } catch (e) {
       setStatus({ kind: 'error', code, message: e instanceof Error ? e.message : String(e) });
     }
@@ -80,9 +87,12 @@ export default function FoodScan() {
   };
 
   // Nicht gefunden: mit KI-Coach zuerst das Nährwert-Foto (schneller als abtippen), sonst selbst anlegen.
-  const createButtons = (code: string) => {
+  const createButtons = (code: string, name: string | null, brand: string | null) => {
     const go = (pathname: '/essen-etikett' | '/essen-schnell') =>
-      router.replace({ pathname, params: { meal: params.meal, day: params.day, mode: 'custom', barcode: code } });
+      router.replace({
+        pathname,
+        params: { meal: params.meal, day: params.day, mode: 'custom', barcode: code, name: name ?? undefined, brand: brand ?? undefined },
+      });
     return coachReady(ai) ? (
       <>
         <Button title="Nährwerte abfotografieren" icon="camera" onPress={() => go('/essen-etikett')} />
@@ -142,10 +152,11 @@ export default function FoodScan() {
             <>
               <Text variant="headline">Produkt nicht gefunden</Text>
               <Text variant="callout" tone="muted">
-                {status.code} fehlt in der offenen Datenbank oder hat dort keine brauchbaren Nährwerte. Leg es einmal an – beim
-                nächsten Scan ist es da.
+                {status.name
+                  ? `„${status.name}“ steht in der offenen Datenbank, aber ohne brauchbare Nährwerte. Leg es einmal an – Name und Barcode sind schon eingetragen, beim nächsten Scan ist es da.`
+                  : `${status.code} fehlt in der offenen Datenbank oder hat dort keine brauchbaren Nährwerte. Leg es einmal an – beim nächsten Scan ist es da.`}
               </Text>
-              {createButtons(status.code)}
+              {createButtons(status.code, status.name, status.brand)}
               <Button title="Nochmal scannen" variant="secondary" onPress={retry} />
             </>
           ) : status.kind === 'error' ? (

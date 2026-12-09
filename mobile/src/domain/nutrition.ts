@@ -320,7 +320,7 @@ function num(v: unknown): number | null {
 }
 
 /** „xx:gut-und-gunstig“ → „Gut Und Gunstig“; Strings bleiben, wie sie sind. */
-function cleanBrand(brands: unknown): string | null {
+export function cleanBrand(brands: unknown): string | null {
   const first = Array.isArray(brands) ? brands[0] : typeof brands === 'string' ? brands.split(',')[0] : null;
   if (typeof first !== 'string' || first.trim() === '') return null;
   const raw = first.replace(/^[a-z]{2}:/, '').trim();

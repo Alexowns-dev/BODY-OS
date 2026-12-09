@@ -32,8 +32,8 @@ export default function LegalScreen() {
           Server, kein Tracking und keine Werbung.
         </Item>
         <Item title="KI-Coach (Claude von Anthropic)">
-          Nur wenn du ihn mit deinem eigenen Schlüssel nutzt: Dann gehen deine Nachrichten, Nährwert-Fotos und die Daten,
-          die du in den KI-Einstellungen freigibst, direkt an Anthropic. Dafür gelten die Bedingungen von Anthropic.
+          Nur wenn du ihn mit deinem eigenen Schlüssel nutzt: Dann gehen deine Nachrichten, Nährwert-Fotos, Suchbegriffe für
+          KI-Schätzungen und die Daten, die du in den KI-Einstellungen freigibst, direkt an Anthropic. Dafür gelten die Bedingungen von Anthropic.
         </Item>
         <Item title="Lebensmittelsuche und Barcode">
           Nur der Suchbegriff bzw. der Barcode geht an Open Food Facts – keine persönlichen Daten.

@@ -6,6 +6,7 @@ import { MEAL_SHORT, isMeal } from '@/components/food/FoodItem';
 import { Button, ModalHeader, Segmented, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { addQuickEntry, saveFood } from '@/db/food';
+import { estimateNote } from '@/domain/food-estimate';
 import type { LabelReading } from '@/domain/label-reading';
 import { formatGram, mealForHour, type FoodUnit, type Meal } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
@@ -38,20 +39,31 @@ const field = (n: number | null | undefined) => (n === null || n === undefined ?
 /**
  * „Schnell“: nur Kalorien (+ Protein), wenn du auswärts isst und schätzen musst.
  * „Eigenes“: Lebensmittel mit Nährwerten pro 100 g anlegen (z. B. von der Packung) – danach immer in der Suche.
- * Vom Nährwert-Foto kommend ist alles vorausgefüllt; gespeichert wird erst, wenn du es bestätigst.
+ * Vom Nährwert-Foto oder der KI-Schätzung kommend ist alles vorausgefüllt; gespeichert wird erst, wenn du es bestätigst.
  */
 export default function QuickAdd() {
   const db = useDb();
-  const params = useLocalSearchParams<{ meal?: string; day?: string; mode?: string; barcode?: string; name?: string; label?: string }>();
+  const params = useLocalSearchParams<{
+    meal?: string;
+    day?: string;
+    mode?: string;
+    barcode?: string;
+    name?: string;
+    brand?: string;
+    label?: string;
+    /** '1' = Werte von der KI geschätzt (aus der Suche), sonst vom Nährwert-Foto. */
+    estimate?: string;
+  }>();
   const day = dayParam(params.day);
   const ai = useCoachAi();
   const [read] = useState(() => readParam(params.label));
+  const estimated = read !== null && params.estimate === '1';
   const [mode, setMode] = useState<Mode>(params.mode === 'custom' || read ? 'custom' : 'quick');
   const [meal, setMeal] = useState<Meal>(isMeal(params.meal) ? params.meal : mealForHour(new Date().getHours()));
   const readPortion = read?.portions.find((p) => p.label.startsWith('1 Portion'));
   const [f, setF] = useState({
     name: read?.name ?? params.name ?? '',
-    brand: read?.brand ?? '',
+    brand: read?.brand ?? params.brand ?? '',
     kcal: field(read?.per100.kcal),
     protein: field(read?.per100.protein),
     carbs: field(read?.per100.carbs),
@@ -99,7 +111,7 @@ export default function QuickAdd() {
           portions,
           unit,
         },
-        read ? 'label_photo' : 'custom',
+        read && !estimated ? 'label_photo' : 'custom',
       );
       haptic.success();
       router.replace({ pathname: '/essen-menge', params: { foodId, meal, day } });
@@ -121,10 +133,10 @@ export default function QuickAdd() {
       {read ? (
         <View style={styles.readNote}>
           <Text variant="callout" style={{ fontWeight: '600' }}>
-            Vom Foto abgelesen
+            {estimated ? 'Von der KI geschätzt' : 'Vom Foto abgelesen'}
           </Text>
           <Text variant="caption" tone="muted">
-            Bitte kurz mit der Packung vergleichen – die Werte gelten pro 100 {read.unit}.
+            {estimated ? estimateNote(read.unit) : `Bitte kurz mit der Packung vergleichen – die Werte gelten pro 100 ${read.unit}.`}
           </Text>
           {read.warning ? (
             <Text variant="caption" tone="warn">

@@ -3,11 +3,13 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { FoodItem, MEAL_SHORT, isMeal } from '@/components/food/FoodItem';
-import { Icon, ModalHeader, PressableScale, Segmented, Text, type IconName } from '@/components/ui';
+import { Button, Icon, ModalHeader, PressableScale, Segmented, Text, type IconName } from '@/components/ui';
 import { useDb } from '@/db';
 import { addFoodEntry, favoriteFoods, foodsForMeal, saveBlsFood, saveFood, searchFoods, type Food } from '@/db/food';
 import { BLS_SOURCE, blsFoodId, searchBls, type BlsFood } from '@/domain/bls';
+import { AI_ERROR_TEXT } from '@/domain/coach-ai';
 import { forAmount, formatGram, mealForHour, type FoodDraft, type Meal } from '@/domain/nutrition';
+import { CoachAiError, coachReady, estimateFoodByName, useCoachAi } from '@/features/coach-ai';
 import { searchOff } from '@/features/open-food-facts';
 import { dayParam } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
@@ -33,6 +35,9 @@ export default function FoodSearch() {
   const [error, setError] = useState<string | null>(null);
   /** Gerade per „+“ eingetragen (Lebensmittel-IDs) – zeigt ein Häkchen. */
   const [added, setAdded] = useState<string[]>([]);
+  /** KI-Schätzung für Dinge, die in keiner Datenbank stehen („Weckmann“). */
+  const [estimate, setEstimate] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const ai = useCoachAi();
   const q = query.trim();
 
   // Ohne Suchbegriff: Vorschläge passend zur Mahlzeit – morgens das übliche Frühstück, abends das Abendessen.
@@ -92,6 +97,26 @@ export default function FoodSearch() {
     }
   };
 
+  // Nur der Suchbegriff geht an Claude; die Werte füllen das Formular „Eigenes Lebensmittel“ vor – du prüfst und speicherst.
+  const estimateWithAi = async () => {
+    if (estimate.busy) return;
+    setEstimate({ busy: true, error: null });
+    try {
+      const reading = await estimateFoodByName(q);
+      if (!reading.ok) {
+        haptic.error();
+        setEstimate({ busy: false, error: reading.reason });
+        return;
+      }
+      haptic.success();
+      setEstimate({ busy: false, error: null });
+      router.push({ pathname: '/essen-schnell', params: { meal, day, mode: 'custom', label: JSON.stringify(reading), estimate: '1' } });
+    } catch (e) {
+      haptic.error();
+      setEstimate({ busy: false, error: e instanceof CoachAiError ? AI_ERROR_TEXT[e.kind] : 'Die Schätzung hat nicht geklappt. Versuch es noch mal.' });
+    }
+  };
+
   const quickAdd = async (f: Food, grams: number, label: string | null) => {
     try {
       await addFoodEntry(db, { foodId: f.id, grams, meal, day, portionLabel: label });
@@ -142,6 +167,7 @@ export default function FoodSearch() {
             onChangeText={(v) => {
               setQuery(v);
               setError(null);
+              setEstimate((s) => (s.error ? { ...s, error: null } : s));
               if (v.trim().length < 3) setOff({ state: 'idle' });
             }}
             placeholder="z. B. Skyr, Haferflocken, Reis"
@@ -236,6 +262,28 @@ export default function FoodSearch() {
           </Section>
         ) : null}
 
+        {showOff && off.state === 'done' && coachReady(ai) ? (
+          <View style={styles.estimate}>
+            <Button
+              title={estimate.busy ? 'Schätze …' : `„${q.length > 22 ? `${q.slice(0, 21)}…` : q}“ per KI schätzen`}
+              icon="coach"
+              variant="secondary"
+              onPress={estimateWithAi}
+              disabled={estimate.busy}
+            />
+            {estimate.error ? (
+              <Text variant="callout" tone="danger" style={styles.hint}>
+                {estimate.error}
+              </Text>
+            ) : (
+              <Text variant="caption" tone="faint" style={styles.hint}>
+                Nicht dabei? Claude schätzt typische Werte, du prüfst sie vor dem Speichern. Dafür geht nur der Suchbegriff an
+                Anthropic.
+              </Text>
+            )}
+          </View>
+        ) : null}
+
         {q && q.length < 3 && !data?.local.length && !bls.length ? (
           <Text variant="callout" tone="muted" style={styles.hint}>
             Weiter tippen für Marken und Produkte …
@@ -315,4 +363,5 @@ const styles = StyleSheet.create({
   sectionTitle: { marginLeft: space.xs },
   sectionBox: { backgroundColor: colors.surface, borderRadius: radius.card - 4, borderCurve: 'continuous', paddingVertical: 4 },
   hint: { paddingHorizontal: space.md, paddingVertical: space.sm },
+  estimate: { gap: space.xs },
 });

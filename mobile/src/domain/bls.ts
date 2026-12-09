@@ -4,6 +4,7 @@
  * Gesucht wird im Arbeitsspeicher; erst beim Antippen wird ein Lebensmittel in deine Liste übernommen.
  */
 import { BLS_DATA } from './bls-data.ts';
+import { withSynonyms } from './food-synonyms.ts';
 import { allowedTypos, fuzzyMatch, soundAlike, typosInText } from './fuzzy.ts';
 import { eggPortions, isEgg, type FoodDraft, type FoodUnit, type Per100 } from './nutrition.ts';
 
@@ -79,12 +80,18 @@ function exactHits(words: readonly string[]): { food: BlsFood; score: number }[]
  * Suche: Alle Wörter müssen vorkommen. Ganz vorne steht, was genau so heißt („Hafer Flocken“ bei „Haferflocken“),
  * dann Namen, die mit dem Suchwort als eigenem Wort beginnen („Reis gekocht“ vor „Reiswaffel“),
  * dann Treffer am Wortanfang – und kurze, schlichte Namen vor langen Gerichten.
+ * Regionale Wörter suchen zusätzlich mit dem üblichen („Semmel“ → auch „Brötchen“, siehe food-synonyms.ts).
  * Findet das nichts, verzeiht die Suche Tippfehler (siehe fuzzy.ts).
  */
 export function searchBls(query: string, limit = 25): BlsFood[] {
   let words = searchText(query).split(' ').filter(Boolean);
   if (!words.length || words.join('').length < 2) return [];
   let hits = exactHits(words);
+  const synonyms = withSynonyms(words);
+  if (synonyms) {
+    const seen = new Set(hits.map((h) => h.food.code));
+    for (const h of exactHits(synonyms)) if (!seen.has(h.food.code)) hits.push({ food: h.food, score: h.score - 5 });
+  }
   // „Kaese“, „Muesli“, „Broetchen“: ae/oe/ue als ä/ö/ü lesen – nur wenn die Suche so nichts findet.
   if (!hits.length && words.some((w) => /ae|oe|ue/.test(w))) {
     const spelled = words.map((w) => w.replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u'));

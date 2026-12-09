@@ -25,7 +25,7 @@ type Status = { kind: 'camera' } | { kind: 'reading' } | { kind: 'failed'; title
  */
 export default function LabelPhoto() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ meal?: string; day?: string; barcode?: string; name?: string }>();
+  const params = useLocalSearchParams<{ meal?: string; day?: string; barcode?: string; name?: string; brand?: string }>();
   const [permission, requestPermission] = useCameraPermissions();
   const [status, setStatus] = useState<Status>({ kind: 'camera' });
   const [size, setSize] = useState<string | undefined>(undefined);
@@ -63,7 +63,7 @@ export default function LabelPhoto() {
       haptic.success();
       router.replace({
         pathname: '/essen-schnell',
-        params: { meal: params.meal, day: params.day, mode: 'custom', barcode: params.barcode, name: params.name, label: JSON.stringify(reading) },
+        params: { meal: params.meal, day: params.day, mode: 'custom', barcode: params.barcode, name: params.name, brand: params.brand, label: JSON.stringify(reading) },
       });
     } catch (e) {
       haptic.error();
@@ -144,8 +144,11 @@ export default function LabelPhoto() {
   );
 }
 
-function openForm(params: { meal?: string; day?: string; barcode?: string; name?: string }) {
-  router.replace({ pathname: '/essen-schnell', params: { meal: params.meal, day: params.day, mode: 'custom', barcode: params.barcode, name: params.name } });
+function openForm(params: { meal?: string; day?: string; barcode?: string; name?: string; brand?: string }) {
+  router.replace({
+    pathname: '/essen-schnell',
+    params: { meal: params.meal, day: params.day, mode: 'custom', barcode: params.barcode, name: params.name, brand: params.brand },
+  });
 }
 
 const styles = StyleSheet.create({
