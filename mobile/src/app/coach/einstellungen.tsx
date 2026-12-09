@@ -9,7 +9,6 @@ import { useDb } from '@/db';
 import { deleteAllConversations, listAkte, listConversations } from '@/db/coach';
 import {
   AI_ERROR_TEXT,
-  AI_MODELS,
   AI_MODES,
   budget,
   checkKey,
@@ -43,11 +42,11 @@ const CONSOLE_LIMITS = 'https://console.anthropic.com/settings/limits';
 type Check = { state: 'idle' } | { state: 'busy' } | { state: 'ok' } | { state: 'error'; text: string };
 
 const SHARE_ROWS: { key: keyof CoachShare; icon: IconName; area: 'training' | 'food' | 'progress' | 'today'; label: string; detail: string }[] = [
-  { key: 'training', icon: 'training', area: 'training', label: 'Training', detail: 'Plan, Kraftwerte; ältere Einheiten bei Bedarf' },
-  { key: 'food', icon: 'food', area: 'food', label: 'Essen', detail: 'Ziele, heute, 7 Tage; älteres bei Bedarf' },
-  { key: 'weight', icon: 'scale', area: 'progress', label: 'Gewicht', detail: 'Trend, Tempo, Ziel; Verlauf bei Bedarf' },
+  { key: 'training', icon: 'training', area: 'training', label: 'Training', detail: 'Plan und Kraftwerte' },
+  { key: 'food', icon: 'food', area: 'food', label: 'Essen', detail: 'Ziele und letzte 7 Tage' },
+  { key: 'weight', icon: 'scale', area: 'progress', label: 'Gewicht', detail: 'Trend, Tempo, Ziel' },
   { key: 'body', icon: 'settings', area: 'today', label: 'Körperdaten', detail: 'Alter, Größe, Geschlecht, Alltag' },
-  { key: 'health', icon: 'heart', area: 'today', label: 'Gesundheit', detail: 'Schlaf, Schritte, Ruhepuls, HRV, Puls im Training; Verlauf bei Bedarf' },
+  { key: 'health', icon: 'heart', area: 'today', label: 'Gesundheit', detail: 'Schlaf, Schritte, Puls, HRV' },
 ];
 
 /** KI-Coach: Zugang, Modell, Kosten und was der Coach sehen darf – alles an einem Ort. */
@@ -109,7 +108,7 @@ export default function CoachSettingsScreen() {
 
       <Group
         title="API-Schlüssel"
-        footer="Der Schlüssel liegt nur im Schlüsselbund dieses iPhones – nicht in Backups, nicht in der Datensicherung – und geht ausschließlich an Anthropic. Abgerechnet wird über dein eigenes Anthropic-Konto.">
+        footer="Liegt nur im Schlüsselbund dieses iPhones und geht nur an Anthropic. Abgerechnet wird über dein Anthropic-Konto.">
         {showInput ? (
           <KeyInput
             onCancel={s.keyHint ? () => setEditing(false) : undefined}
@@ -142,7 +141,7 @@ export default function CoachSettingsScreen() {
         {showInput ? <ActionRow icon="share" label="Schlüssel bei Anthropic erstellen" onPress={() => void Linking.openURL(CONSOLE_KEYS)} /> : null}
       </Group>
 
-      <Group title="Modell" footer="Unter jeder Antwort steht klein, welches Modell geantwortet hat und was sie gekostet hat.">
+      <Group title="Modell" footer="Unter jeder Antwort stehen Modell und Kosten.">
         {AI_MODES.map((m) => {
           const selected = s.mode === m.value;
           return (
@@ -183,7 +182,7 @@ export default function CoachSettingsScreen() {
 
       <Group
         title={`Verbrauch · ${month}`}
-        footer="Gezählt wird hier in der App anhand jeder Antwort – eine gute Näherung. Die harte Grenze setzt du zusätzlich in der Anthropic Console unter „Limits“.">
+        footer="In der App gezählt, also eine Näherung. Eine feste Grenze setzt du in der Anthropic Console.">
         <View style={styles.usage}>
           <View style={styles.usageHead}>
             <Text variant="title" style={{ fontVariant: ['tabular-nums'] }}>
@@ -207,7 +206,7 @@ export default function CoachSettingsScreen() {
           </View>
           {b.blocked ? (
             <Text variant="caption" tone="danger">
-              Limit erreicht – der Coach pausiert bis zum Monatsersten oder bis du das Limit erhöhst.
+              Limit erreicht – erhöhe es oder warte bis zum Monatsersten.
             </Text>
           ) : b.warn ? (
             <Text variant="caption" tone="warn">
@@ -232,7 +231,7 @@ export default function CoachSettingsScreen() {
 
       <Group
         title="Was der Coach sieht"
-        footer="Nur wenn du eine Frage stellst, geht eine kurze Zusammenfassung an Anthropic. Ältere Einträge schlägt der Coach nur nach, wenn die Frage sie braucht – unter der Antwort steht dann „Nachgesehen“. Nie dein Name. API-Daten nutzt Anthropic standardmäßig nicht zum Training.">
+        footer="Nur bei einer Frage geht eine kurze Zusammenfassung an Anthropic, nie dein Name. Älteres schlägt der Coach nur bei Bedarf nach. Anthropic trainiert standardmäßig nicht mit API-Daten.">
         {SHARE_ROWS.map((r) => (
           <View key={r.key} style={styles.shareRow}>
             <View style={[styles.rowIcon, { backgroundColor: areas[r.area].soft }]}>
@@ -259,7 +258,7 @@ export default function CoachSettingsScreen() {
 
       <Group
         title="Gedächtnis"
-        footer="Dauerhaftes, das du dem Coach erzählst, steht sortiert in der Akte und geht bei jeder Frage mit. Alles Messbare rechnet die App jedes Mal frisch aus – und der Coach schlägt Älteres bei Bedarf nach.">
+        footer="Was du dem Coach Dauerhaftes erzählst, steht in der Akte und geht bei jeder Frage mit.">
         <Row
           icon="brain"
           area="coach"
@@ -269,7 +268,7 @@ export default function CoachSettingsScreen() {
         />
       </Group>
 
-      <Group title="Gespräche" footer="Gespräche liegen nur auf diesem iPhone. Mitgeschickt werden höchstens die letzten zwölf Nachrichten des laufenden Gesprächs.">
+      <Group title="Gespräche" footer="Liegen nur auf diesem iPhone. Mitgeschickt werden höchstens die letzten 12 Nachrichten.">
         <Row icon="history" area="coach" label="Frühere Gespräche" value={chats ? String(chats) : ''} onPress={() => router.push(base === '/coach' ? '/coach/verlauf' : '/einstellungen/verlauf')} />
         <ActionRow
           icon="trash"
@@ -279,18 +278,14 @@ export default function CoachSettingsScreen() {
         />
       </Group>
 
-      <Text variant="caption" tone="faint" align="center">
-        Modelle: {AI_MODELS.haiku.label} · {AI_MODELS.sonnet.label} · {AI_MODELS.opus.label}
-      </Text>
-
       <Sheet
         visible={confirm !== null}
         onClose={() => setConfirm(null)}
         title={confirm === 'key' ? 'Schlüssel entfernen?' : 'Alle Gespräche löschen?'}
         message={
           confirm === 'key'
-            ? 'Der Coach antwortet erst wieder, wenn du einen Schlüssel einfügst. Bei Anthropic bleibt der Schlüssel gültig – dort kannst du ihn sperren.'
-            : 'Alle Nachrichten mit dem Coach werden von diesem iPhone gelöscht. Akte, Vereinbarungen und Check-ins bleiben.'
+            ? 'Der Coach antwortet erst wieder mit neuem Schlüssel. Bei Anthropic bleibt er gültig.'
+            : 'Alle Nachrichten werden gelöscht. Akte, Vereinbarungen und Check-ins bleiben.'
         }
         actions={[
           {
@@ -383,7 +378,7 @@ function KeyInput({ onSaved, onCancel }: { onSaved: (tested: boolean) => void; o
         </Text>
       ) : (
         <Text variant="caption" tone="muted">
-          In der Anthropic Console unter „API Keys“ erstellen und hier einfügen. Nie in Chats oder Nachrichten teilen.
+          In der Anthropic Console erstellen und hier einfügen. Nie weitergeben.
         </Text>
       )}
       <View style={styles.inputActions}>

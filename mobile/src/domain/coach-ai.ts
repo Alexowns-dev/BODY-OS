@@ -41,14 +41,14 @@ export const AI_MODES: { value: AiMode; label: string; detail: string; cost: str
   {
     value: 'auto',
     label: 'Automatisch',
-    detail: 'Kurze Fragen beantwortet Haiku, Analysen und Pläne Sonnet.',
+    detail: 'Haiku für Kurzes, Sonnet für Analysen.',
     cost: 'ca. 0,1–1 Cent pro Nachricht',
   },
-  { value: 'sparsam', label: 'Sparsam', detail: 'Immer Haiku – schnell und sehr günstig.', cost: 'ca. 0,1 Cent pro Nachricht' },
+  { value: 'sparsam', label: 'Sparsam', detail: 'Immer Haiku – schnell, sehr günstig.', cost: 'ca. 0,1 Cent pro Nachricht' },
   {
     value: 'gruendlich',
     label: 'Gründlich',
-    detail: 'Immer Opus – für knifflige Fragen und große Umstellungen.',
+    detail: 'Immer Opus – für knifflige Fragen.',
     cost: 'ca. 2–5 Cent pro Nachricht',
   },
 ];

@@ -5,6 +5,7 @@ import Animated, { LinearTransition } from 'react-native-reanimated';
 
 import { Rings } from '@/components/charts/Rings';
 import { ClockProvider, useDesignClock } from '@/components/home/design-clock';
+import { DesignBoost } from '@/components/home/DesignBoost';
 import { DesignGraphic, lighten, vivid } from '@/components/home/DesignGraphic';
 import { BAR_KIND, DesignLegendRow } from '@/components/home/DesignLegend';
 import { DesignSheet } from '@/components/home/DesignSheet';
@@ -24,7 +25,6 @@ import { setHomeCards, useHomeCards } from '@/features/home-cards';
 import {
   openDesignSheet,
   previewInput,
-  replayHomeDesign,
   setPreviewMode,
   useHomeDesign,
   type HomeDesign,
@@ -314,27 +314,27 @@ function DayRings({ d }: { d: TodayData }) {
 /** Oberer Bereich in einem der neuen Designs: Grafik links, Werte mit passender Leiste rechts – gleiche Anordnung wie die Ringe. */
 function DesignHero({ design, views, size }: { design: Exclude<HomeDesign, 'original'>; views: RingView[]; size: number }) {
   const clock = useDesignClock();
+  const [boost, setBoost] = useState(0);
   const color = (v: RingView) => vivid(RING_COLOR[v.metric]);
+  const items = views.map((v) => ({
+    progress: v.progress,
+    color: color(v),
+    light: lighten(color(v), 0.6),
+    goal: isGoalRing(v.metric),
+  }));
   return (
     <ClockProvider clock={clock}>
       <View style={styles.hero}>
+        {/* Antippen: einmal alles voll (mit Vibration), dann zurück zum jetzigen Stand – wie bei den Ringen. */}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Tagesziele – Animation neu starten"
+          accessibilityLabel="Tagesziele"
           onPress={() => {
             haptic.select();
-            replayHomeDesign();
+            setBoost((b) => b + 1);
           }}>
-          <DesignGraphic
-            design={design}
-            size={size}
-            items={views.map((v) => ({
-              progress: v.progress,
-              color: color(v),
-              light: lighten(color(v), 0.6),
-              goal: isGoalRing(v.metric),
-            }))}
-          />
+          <DesignGraphic design={design} size={size} items={items} />
+          <DesignBoost boost={boost} design={design} items={items} size={size} />
         </Pressable>
         <View style={[styles.legend, views.length >= 4 && { gap: space.sm }]}>
           {views.map((v) => (

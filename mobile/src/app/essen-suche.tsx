@@ -277,8 +277,7 @@ export default function FoodSearch() {
               </Text>
             ) : (
               <Text variant="caption" tone="faint" style={styles.hint}>
-                Nicht dabei? Claude schätzt typische Werte, du prüfst sie vor dem Speichern. Dafür geht nur der Suchbegriff an
-                Anthropic.
+                Nicht dabei? Claude schätzt typische Werte, du prüfst sie.
               </Text>
             )}
           </View>

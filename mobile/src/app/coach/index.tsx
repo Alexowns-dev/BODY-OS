@@ -788,8 +788,7 @@ function SetupCard({ enabled, onSetup }: { enabled: boolean; onSetup: () => void
         <>
           <Text variant="headline">Frag mich alles zu Training und Essen</Text>
           <Text variant="callout" tone="muted" style={{ lineHeight: 21 }}>
-            Mit deinem eigenen Anthropic-Schlüssel antworte ich auf deine Daten zugeschnitten und trage Essen für dich ein. Du zahlst
-            nur, was du nutzt – meist unter einem Cent pro Nachricht, mit festem Monatslimit.
+            Mit deinem Anthropic-Schlüssel. Meist unter einem Cent pro Nachricht, mit Monatslimit.
           </Text>
           <View style={styles.steps}>
             {['Konto in der Anthropic Console anlegen, Guthaben aufladen', 'API-Schlüssel erstellen', 'Hier einfügen – fertig'].map(

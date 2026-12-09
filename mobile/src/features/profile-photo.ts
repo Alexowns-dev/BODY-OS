@@ -6,7 +6,7 @@ import { Platform } from 'react-native';
 import { kv } from '@/lib/kv';
 
 /**
- * Profilbild: ein quadratisch zugeschnittenes Foto aus der Fotos-App. Es liegt nur auf diesem iPhone
+ * Profilbild: ein Foto aus der Fotos-App (rund angezeigt, mittig gefüllt). Es liegt nur auf diesem iPhone
  * (Dokumente-Ordner der App), wird nirgends hochgeladen und gehört nicht zur Sicherung.
  * Im Speicher steht nur der Dateiname – der Pfad zum App-Ordner kann sich bei Updates ändern.
  * Web-Vorschau: das Bild als Daten-URL im localStorage.
@@ -47,12 +47,14 @@ function setStored(stored: string | null): void {
   listeners.forEach((l) => l());
 }
 
-/** Fotos-App öffnen, quadratisch zuschneiden, speichern. false = abgebrochen. */
+/**
+ * Fotos-App öffnen, speichern. false = abgebrochen.
+ * Ohne Zuschneiden: Damit nutzt iOS die moderne Fotoauswahl, die sofort aufgeht – mit Zuschneiden käme der alte
+ * Dialog, der bei großer Mediathek Sekunden lädt. Die runde Anzeige füllt mittig, ein Quadrat braucht es nicht.
+ */
 export async function pickProfilePhoto(): Promise<boolean> {
   const res = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
-    allowsEditing: true,
-    aspect: [1, 1],
     quality: 0.7,
     base64: Platform.OS === 'web',
   });

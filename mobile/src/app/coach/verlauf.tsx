@@ -43,7 +43,7 @@ function List() {
       {data && !list.length ? (
         <EmptyState icon="coach" area="coach" title="Noch keine Gespräche" message="Was du mit dem Coach besprichst, findest du hier wieder." />
       ) : (
-        <Group footer="Gespräche bleiben auf diesem iPhone und in deiner Datensicherung. Wichtiges merkt sich der Coach zusätzlich in der Akte – auch über Gespräche hinweg.">
+        <Group footer="Bleiben auf diesem iPhone und in deiner Datensicherung.">
           {list.map((c) => (
             <ConversationRow key={c.id} c={c} />
           ))}

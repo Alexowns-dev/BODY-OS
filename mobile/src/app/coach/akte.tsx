@@ -42,8 +42,7 @@ export default function CoachAkteScreen() {
     <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <ModalHeader title="Was ich über dich weiß" back />
       <Text variant="callout" tone="muted" style={{ lineHeight: 21, marginTop: -space.md }}>
-        Dauerhaftes, das du dem Coach erzählst, landet hier – sortiert und begrenzt. Zahlen wie Gewicht, Essen oder Training stehen nicht
-        hier, die rechnet die App jedes Mal frisch aus. Alles bleibt auf diesem iPhone und in deiner Datensicherung.
+        Was du dem Coach Dauerhaftes erzählst. Zahlen rechnet die App jedes Mal frisch aus.
       </Text>
 
       {AKTE_SECTIONS.map((sec) => {
@@ -98,7 +97,7 @@ export default function CoachAkteScreen() {
         visible={confirm}
         onClose={() => setConfirm(false)}
         title="Akte leeren?"
-        message="Alles, was der Coach dauerhaft über dich weiß, wird gelöscht. Gespräche, Vereinbarungen und deine Daten bleiben."
+        message="Gespräche, Vereinbarungen und deine Daten bleiben."
         actions={[
           {
             label: 'Leeren',

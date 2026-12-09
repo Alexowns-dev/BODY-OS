@@ -84,7 +84,7 @@ export default function DataScreen() {
 
       <Group
         title="Sicherung"
-        footer="Eine Datei mit allem: Profil, Gewicht, Training, Essen, Schlaf, Coach-Gespräche und deine Einstellungen (ohne KI-Schlüssel – den trägst du nach einem Umzug neu ein). Im Teilen-Menü „In Dateien sichern“ → iCloud Drive wählen – dann ist nichts verloren, auch wenn das iPhone es ist.">
+        footer="Eine Datei mit allem außer dem KI-Schlüssel. Im Teilen-Menü „In Dateien sichern“ → iCloud Drive wählen.">
         <Row
           icon="share"
           area="today"

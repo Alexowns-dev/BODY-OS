@@ -116,7 +116,7 @@ export default function SettingsScreen() {
 
       <Group
         title="Verbindungen"
-        footer="Apple Health: BODY OS liest deine Werte und trägt nur dein Gewicht ein. Der KI-Coach läuft mit deinem eigenen Anthropic-Schlüssel.">
+        footer="Apple Health: BODY OS liest deine Werte und trägt nur dein Gewicht ein.">
         <Row
           icon="heart"
           area="today"

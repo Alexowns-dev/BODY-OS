@@ -133,8 +133,7 @@ export default function LabelPhoto() {
               Nährwerttabelle ins Bild
             </Text>
             <Text variant="caption" tone="muted" align="center">
-              Claude liest die Werte pro 100 g ab, du prüfst sie danach. Das Foto geht nur dafür an Anthropic und wird in BODY OS
-              nicht gespeichert.
+              Claude liest die Werte ab, du prüfst sie. Das Foto wird nicht gespeichert.
             </Text>
             <Button title="Foto machen" icon="camera" onPress={shoot} disabled={!granted} />
           </>
