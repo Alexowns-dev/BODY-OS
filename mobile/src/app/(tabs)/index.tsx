@@ -33,10 +33,11 @@ import { RING_COLOR, useRingSettings } from '@/features/ring-settings';
 import { needsWelcome } from '@/features/first-run';
 import { useHealthSettings } from '@/features/health-settings';
 import { loadToday, type TodayData } from '@/features/today';
-import { formatDayLong, formatDayShort, toDayKey } from '@/lib/date';
+import { formatDayLong, formatDayShort, fromDayKey, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { kv } from '@/lib/kv';
 import { useLoad } from '@/lib/use-load';
+import { useToday } from '@/lib/use-today';
 import { areas, colors, radius, space, withAlpha } from '@/theme/tokens';
 
 /** Farbe je Kennzahl – gleiche Farbe in Ring, Legende und Essen-Tab. */
@@ -81,6 +82,8 @@ function rows(ids: HomeCard[]): HomeCard[][] {
 
 export default function TodayScreen() {
   const db = useDb();
+  // Datum oben: wechselt um Mitternacht, auch wenn die App offen bleibt.
+  const today = useToday();
   // Nach jedem Abgleich mit Apple Health neu laden (Schritte, Schlaf).
   const { lastSyncAt } = useHealthSettings();
   const { data, reload } = useLoad(() => loadToday(db), lastSyncAt ?? '');
@@ -130,7 +133,7 @@ export default function TodayScreen() {
   );
 
   return (
-    <Screen title="Heute" area="today" eyebrow={formatDayLong(new Date())} showSettings scrollEnabled={!dragging} stagger={false}>
+    <Screen title="Heute" area="today" eyebrow={formatDayLong(fromDayKey(today))} showSettings scrollEnabled={!dragging} stagger={false}>
       {data ? (
         <>
           <DayRings d={data} />

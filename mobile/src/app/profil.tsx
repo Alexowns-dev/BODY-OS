@@ -9,7 +9,13 @@ import { Button, ModalHeader, Segmented, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { updateProfile, type Profile } from '@/db/profile';
 import { addWeight, validateKg } from '@/db/weights';
-import { ACTIVITY_LEVELS, computeTargets, formatKcal, type ActivityLevel, type Sex } from '@/domain/nutrition';
+import {
+  ACTIVITY_LEVELS,
+  computeTargets,
+  formatKcal,
+  type ActivityLevel,
+  type Sex,
+} from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
 import { formatWeight } from '@/domain/weight';
 import { resetMeasuredTdee } from '@/features/coach-ai';
@@ -96,6 +102,13 @@ const plausibleKg = (s: string) => {
 /** „2026-12-05“ → „, übernommen am 05.12.“ */
 const measuredAt = (day: string | null) => (day ? `, übernommen am ${day.slice(8, 10)}.${day.slice(5, 7)}.` : '');
 
+/** Was bei einer eingetragenen, aber unpassenden Angabe fehlt. */
+const RANGE_HINT: Record<string, string> = {
+  Gewicht: 'Gewicht zwischen 20 und 400 kg',
+  Geburtsjahr: 'Geburtsjahr zwischen 1920 und 2015',
+  Größe: 'Größe zwischen 100 und 250 cm',
+};
+
 /**
  * Profil-Bereiche: `?bereich=du|ziel|ernaehrung|training` zeigt genau einen Bereich.
  * Ohne Parameter: alles auf einer Seite (Einrichtung, z. B. „Ziele berechnen“).
@@ -135,6 +148,10 @@ export default function ProfileScreen() {
     fiberOverride: opt(f.fiber),
     year: new Date().getFullYear(),
   });
+
+  // Eingetragen, aber außerhalb des sinnvollen Bereichs – dann sagt der Hinweis, was passt.
+  const filled = (m: string) =>
+    (m === 'Gewicht' && opt(f.weight) !== null) || (m === 'Geburtsjahr' && opt(f.birthYear) !== null) || (m === 'Größe' && opt(f.height) !== null);
 
   const save = async () => {
     try {
@@ -362,7 +379,7 @@ export default function ProfileScreen() {
             <>
               <Text variant="callout" tone="muted">
                 Für Vorschläge fehlt noch:{' '}
-                {preview.missing.map((m) => (m === 'Gewicht' && opt(f.weight) !== null ? 'Gewicht zwischen 20 und 400 kg' : m)).join(', ')}. Du
+                {preview.missing.map((m) => (m in RANGE_HINT && filled(m) ? RANGE_HINT[m] : m)).join(', ')}. Du
                 kannst Kalorien und Protein trotzdem selbst festlegen.
               </Text>
               <View style={styles.row2}>

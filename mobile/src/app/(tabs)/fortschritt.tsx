@@ -47,6 +47,7 @@ import { formatDayCompact, formatMonthRange, fromDayKey, toDayKey } from '@/lib/
 import { haptic } from '@/lib/haptics';
 import { kv } from '@/lib/kv';
 import { useLoad } from '@/lib/use-load';
+import { useToday } from '@/lib/use-today';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
 const BLUE = areas.progress.color;
@@ -82,7 +83,8 @@ export default function ProgressScreen() {
     return { entries, profile, strength, health, volume: setsPerGroup(workSets) };
   }, lastSyncAt ?? '');
 
-  const today = toDayKey(new Date());
+  // Über den Tages-Hook: wechselt um Mitternacht, auch wenn der Tab offen bleibt.
+  const today = useToday();
   const daily = data ? toDaily(data.entries) : [];
   const stats = weightStats(daily);
   const goal = data?.profile.goalWeightKg ?? null;

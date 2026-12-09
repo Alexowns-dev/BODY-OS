@@ -29,8 +29,10 @@ import {
   useCoachDataTick,
   useCoachUsage,
 } from '@/features/coach-ai';
+import { fromDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
+import { useToday } from '@/lib/use-today';
 import { fontFamily } from '@/theme/fonts';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
@@ -69,7 +71,8 @@ export default function CoachSettingsScreen() {
   }, []);
 
   const b = budget(usage, s.limitUsd);
-  const month = new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date());
+  const today = useToday();
+  const month = new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(fromDayKey(today));
   const showInput = editing || !s.keyHint;
 
   async function runTest() {

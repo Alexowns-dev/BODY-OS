@@ -10,6 +10,7 @@ import {
   isEgg,
   kcalShare,
   forAmount,
+  formatGramInput,
   mealForHour,
   mealScore,
   pickUsualCombo,
@@ -20,6 +21,7 @@ import {
   sumNutrients,
   type TargetInput,
 } from './nutrition.ts';
+import { parseDecimal } from './training.ts';
 
 // Erfundene Beispielperson für Tests – keine echten Daten.
 const base: TargetInput = {
@@ -83,6 +85,14 @@ describe('Zielberechnung', () => {
   it('nennt fehlende Angaben', () => {
     const r = computeTargets({ ...base, sex: null, heightCm: null });
     assert.deepEqual(r, { ok: false, missing: ['Geschlecht', 'Größe'] });
+  });
+
+  it('unsinnige Angaben zählen als fehlend (kein negatives Ziel aus einem Tippfehler)', () => {
+    assert.deepEqual(computeTargets({ ...base, birthYear: 199 }), { ok: false, missing: ['Geburtsjahr'] });
+    assert.deepEqual(computeTargets({ ...base, birthYear: 2030 }), { ok: false, missing: ['Geburtsjahr'] });
+    assert.deepEqual(computeTargets({ ...base, heightCm: 30 }), { ok: false, missing: ['Größe'] });
+    assert.deepEqual(computeTargets({ ...base, heightCm: 1800 }), { ok: false, missing: ['Größe'] });
+    assert.ok(computeTargets({ ...base, birthYear: 2026 - 14, heightCm: 100 }).ok);
   });
 
   it('Protein-Bezugsgewicht bei Übergewicht', () => {
@@ -288,5 +298,15 @@ describe('pickUsualCombo', () => {
     assert.equal(pickUsualCombo(days), null);
     const more = [...days, { day: '2026-03-04', foodIds: ['skyr', 'hafer', 'hafer'] }];
     assert.deepEqual(pickUsualCombo(more), { foodIds: ['hafer', 'skyr'], days: 3 });
+  });
+});
+
+describe('formatGramInput', () => {
+  it('schreibt Mengen ohne Tausenderpunkt, damit die Eingabe sie wieder richtig liest', () => {
+    assert.equal(formatGramInput(1000), '1000');
+    assert.equal(formatGramInput(4999.5), '4999,5');
+    assert.equal(formatGramInput(62.5), '62,5');
+    assert.equal(parseDecimal(formatGramInput(1000)), 1000);
+    assert.equal(parseDecimal(formatGramInput(1250.5)), 1250.5);
   });
 });

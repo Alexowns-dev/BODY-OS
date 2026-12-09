@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { Icon, Text } from '@/components/ui';
 import type { Tracking } from '@/domain/exercise-catalog';
-import { formatKg, parseDecimal, parseIntSafe, type Suggestion } from '@/domain/training';
+import { formatKg, formatKgInput, parseDecimal, parseIntSafe, type Suggestion } from '@/domain/training';
 import type { SetPatch, WorkoutSet } from '@/db/workouts';
 import { haptic } from '@/lib/haptics';
 import { fontFamily } from '@/theme/fonts';
@@ -30,15 +30,15 @@ type Fields = { a: string; b: string };
 function fieldsFor(set: Pick<WorkoutSet, 'weightKg' | 'reps' | 'durationS' | 'distanceM'>, tracking: Tracking): Fields {
   switch (tracking) {
     case 'weight_reps':
-      return { a: set.weightKg !== null ? formatKg(set.weightKg) : '', b: set.reps !== null ? String(set.reps) : '' };
+      return { a: set.weightKg !== null ? formatKgInput(set.weightKg) : '', b: set.reps !== null ? String(set.reps) : '' };
     case 'reps':
       return { a: '', b: set.reps !== null ? String(set.reps) : '' };
     case 'time':
       return { a: '', b: set.durationS !== null ? String(set.durationS) : '' };
     case 'distance_time':
       return {
-        a: set.distanceM !== null ? formatKg(set.distanceM / 1000) : '',
-        b: set.durationS !== null ? formatKg(set.durationS / 60) : '',
+        a: set.distanceM !== null ? formatKgInput(set.distanceM / 1000) : '',
+        b: set.durationS !== null ? formatKgInput(set.durationS / 60) : '',
       };
   }
 }

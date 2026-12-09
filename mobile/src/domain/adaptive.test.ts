@@ -154,6 +154,6 @@ describe('Gesprächs-Kurzfassung', () => {
     assert.equal(parseSummary('Nichts.'), '');
     assert.equal(parseSummary('  '), '');
     assert.equal(summariesText([]), '');
-    assert.match(summariesText([{ at: '2026-12-03T18:00:00.000Z', summary: 'Knie zwickt.' }]), /Frühere Gespräche.*\n• 03\.12\.: Knie zwickt\./);
+    assert.match(summariesText([{ at: new Date(2026, 11, 3, 18).toISOString(), summary: 'Knie zwickt.' }]), /Frühere Gespräche.*\n• 03\.12\.: Knie zwickt\./);
   });
 });

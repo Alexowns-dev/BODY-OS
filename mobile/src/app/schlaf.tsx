@@ -5,10 +5,11 @@ import { Button, Icon, ModalHeader, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { getSleepDetail, setSleep, type SleepDetail } from '@/db/health';
 import { useHealthSettings } from '@/features/health-settings';
-import { formatTime, toDayKey } from '@/lib/date';
+import { formatTime } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { closeModal } from '@/lib/navigation';
 import { useLoad } from '@/lib/use-load';
+import { useToday } from '@/lib/use-today';
 import { colors, metricColors, radius, space } from '@/theme/tokens';
 
 const QUICK = [360, 390, 420, 450, 480, 510];
@@ -19,7 +20,7 @@ const fmt = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStar
 /** Schlaf der letzten Nacht: kommt aus Apple Health (mit Phasen) oder in zwei Taps selbst eingetragen. */
 export default function SleepEntry() {
   const db = useDb();
-  const day = toDayKey(new Date());
+  const day = useToday();
   const health = useHealthSettings();
   const [minutes, setMinutes] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);

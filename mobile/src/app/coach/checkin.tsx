@@ -10,11 +10,11 @@ import { shiftDay } from '@/domain/coach-insights';
 import { CHECKIN_QUESTIONS, CHECKIN_SLEEP_NIGHTS, checkinWeek, type Checkin, type CheckinKey } from '@/domain/coach-memory';
 import { formatSleep } from '@/domain/health';
 import { submitCheckin, useCoachAi } from '@/features/coach-ai';
-import { toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useKeyboardInset } from '@/lib/keyboard';
 import { closeModal } from '@/lib/navigation';
 import { useLoad } from '@/lib/use-load';
+import { useToday } from '@/lib/use-today';
 import { fontFamily } from '@/theme/fonts';
 import { areas, colors, metricColors, radius, space } from '@/theme/tokens';
 
@@ -36,7 +36,7 @@ export default function CoachCheckinScreen() {
   const db = useDb();
   const insets = useSafeAreaInsets();
   const { share } = useCoachAi();
-  const today = toDayKey(new Date());
+  const today = useToday();
   const w = checkinWeek(today);
   const monday = shiftDay(w.sunday, -6);
   const scroll = useRef<ScrollViewInstance>(null);

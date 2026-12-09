@@ -100,11 +100,27 @@ export function kcalShare(grams: number, kcalPerGram: 4 | 9, kcal: number): numb
   return kcal > 0 ? Math.round(((grams * kcalPerGram) / kcal) * 100) : 0;
 }
 
+/**
+ * Plausible Angaben für die Formel – ein halb getipptes „199“ statt „1990“ soll in der Vorschau kein unsinniges
+ * Ziel ergeben. Weit genug, dass alles, was das Profil speichern lässt (Jahrgang 1920–2015), hier durchgeht.
+ */
+export const PLAUSIBLE = { ageMin: 10, ageMax: 110, heightMin: 100, heightMax: 250 } as const;
+
+/** Liegt das Geburtsjahr in einem sinnvollen Bereich (10 bis 110 Jahre alt)? */
+export function plausibleBirthYear(birthYear: number, year: number): boolean {
+  const age = year - birthYear;
+  return Number.isInteger(birthYear) && age >= PLAUSIBLE.ageMin && age <= PLAUSIBLE.ageMax;
+}
+
+export function plausibleHeight(cm: number): boolean {
+  return cm >= PLAUSIBLE.heightMin && cm <= PLAUSIBLE.heightMax;
+}
+
 export function computeTargets(input: TargetInput): TargetResult {
   const missing: string[] = [];
   if (!input.sex) missing.push('Geschlecht');
-  if (!input.birthYear) missing.push('Geburtsjahr');
-  if (!input.heightCm) missing.push('Größe');
+  if (!input.birthYear || !plausibleBirthYear(input.birthYear, input.year)) missing.push('Geburtsjahr');
+  if (!input.heightCm || !plausibleHeight(input.heightCm)) missing.push('Größe');
   if (!input.weightKg) missing.push('Gewicht');
   if (!input.activity) missing.push('Aktivität');
   if (missing.length > 0 || !input.sex || !input.birthYear || !input.heightCm || !input.weightKg || !input.activity) {
@@ -408,10 +424,19 @@ export function eggPortions(size: EggSize): FoodDraft['portions'] {
 }
 
 const oneDecimal = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
+const inputDecimal = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1, useGrouping: false });
 
 /** 12.34 → „12,3“ */
 export function formatGram(g: number): string {
   return oneDecimal.format(g);
+}
+
+/**
+ * Für Eingabefelder: ohne Tausenderpunkt (1000 → „1000“, 62.5 → „62,5“). Sonst liest die Eingabe
+ * „1.000“ später als 1 g.
+ */
+export function formatGramInput(g: number): string {
+  return inputDecimal.format(g);
 }
 
 /** 1234 → „1.234“ */

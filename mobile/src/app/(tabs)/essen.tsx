@@ -44,7 +44,7 @@ import {
   updateEntryAmount,
   type FoodEntry,
 } from '@/db/food';
-import { MEALS, formatGram, formatKcal, mealForHour, sumNutrients, type Meal, type Nutrients } from '@/domain/nutrition';
+import { MEALS, formatGram, formatGramInput, formatKcal, mealForHour, sumNutrients, type Meal, type Nutrients } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
 import { addDays } from '@/domain/weight';
 import { RING_COLOR } from '@/features/ring-settings';
@@ -53,7 +53,7 @@ import { formatDayShort, fromDayKey, toDayKey } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { useLoad } from '@/lib/use-load';
 import { useToday } from '@/lib/use-today';
-import { fontFamily } from '@/theme/fonts';
+import { fitFontSize, fontFamily } from '@/theme/fonts';
 import { areas, colors, motion, radius, space } from '@/theme/tokens';
 
 const FOOD = areas.food;
@@ -644,7 +644,7 @@ function EntrySheet({
   const [error, setError] = useState<string | null>(null);
   if (!entry) return <Sheet visible={false} onClose={onClose} />;
 
-  const amountText = amount?.id === entry.id ? amount.value : entry.amountG !== null ? formatGram(entry.amountG) : '';
+  const amountText = amount?.id === entry.id ? amount.value : entry.amountG !== null ? formatGramInput(entry.amountG) : '';
   const mealValue = meal?.id === entry.id ? meal.value : entry.meal;
   const grams = entry.amountG !== null ? parseDecimal(amountText) : null;
 
@@ -678,8 +678,9 @@ function EntrySheet({
             onChangeText={(value) => setAmount({ id: entry.id, value })}
             keyboardType="decimal-pad"
             selectTextOnFocus
+            maxLength={6}
             accessibilityLabel={entry.unit === 'ml' ? 'Menge in Millilitern' : 'Menge in Gramm'}
-            style={styles.amountInput}
+            style={[styles.amountInput, { fontSize: fitFontSize(amountText, 32, 150) }]}
           />
           <Text variant="headline" tone="muted">
             {entry.unit}
@@ -822,7 +823,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
   },
   amountInput: {
-    minWidth: 100,
+    width: 150,
     height: 56,
     color: colors.text,
     fontSize: 32,

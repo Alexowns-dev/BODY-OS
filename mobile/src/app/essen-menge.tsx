@@ -6,13 +6,13 @@ import { MEAL_SHORT, isMeal } from '@/components/food/FoodItem';
 import { Button, IconButton, ModalHeader, Segmented, Text } from '@/components/ui';
 import { useDb } from '@/db';
 import { addFoodEntry, getFood, lastPortions, setFavorite, setFoodUnit, type Portion } from '@/db/food';
-import { defaultPortion, forAmount, formatGram, formatKcal, mealForHour, type FoodUnit, type Meal } from '@/domain/nutrition';
+import { defaultPortion, forAmount, formatGram, formatGramInput, formatKcal, mealForHour, type FoodUnit, type Meal } from '@/domain/nutrition';
 import { parseDecimal } from '@/domain/training';
 import { dayParam } from '@/lib/date';
 import { haptic } from '@/lib/haptics';
 import { closeAllModals } from '@/lib/navigation';
 import { useLoad } from '@/lib/use-load';
-import { fontFamily } from '@/theme/fonts';
+import { fitFontSize, fontFamily } from '@/theme/fonts';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
 const FOOD = areas.food;
@@ -51,9 +51,10 @@ export default function FoodAmount() {
   const first = defaultPortion(food.portions, food.unit);
   const fallback: Portion = first ? { grams: first.grams, label: first.label } : { grams: 100, label: null };
   const preset = remembered ?? fallback;
-  const text = amount ?? formatGram(preset.grams);
+  const text = amount ?? formatGramInput(preset.grams);
   const grams = parseDecimal(text);
-  const n = grams !== null && grams > 0 ? forAmount(food.per100, grams) : null;
+  // Außerhalb von 1–5000 g lässt sich nicht speichern – dann Striche statt unsinniger Riesenzahlen.
+  const n = grams !== null && grams > 0 && grams <= 5000 ? forAmount(food.per100, grams) : null;
   const favorite = fav ?? food.favorite;
   const unit = food.unit;
 
@@ -115,7 +116,7 @@ export default function FoodAmount() {
           selectTextOnFocus
           maxLength={6}
           accessibilityLabel={unit === 'ml' ? 'Menge in Millilitern' : 'Menge in Gramm'}
-          style={styles.input}
+          style={[styles.input, { fontSize: fitFontSize(text, 52, 150) }]}
         />
         <UnitSwitch
           value={unit}
@@ -138,7 +139,7 @@ export default function FoodAmount() {
               accessibilityState={{ selected }}
               onPress={() => {
                 haptic.select();
-                setAmount(formatGram(c.grams));
+                setAmount(formatGramInput(c.grams));
                 setPortion(c.label.startsWith('Zuletzt ') || c.label === `100 ${unit}` ? null : c.label);
               }}
               style={[styles.chip, selected && styles.chipOn]}>

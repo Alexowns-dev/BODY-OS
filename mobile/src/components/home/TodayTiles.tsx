@@ -23,6 +23,7 @@ import { formatSleep } from '@/domain/health';
 import { formatSigned, formatWeight } from '@/domain/weight';
 import type { TodayData } from '@/features/today';
 import { formatMonthRange, fromDayKey } from '@/lib/date';
+import { useToday } from '@/lib/use-today';
 import { areas, colors, radius, space, withAlpha } from '@/theme/tokens';
 
 /**
@@ -205,7 +206,7 @@ export function ComebackTile({ d, half, onEdit }: { d: TodayData; half?: boolean
 
 /** Mo … So dieser Woche: trainierte Tage gefüllt, heute mit Ring und ruhigem Puls. */
 function WeekStrip({ trained }: { trained: boolean[] }) {
-  const today = (new Date().getDay() + 6) % 7;
+  const today = (fromDayKey(useToday()).getDay() + 6) % 7;
   return (
     <View style={styles.week} accessible accessibilityLabel={`Diese Woche an ${trained.filter(Boolean).length} Tagen trainiert`}>
       {WEEKDAYS.map((label, i) => (

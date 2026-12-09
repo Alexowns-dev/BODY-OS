@@ -12,7 +12,7 @@ import { haptic } from '@/lib/haptics';
 import { toDayKey } from '@/lib/date';
 import { nowIso } from '@/lib/id';
 import { useLoad } from '@/lib/use-load';
-import { fontFamily } from '@/theme/fonts';
+import { fitFontSize, fontFamily } from '@/theme/fonts';
 import { areas, colors, radius, space } from '@/theme/tokens';
 
 type When = 'heute' | 'gestern';
@@ -87,7 +87,7 @@ export default function WeightEntry() {
             autoFocus
             maxLength={6}
             accessibilityLabel="Gewicht in Kilogramm"
-            style={styles.input}
+            style={[styles.input, { fontSize: fitFontSize(value || (last ? formatWeight(last.kg) : '0,0'), 64, 200) }]}
             onSubmitEditing={() => save()}
           />
           <Text variant="title" tone="muted">

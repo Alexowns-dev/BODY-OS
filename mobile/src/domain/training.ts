@@ -33,6 +33,12 @@ export function formatKg(value: number): string {
   return rounded.toLocaleString('de-DE', { maximumFractionDigits: 2 });
 }
 
+/** Für Eingabefelder: ohne Tausenderpunkt, damit parseDecimal den Wert wieder richtig liest. */
+export function formatKgInput(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return rounded.toLocaleString('de-DE', { maximumFractionDigits: 2, useGrouping: false });
+}
+
 /** Sekunden → „1:30“ (unter 1 h) oder „1:05:09“. */
 export function formatClock(totalSeconds: number): string {
   const s = Math.max(0, Math.round(totalSeconds));

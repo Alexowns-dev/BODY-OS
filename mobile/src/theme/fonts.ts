@@ -62,3 +62,14 @@ export function fontFamily(kind: FontKind, weight?: TextStyle['fontWeight']): st
 export function bodyFont(weight: TextStyle['fontWeight'] = '400'): TextStyle {
   return { fontFamily: fontFamily('body', weight), fontWeight: 'normal' };
 }
+
+/**
+ * Große Zahlenfelder: Passt die Zahl nicht mehr in `width`, wird die Schrift gerade so weit kleiner,
+ * dass sie ganz sichtbar bleibt statt über den Rand zu laufen. Ziffern zählen 0,68 em (Tabellenziffern
+ * der Display-Schrift, mit etwas Luft), Komma und Punkt 0,25 em.
+ */
+export function fitFontSize(text: string, base: number, width: number): number {
+  let em = 0;
+  for (const ch of text) em += ch === ',' || ch === '.' ? 0.25 : 0.68;
+  return em === 0 ? base : Math.min(base, Math.floor(width / em));
+}

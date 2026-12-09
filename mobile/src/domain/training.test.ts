@@ -17,6 +17,7 @@ import {
   volumeKg,
   warmupPlan,
   type LoggedSet,
+  formatKgInput,
 } from './training.ts';
 
 const work = (weightKg: number | null, reps: number | null, completed = true): LoggedSet => ({
@@ -157,5 +158,13 @@ describe('warmupPlan', () => {
       { weightKg: 20, reps: 8 },
       { weightKg: 35, reps: 4 },
     ]);
+  });
+});
+
+describe('formatKgInput', () => {
+  it('schreibt Gewichte ohne Tausenderpunkt, damit die Eingabe sie wieder richtig liest', () => {
+    assert.equal(formatKgInput(1000), '1000');
+    assert.equal(formatKgInput(82.5), '82,5');
+    assert.equal(parseDecimal(formatKgInput(1250)), 1250);
   });
 });
