@@ -17,7 +17,7 @@ export type DayNutrition = {
 };
 
 export type InsightInput = {
-  /** Abgeschlossene Tage der letzten Woche (ohne heute), nur Tage mit Einträgen. */
+  /** Abgeschlossene Tage der letzten Woche (ohne heute), nur vollständig eingetragene (siehe day-completeness.ts). */
   days: DayNutrition[];
   targets: { kcal: number; proteinG: number } | null;
   /** Gewichtstrend in kg/Woche (negativ = Abnahme), null = zu wenig Messungen. */
@@ -136,7 +136,7 @@ export function weeklyInsight(i: InsightInput): Insight {
       text:
         i.days.length === 0
           ? 'Sobald ein paar Tage eingetragen sind, zeige ich dir hier Muster – etwa welche Mahlzeit dir Protein kostet oder warum die Waage hängt.'
-          : 'Für eine Wochenanalyse fehlen noch ein paar Tage mit Einträgen. Grob schätzen reicht völlig.',
+          : 'Für eine Wochenanalyse fehlen noch ein paar vollständig eingetragene Tage. Grob schätzen reicht völlig.',
     };
   }
   const avgKcal = avg(i.days.map((d) => d.kcal));

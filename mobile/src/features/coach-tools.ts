@@ -27,7 +27,7 @@ import {
   type CoachWorkout,
 } from '@/domain/coach-tools';
 import { formatSleep, healthAverages, healthDayLine } from '@/domain/health';
-import { sumNutrients } from '@/domain/nutrition';
+import { sumNutrients, type Meal } from '@/domain/nutrition';
 import { watchLine } from '@/domain/watch';
 import { addDays, forwardTrend } from '@/domain/weight';
 import { toDayKey } from '@/lib/date';
@@ -39,7 +39,7 @@ import { loadTargets } from './targets';
 /** Tagessummen von `from` bis einschließlich `to`. */
 export async function loadFoodDays(db: Db, from: string, to: string): Promise<FoodDay[]> {
   const days = await nutritionByDay(db, from, addDays(to, 1));
-  return days.map((d) => ({ day: d.day, kcal: d.kcal, proteinG: d.proteinG }));
+  return days.map((d) => ({ day: d.day, kcal: d.kcal, proteinG: d.proteinG, meals: Object.keys(d.meals) as Meal[] }));
 }
 
 /** Gewicht je Tag samt Trend, älteste zuerst. */

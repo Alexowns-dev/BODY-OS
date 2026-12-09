@@ -86,6 +86,7 @@ export default function WeightEntry() {
             keyboardType="decimal-pad"
             autoFocus
             maxLength={6}
+            maxFontSizeMultiplier={1}
             accessibilityLabel="Gewicht in Kilogramm"
             style={[styles.input, { fontSize: fitFontSize(value || (last ? formatWeight(last.kg) : '0,0'), 64, 200) }]}
             onSubmitEditing={() => save()}

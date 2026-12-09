@@ -9,6 +9,7 @@ import { getActiveWorkoutId, listWorkouts, workoutDays, type WorkoutSummary } fr
 import { greeting } from '@/domain/brief';
 import { weeklyInsight, type Insight } from '@/domain/insight';
 import { comebackProgress, weekStart, type Comeback } from '@/domain/comeback';
+import { completeDayFilter } from '@/domain/day-completeness';
 import { healthAverages } from '@/domain/health';
 import { MEALS, sumNutrients, type Meal, type Nutrients, type Targets } from '@/domain/nutrition';
 import { addDays, goalEtaRange, smoothTrend, weightNote, weightStats } from '@/domain/weight';
@@ -64,14 +65,15 @@ export type TodayData = {
 /** Alles, was „Heute“ braucht – in einem Rutsch, damit der Screen nicht stückweise aufploppt. */
 export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
   const today = toDayKey(now);
-  const [weights, entries, workouts, activeWorkoutId, t, sleepMinutes, week, steps, supplements, recent, health] = await Promise.all([
+  const [weights, entries, workouts, activeWorkoutId, t, sleepMinutes, foodHistory, steps, supplements, recent, health] = await Promise.all([
     listWeights(db),
     listEntries(db, today),
     workoutDays(db, 400),
     getActiveWorkoutId(db),
     loadTargets(db),
     getSleep(db, today),
-    nutritionByDay(db, addDays(today, -7), today),
+    // 8 Wochen: daraus lernt die App dein übliches Essmuster und erkennt Tage mit vergessenen Mahlzeiten.
+    nutritionByDay(db, addDays(today, -56), today),
     getSteps(db, today),
     listSupplements(db, today),
     listWorkouts(db, { limit: 1 }),
@@ -105,6 +107,10 @@ export async function loadToday(db: Db, now = new Date()): Promise<TodayData> {
   const hrvByDay = new Map(health.map((h) => [h.day, h.hrvMs]));
   const hrvDays = Array.from({ length: 7 }, (_, i) => hrvByDay.get(addDays(today, i - 6)) ?? null);
 
+  // Wochenanalyse nur aus vollständig eingetragenen Tagen der letzten 7 Tage (ohne heute).
+  const isComplete = completeDayFilter(foodHistory.map((d) => ({ day: d.day, kcal: d.kcal, meals: Object.keys(d.meals) as Meal[] })));
+  const weekFrom = addDays(today, -7);
+  const week = foodHistory.filter((d) => d.day >= weekFrom && isComplete(d));
   const insight = weeklyInsight({
     days: week,
     targets: targets ? { kcal: targets.kcal, proteinG: targets.proteinG } : null,

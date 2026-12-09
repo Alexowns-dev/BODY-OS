@@ -705,6 +705,7 @@ function EntrySheet({
             keyboardType="decimal-pad"
             selectTextOnFocus
             maxLength={6}
+            maxFontSizeMultiplier={1}
             accessibilityLabel={entry.unit === 'ml' ? 'Menge in Millilitern' : 'Menge in Gramm'}
             style={[styles.amountInput, { fontSize: fitFontSize(amountText, 32, 150) }]}
           />

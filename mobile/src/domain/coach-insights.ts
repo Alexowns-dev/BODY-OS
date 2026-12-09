@@ -1,4 +1,5 @@
-import { formatKcal, KCAL_PER_KG_FAT } from './nutrition.ts';
+import { completeDayFilter } from './day-completeness.ts';
+import { formatKcal, KCAL_PER_KG_FAT, type Meal } from './nutrition.ts';
 import { formatSigned, formatWeight } from './weight.ts';
 
 /**
@@ -8,13 +9,14 @@ import { formatSigned, formatWeight } from './weight.ts';
  * (auch wenn du später etwas korrigierst oder löschst).
  */
 
-export type FoodDay = { day: string; kcal: number; proteinG: number };
+/** `meals`: Mahlzeiten mit Einträgen – damit erkennt die App vergessene Mahlzeiten (siehe day-completeness.ts). */
+export type FoodDay = { day: string; kcal: number; proteinG: number; meals?: readonly Meal[] };
 export type TrendPoint = { day: string; kg: number; trendKg: number };
 export type SleepDay = { day: string; sleepMinutes: number | null; steps: number | null };
 export type CheckinLite = { week: string; sleep: number | null; stress: number | null; hunger: number | null; motivation: number | null };
 
 /** Unter dieser Menge gilt ein Tag als unvollständig erfasst (zählt nicht für Verbrauch und Muster). */
-export const MIN_FULL_DAY_KCAL = 800;
+export { MIN_FULL_DAY_KCAL } from './day-completeness.ts';
 
 // ---------- Kalender ----------
 
@@ -92,12 +94,13 @@ const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.le
 export function weeklySummaries(i: WeekInput): WeekSummary[] {
   const out: WeekSummary[] = [];
   const thisWeek = weekStart(i.today);
+  const isComplete = completeDayFilter(i.food);
   for (let w = 0; w < i.weeks; w++) {
     const from = shiftDay(thisWeek, -7 * w);
     const to = shiftDay(from, 6);
     const inWeek = (d: string) => d >= from && d <= to;
     const food = i.food.filter((d) => inWeek(d.day) && d.kcal > 0);
-    const full = food.filter((d) => d.kcal >= MIN_FULL_DAY_KCAL);
+    const full = food.filter(isComplete);
     const trainings = i.workoutDays.filter(inWeek).length;
     const weights = i.weights.filter((p) => inWeek(p.day));
     const health = i.health.filter((h) => inWeek(h.day));
@@ -159,13 +162,15 @@ export type TdeeEstimate =
 /**
  * Tatsächlicher Tagesverbrauch aus deinen Daten (wie MacroFactor & Co.):
  * Ø gegessen − Veränderung des Gewichtstrends × 7700 kcal/kg ÷ Tage.
+ * Vergessene Mahlzeiten erkennt completeDayFilter() – leichte, aber echte Tage zählen mit.
  * Braucht mindestens 14 vollständig erfasste Tage und Messungen über mindestens 14 Tage im 28-Tage-Fenster
  * bis gestern. Heute zählt nicht (der Tag ist noch nicht vorbei).
  */
 export function estimateTdee(food: readonly FoodDay[], weights: readonly TrendPoint[], today: string): TdeeEstimate {
   const end = shiftDay(today, -1);
   const start = shiftDay(end, -27);
-  const full = food.filter((d) => d.day >= start && d.day <= end && d.kcal >= MIN_FULL_DAY_KCAL);
+  const isComplete = completeDayFilter(food);
+  const full = food.filter((d) => d.day >= start && d.day <= end && isComplete(d));
   if (full.length < 14) return { ok: false, reason: `noch zu wenig vollständig erfasste Tage (${full.length} von mindestens 14 in den letzten 4 Wochen)` };
   const inWindow = weights.filter((p) => p.day >= start && p.day <= end);
   if (inWindow.length < 4) return { ok: false, reason: `noch zu wenige Gewichtsmessungen (${inWindow.length} in den letzten 4 Wochen, mindestens 4)` };
@@ -261,7 +266,8 @@ export function findPatterns(i: PatternInput): string[] {
   const out: string[] = [];
   const since = (n: number) => shiftDay(i.today, -n);
   const yesterday = since(1);
-  const full = (from: string) => i.food.filter((d) => d.day >= from && d.day <= yesterday && d.kcal >= MIN_FULL_DAY_KCAL);
+  const isComplete = completeDayFilter(i.food);
+  const full = (from: string) => i.food.filter((d) => d.day >= from && d.day <= yesterday && isComplete(d));
 
   // Erfassung lückenhaft? Zuerst – sonst sind die anderen Aussagen unsicher.
   const logged7 = i.food.filter((d) => d.day >= since(7) && d.day <= yesterday && d.kcal > 0).length;

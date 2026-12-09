@@ -46,6 +46,16 @@ describe('Lebensmittel', () => {
     assert.equal(hits[0].portions[0].label, '1 Filet');
   });
 
+  it('eigene Liste verzeiht Tippfehler – aber nur, wenn exakt nichts passt', async () => {
+    const db = await createTestDb();
+    assert.ok((await searchFoods(db, 'Haferflocken')).some((f) => f.id === 'basic_haferflocken'));
+    assert.ok((await searchFoods(db, 'Haferflokken')).some((f) => f.id === 'basic_haferflocken'));
+    assert.ok((await searchFoods(db, 'Brocoli')).some((f) => f.name === 'Brokkoli'));
+    assert.equal((await searchFoods(db, 'xyzunbekannt')).length, 0);
+    // Exakte Suche unverändert: nur echte Treffer.
+    for (const f of await searchFoods(db, 'reis')) assert.match(f.name.toLowerCase(), /reis/);
+  });
+
   it('kennt Ballaststoffe der Grundnahrungsmittel', async () => {
     const db = await createTestDb();
     const oats = (await searchFoods(db, 'Haferflocken')).find((f) => f.id === 'basic_haferflocken');

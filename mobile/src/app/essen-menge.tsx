@@ -115,6 +115,7 @@ export default function FoodAmount() {
           keyboardType="decimal-pad"
           selectTextOnFocus
           maxLength={6}
+          maxFontSizeMultiplier={1}
           accessibilityLabel={unit === 'ml' ? 'Menge in Millilitern' : 'Menge in Gramm'}
           style={[styles.input, { fontSize: fitFontSize(text, 52, 150) }]}
         />

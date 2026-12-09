@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { Icon, Text } from '@/components/ui';
 import type { Tracking } from '@/domain/exercise-catalog';
-import { formatKg, formatKgInput, parseDecimal, parseIntSafe, type Suggestion } from '@/domain/training';
+import { formatKg, formatKgInput, formatKmInput, parseDecimal, parseIntSafe, type Suggestion } from '@/domain/training';
 import type { SetPatch, WorkoutSet } from '@/db/workouts';
 import { haptic } from '@/lib/haptics';
 import { fontFamily } from '@/theme/fonts';
@@ -37,7 +37,7 @@ function fieldsFor(set: Pick<WorkoutSet, 'weightKg' | 'reps' | 'durationS' | 'di
       return { a: '', b: set.durationS !== null ? String(set.durationS) : '' };
     case 'distance_time':
       return {
-        a: set.distanceM !== null ? formatKgInput(set.distanceM / 1000) : '',
+        a: set.distanceM !== null ? formatKmInput(set.distanceM / 1000) : '',
         b: set.durationS !== null ? formatKgInput(set.durationS / 60) : '',
       };
   }

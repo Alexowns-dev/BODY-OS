@@ -4,6 +4,7 @@
  * Gesucht wird im Arbeitsspeicher; erst beim Antippen wird ein Lebensmittel in deine Liste übernommen.
  */
 import { BLS_DATA } from './bls-data.ts';
+import { allowedTypos, fuzzyMatch, soundAlike, typosInText } from './fuzzy.ts';
 import { eggPortions, isEgg, type FoodDraft, type FoodUnit, type Per100 } from './nutrition.ts';
 
 export const BLS_SOURCE = 'Bundeslebensmittelschlüssel 4.0, Max Rubner-Institut (CC BY 4.0)';
@@ -57,14 +58,8 @@ export function blsFoods(): readonly BlsFood[] {
   return foods;
 }
 
-/**
- * Suche: Alle Wörter müssen vorkommen. Ganz vorne steht, was genau so heißt („Hafer Flocken“ bei „Haferflocken“),
- * dann Namen, die mit dem Suchwort als eigenem Wort beginnen („Reis gekocht“ vor „Reiswaffel“),
- * dann Treffer am Wortanfang – und kurze, schlichte Namen vor langen Gerichten.
- */
-export function searchBls(query: string, limit = 25): BlsFood[] {
-  const words = searchText(query).split(' ').filter(Boolean);
-  if (!words.length || words.join('').length < 2) return [];
+/** Exakte Treffer (alle Wörter kommen vor) mit Rang – Kern der Suche. */
+function exactHits(words: readonly string[]): { food: BlsFood; score: number }[] {
   const joined = words.join('');
   const hits: { food: BlsFood; score: number }[] = [];
   for (const food of blsFoods()) {
@@ -76,6 +71,47 @@ export function searchBls(query: string, limit = 25): BlsFood[] {
     for (const w of words) if (food.key.startsWith(w) || food.key.includes(` ${w}`)) score += 8;
     score -= food.key.length * 0.25;
     hits.push({ food, score });
+  }
+  return hits;
+}
+
+/**
+ * Suche: Alle Wörter müssen vorkommen. Ganz vorne steht, was genau so heißt („Hafer Flocken“ bei „Haferflocken“),
+ * dann Namen, die mit dem Suchwort als eigenem Wort beginnen („Reis gekocht“ vor „Reiswaffel“),
+ * dann Treffer am Wortanfang – und kurze, schlichte Namen vor langen Gerichten.
+ * Findet das nichts, verzeiht die Suche Tippfehler (siehe fuzzy.ts).
+ */
+export function searchBls(query: string, limit = 25): BlsFood[] {
+  let words = searchText(query).split(' ').filter(Boolean);
+  if (!words.length || words.join('').length < 2) return [];
+  let hits = exactHits(words);
+  // „Kaese“, „Muesli“, „Broetchen“: ae/oe/ue als ä/ö/ü lesen – nur wenn die Suche so nichts findet.
+  if (!hits.length && words.some((w) => /ae|oe|ue/.test(w))) {
+    const spelled = words.map((w) => w.replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u'));
+    const again = exactHits(spelled);
+    if (again.length) {
+      hits = again;
+      words = spelled;
+    }
+  }
+  const joined = words.join('');
+  // Nichts gefunden? Dann mit Tippfehlern („Jogurt“ → „Joghurt“): wenige Fehler zuerst, dann kurze Namen.
+  if (!hits.length) {
+    const alikeJoined = soundAlike(joined);
+    const maxJoined = allowedTypos(joined);
+    for (const food of blsFoods()) {
+      const typos = fuzzyMatch(words, food.key, food.compact);
+      if (typos === null) continue;
+      // Reihenfolge wie bei der exakten Suche: Name fast genau so → erstes Wort fast genau so → Name beginnt so.
+      // „Jogurt“ zeigt also „Joghurt mild“ vor „Joghurteis“.
+      const first = soundAlike(food.key.split(' ')[0]);
+      const close = (s: string) => Math.abs(s.length - alikeJoined.length) <= maxJoined && typosInText(alikeJoined, s, maxJoined) <= maxJoined;
+      let score = -typos * 40 - food.key.length * 0.25;
+      if (close(soundAlike(food.head))) score += 60;
+      else if (close(first)) score += 35;
+      else if (typosInText(alikeJoined, first.slice(0, alikeJoined.length + maxJoined), maxJoined) <= maxJoined) score += 20;
+      hits.push({ food, score });
+    }
   }
   return hits
     .sort((a, b) => b.score - a.score || a.food.name.localeCompare(b.food.name, 'de'))

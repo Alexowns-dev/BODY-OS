@@ -278,6 +278,7 @@ function GoalRow(props: {
             keyboardType="number-pad"
             selectTextOnFocus
             maxLength={5}
+            maxFontSizeMultiplier={1}
             accessibilityLabel={`${props.label} in ${props.unit}`}
             style={styles.input}
           />

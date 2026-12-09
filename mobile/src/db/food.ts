@@ -1,5 +1,6 @@
 import { blsDraft, blsFoodId, type BlsFood } from '../domain/bls.ts';
 import { estimateToFood, type FoodLogDraft } from '../domain/coach-ai.ts';
+import { fuzzyMatch } from '../domain/fuzzy.ts';
 import type { DayNutrition } from '../domain/insight.ts';
 import {
   eggPortions,
@@ -114,16 +115,26 @@ export async function searchFoods(db: Db, query: string, limit = 30): Promise<Fo
   );
   const q = normalize(query.trim());
   const words = q.split(/\s+/).filter(Boolean);
-  return rows
-    .map((r) => {
-      const name = normalize(`${r.name} ${r.brand ?? ''}`);
-      // Auch zusammengeschrieben: „hahnchenbrust“ findet „Hähnchen Brust, gegrillt“.
-      const compact = name.replace(/[^a-z0-9]/g, '');
-      if (!words.every((w) => name.includes(w) || compact.includes(w))) return null;
-      const prefix = words.some((w) => name.startsWith(w) || name.includes(` ${w}`)) ? 1 : 0;
-      return { r, score: r.favorite * 100 + Math.min(r.uses, 50) * 2 + prefix * 10 };
-    })
-    .filter((x): x is { r: FoodRow & { uses: number }; score: number } => x !== null)
+  const rank = (typoTolerant: boolean) =>
+    rows
+      .map((r) => {
+        const name = normalize(`${r.name} ${r.brand ?? ''}`);
+        // Auch zusammengeschrieben: „hahnchenbrust“ findet „Hähnchen Brust, gegrillt“.
+        const compact = name.replace(/[^a-z0-9]/g, '');
+        const base = r.favorite * 100 + Math.min(r.uses, 50) * 2;
+        if (typoTolerant) {
+          const typos = fuzzyMatch(words, name, compact);
+          return typos === null ? null : { r, score: base - typos * 40 };
+        }
+        if (!words.every((w) => name.includes(w) || compact.includes(w))) return null;
+        const prefix = words.some((w) => name.startsWith(w) || name.includes(` ${w}`)) ? 1 : 0;
+        return { r, score: base + prefix * 10 };
+      })
+      .filter((x): x is { r: FoodRow & { uses: number }; score: number } => x !== null);
+  let hits = rank(false);
+  // Nichts gefunden? Dann mit Tippfehlern („Jogurt“ → „Joghurt“).
+  if (!hits.length && words.length) hits = rank(true);
+  return hits
     .sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name, 'de'))
     .slice(0, limit)
     .map((x) => toFood(x.r));

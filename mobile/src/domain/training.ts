@@ -39,6 +39,12 @@ export function formatKgInput(value: number): string {
   return rounded.toLocaleString('de-DE', { maximumFractionDigits: 2, useGrouping: false });
 }
 
+/** Distanz fürs Eingabefeld: auf den Meter genau (1,234 km), ohne Tausenderpunkt. */
+export function formatKmInput(km: number): string {
+  const rounded = Math.round(km * 1000) / 1000;
+  return rounded.toLocaleString('de-DE', { maximumFractionDigits: 3, useGrouping: false });
+}
+
 /** Sekunden → „1:30“ (unter 1 h) oder „1:05:09“. */
 export function formatClock(totalSeconds: number): string {
   const s = Math.max(0, Math.round(totalSeconds));
