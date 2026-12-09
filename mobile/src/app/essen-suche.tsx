@@ -7,7 +7,7 @@ import { Button, Icon, ModalHeader, PressableScale, Segmented, Text, type IconNa
 import { useDb } from '@/db';
 import { addFoodEntry, favoriteFoods, foodsForMeal, saveBlsFood, saveFood, searchFoods, type Food } from '@/db/food';
 import { BLS_SOURCE, blsFoodId, searchBls, type BlsFood } from '@/domain/bls';
-import { AI_ERROR_TEXT } from '@/domain/coach-ai';
+import { aiErrorText } from '@/domain/coach-ai';
 import { forAmount, formatGram, mealForHour, type FoodDraft, type Meal } from '@/domain/nutrition';
 import { CoachAiError, coachReady, estimateFoodByName, useCoachAi } from '@/features/coach-ai';
 import { searchOff } from '@/features/open-food-facts';
@@ -113,7 +113,7 @@ export default function FoodSearch() {
       router.push({ pathname: '/essen-schnell', params: { meal, day, mode: 'custom', label: JSON.stringify(reading), estimate: '1' } });
     } catch (e) {
       haptic.error();
-      setEstimate({ busy: false, error: e instanceof CoachAiError ? AI_ERROR_TEXT[e.kind] : 'Die Schätzung hat nicht geklappt. Versuch es noch mal.' });
+      setEstimate({ busy: false, error: e instanceof CoachAiError ? aiErrorText(e.kind, e.detail) : 'Die Schätzung hat nicht geklappt. Versuch es noch mal.' });
     }
   };
 

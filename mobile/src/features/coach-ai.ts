@@ -115,8 +115,9 @@ import {
 } from '@/domain/coach-change';
 import { healthSummaryText } from '@/domain/health';
 import { setsPerGroup, volumeText } from '@/domain/muscle-volume';
-import { ESTIMATE_SYSTEM, ESTIMATE_TOOL, ESTIMATE_TOOL_NAME, estimatePrompt, parseFoodEstimate } from '@/domain/food-estimate';
-import { LABEL_PROMPT, LABEL_SYSTEM, LABEL_TOOL, LABEL_TOOL_NAME, parseLabelReading, type LabelReading } from '@/domain/label-reading';
+import { ESTIMATE_FORMAT, ESTIMATE_SYSTEM, estimatePrompt, parseFoodEstimate } from '@/domain/food-estimate';
+import { LABEL_FORMAT, LABEL_PROMPT, LABEL_SYSTEM, parseLabelReading, type LabelReading } from '@/domain/label-reading';
+import { parseJsonObject, type JsonSchemaFormat } from '@/domain/structured-output';
 import { ACTIVITY_LEVELS, computeTargets, formatGram, formatKcal, proteinReferenceKg, sumNutrients, type Meal, type Per100 } from '@/domain/nutrition';
 import { addDays, weightStats } from '@/domain/weight';
 import { deleteApiKey, getApiKey, setApiKey } from '@/lib/api-key';
@@ -698,10 +699,15 @@ export async function summarizePending(db: Db): Promise<void> {
 }
 
 /**
- * Nährwert-Foto: schickt nur dieses eine Foto (JPEG, Base64) an Claude – ohne deine Daten – und bekommt die Werte
- * pro 100 g/ml zurück. Braucht den eingeschalteten Coach und zählt wie jede Anfrage aufs Monatslimit (ca. 0,5 Cent).
+ * Einzelne Anfrage mit fester Antwortform (Nährwert-Foto, KI-Schätzung): ohne deine Daten, ohne Gesprächsverlauf.
+ * Antwortet als JSON nach `format` (strukturierte Antwort) – erzwungene Werkzeug-Nutzung lehnt Sonnet 5.5 ab.
+ * Ohne Vorab-Nachdenken („between_tools“): Ablesen und Schätzen brauchen es nicht, und es bleibt schnell und günstig.
  */
-export async function readNutritionLabel(jpegBase64: string): Promise<LabelReading> {
+async function askForJson(
+  system: string,
+  content: Anthropic.MessageParam['content'],
+  format: JsonSchemaFormat,
+): Promise<Record<string, unknown>> {
   const s = getCoachAi();
   if (!s.enabled) throw new CoachAiError('off');
   const key = await getApiKey();
@@ -709,21 +715,13 @@ export async function readNutritionLabel(jpegBase64: string): Promise<LabelReadi
   const month = monthKey(new Date());
   if (budget(currentUsage(usageStore.get(), month), s.limitUsd).blocked) throw new CoachAiError('limit');
   const body: Anthropic.MessageCreateParamsNonStreaming = {
-    // Zahlen genau ablesen ist die ganze Aufgabe – deshalb Sonnet statt Haiku.
+    // Zahlen genau ablesen bzw. typische Werte treffen – dafür Sonnet statt Haiku.
     model: AI_MODELS.sonnet.id,
-    max_tokens: 400,
-    system: LABEL_SYSTEM,
-    tools: [LABEL_TOOL],
-    tool_choice: { type: 'tool', name: LABEL_TOOL_NAME },
-    messages: [
-      {
-        role: 'user',
-        content: [
-          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpegBase64 } },
-          { type: 'text', text: LABEL_PROMPT },
-        ],
-      },
-    ],
+    max_tokens: 1024,
+    thinking: { type: 'between_tools' },
+    output_config: { format },
+    system,
+    messages: [{ role: 'user', content }],
   };
   let res: Response;
   try {
@@ -738,9 +736,26 @@ export async function readNutritionLabel(jpegBase64: string): Promise<LabelReadi
   const message = (await res.json()) as Anthropic.Message;
   usageStore.set(addUsage(usageStore.get(), month, costUsd(message.model, message.usage)));
   if (message.stop_reason === 'refusal') throw new CoachAiError('refusal');
-  const use = message.content.find((b) => b.type === 'tool_use' && b.name === LABEL_TOOL_NAME);
-  if (!use || use.type !== 'tool_use') throw new CoachAiError('other', `keine Werte (${message.stop_reason ?? '–'})`);
-  return parseLabelReading(use.input);
+  const text = message.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+  const json = parseJsonObject(text);
+  if (!json) throw new CoachAiError('other', `keine Werte (${message.stop_reason ?? '–'})`);
+  return json;
+}
+
+/**
+ * Nährwert-Foto: schickt nur dieses eine Foto (JPEG, Base64) an Claude – ohne deine Daten – und bekommt die Werte
+ * pro 100 g/ml zurück. Braucht den eingeschalteten Coach und zählt wie jede Anfrage aufs Monatslimit (ca. 0,5 Cent).
+ */
+export async function readNutritionLabel(jpegBase64: string): Promise<LabelReading> {
+  const json = await askForJson(
+    LABEL_SYSTEM,
+    [
+      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpegBase64 } },
+      { type: 'text', text: LABEL_PROMPT },
+    ],
+    LABEL_FORMAT,
+  );
+  return parseLabelReading(json);
 }
 
 /**
@@ -748,37 +763,7 @@ export async function readNutritionLabel(jpegBase64: string): Promise<LabelReadi
  * typische Werte pro 100 g/ml zurück. Braucht den eingeschalteten Coach und zählt aufs Monatslimit (unter 1 Cent).
  */
 export async function estimateFoodByName(term: string): Promise<LabelReading> {
-  const s = getCoachAi();
-  if (!s.enabled) throw new CoachAiError('off');
-  const key = await getApiKey();
-  if (!key) throw new CoachAiError('nokey');
-  const month = monthKey(new Date());
-  if (budget(currentUsage(usageStore.get(), month), s.limitUsd).blocked) throw new CoachAiError('limit');
-  const body: Anthropic.MessageCreateParamsNonStreaming = {
-    // Nährwert-Wissen statt Rechnerei – Sonnet trifft typische Werte deutlich verlässlicher als Haiku.
-    model: AI_MODELS.sonnet.id,
-    max_tokens: 400,
-    system: ESTIMATE_SYSTEM,
-    tools: [ESTIMATE_TOOL],
-    tool_choice: { type: 'tool', name: ESTIMATE_TOOL_NAME },
-    messages: [{ role: 'user', content: estimatePrompt(term) }],
-  };
-  let res: Response;
-  try {
-    res = await request('/messages', key, { method: 'POST', body: JSON.stringify(body) });
-  } catch {
-    throw new CoachAiError('network');
-  }
-  if (!res.ok) {
-    const f = await failureInfo(res);
-    throw new CoachAiError(f.kind, f.detail);
-  }
-  const message = (await res.json()) as Anthropic.Message;
-  usageStore.set(addUsage(usageStore.get(), month, costUsd(message.model, message.usage)));
-  if (message.stop_reason === 'refusal') throw new CoachAiError('refusal');
-  const use = message.content.find((b) => b.type === 'tool_use' && b.name === ESTIMATE_TOOL_NAME);
-  if (!use || use.type !== 'tool_use') throw new CoachAiError('other', `keine Werte (${message.stop_reason ?? '–'})`);
-  return parseFoodEstimate(use.input, term);
+  return parseFoodEstimate(await askForJson(ESTIMATE_SYSTEM, estimatePrompt(term), ESTIMATE_FORMAT), term);
 }
 
 /** Langzeit-Teil des Datenpakets – geht bei jeder Frage mit, bleibt durch feste Grenzen klein. */

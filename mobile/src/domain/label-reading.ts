@@ -4,6 +4,7 @@
  * Die Werte landen nie ungesehen in der Liste: Sie füllen das Formular „Eigenes Lebensmittel“ vor, du bestätigst.
  */
 import { formatGram, type FoodUnit, type Per100 } from './nutrition.ts';
+import { jsonFormat } from './structured-output.ts';
 
 export const LABEL_TOOL_NAME = 'naehrwerte_ablesen';
 
@@ -13,14 +14,14 @@ export const LABEL_SYSTEM = [
   'Steht Energie nur in kJ, rechne kcal = kJ / 4,184. Bei „<0,5 g“ o. Ä. trage 0 ein.',
   'Erfinde nie Werte und rate nicht: Ist keine Nährwerttabelle zu sehen oder sind Zahlen nicht sicher lesbar, setze lesbar = false und nenne kurz den Grund.',
   'Ballaststoffe nur, wenn sie angegeben sind, sonst null. Name und Marke nur, wenn sie auf dem Foto stehen.',
-  'Antworte ausschließlich über das Werkzeug.',
+  'Antworte ausschließlich im vorgegebenen JSON-Format.',
 ].join('\n');
 
 export const LABEL_PROMPT = 'Lies die Nährwerte pro 100 g bzw. 100 ml von diesem Foto ab.';
 
 const num = (description: string) => ({ type: ['number', 'null'], description });
 
-/** Werkzeug, über das Claude antworten muss – so kommt immer dieselbe Form zurück. */
+/** Form der Antwort (als Werkzeug-Schema beschrieben, gesendet als strukturierte Antwort – siehe LABEL_FORMAT). */
 export const LABEL_TOOL = {
   name: LABEL_TOOL_NAME,
   description: 'Gibt die abgelesenen Nährwerte pro 100 g bzw. 100 ml zurück – oder dass die Tabelle nicht lesbar ist.',
@@ -44,6 +45,9 @@ export const LABEL_TOOL = {
   },
 };
 
+/** Strukturierte Antwort: Claude antwortet garantiert als JSON in genau dieser Form. */
+export const LABEL_FORMAT = jsonFormat(LABEL_TOOL.input_schema);
+
 export type LabelReading =
   | {
       ok: true;
@@ -61,7 +65,7 @@ const finite = (v: unknown): number | null => (typeof v === 'number' && Number.i
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim().length >= 2 ? v.trim().slice(0, 80) : null);
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Prüft die Antwort des Werkzeugs: nur mögliche Werte, sonst lieber „nicht lesbar“ als falsche Zahlen. */
+/** Prüft die Antwort: nur mögliche Werte, sonst lieber „nicht lesbar“ als falsche Zahlen. */
 export function parseLabelReading(input: unknown): LabelReading {
   const r = (input ?? {}) as Record<string, unknown>;
   if (r.lesbar !== true) {

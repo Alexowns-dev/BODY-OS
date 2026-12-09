@@ -169,6 +169,11 @@ export const AI_ERROR_TEXT: Record<AiErrorKind, string> = {
   other: 'Das hat nicht geklappt. Versuch es noch mal.',
 };
 
+/** Verständliche Meldung; bei unbekannten Fehlern mit kurzem technischem Hinweis (z. B. „HTTP 400 …“) zur Fehlersuche. */
+export function aiErrorText(kind: AiErrorKind, detail?: string): string {
+  return kind === 'other' && detail ? `${AI_ERROR_TEXT.other} (${detail})` : AI_ERROR_TEXT[kind];
+}
+
 /** Ordnet eine Fehlerantwort der API einer verständlichen Meldung zu. */
 export function errorKind(status: number, body: unknown): AiErrorKind {
   const err = (body as { error?: { type?: string; message?: string } } | null)?.error;

@@ -5,6 +5,7 @@
  * Hier liegt nur die reine Logik – mit Tests (food-estimate.test.ts).
  */
 import { parseLabelReading, type LabelReading } from './label-reading.ts';
+import { jsonFormat } from './structured-output.ts';
 
 export const ESTIMATE_TOOL_NAME = 'naehrwerte_schaetzen';
 
@@ -15,7 +16,7 @@ export const ESTIMATE_SYSTEM = [
   'Ist der Begriff kein Lebensmittel oder zu unklar für eine sinnvolle Schätzung, setze bekannt = false und nenne kurz den Grund.',
   'Name: so, wie man ihn in einer Lebensmittelliste schreibt (Großschreibung, ohne Mengenangabe).',
   'Portion: eine übliche Menge in g bzw. ml (z. B. ein Stück, ein Teller), sonst null.',
-  'Antworte ausschließlich über das Werkzeug.',
+  'Antworte ausschließlich im vorgegebenen JSON-Format.',
 ].join('\n');
 
 /** Der Suchbegriff, gekürzt und ohne Zeilenumbrüche – mehr geht nicht raus. */
@@ -46,6 +47,9 @@ export const ESTIMATE_TOOL = {
     required: ['bekannt'],
   },
 };
+
+/** Strukturierte Antwort: Claude antwortet garantiert als JSON in genau dieser Form. */
+export const ESTIMATE_FORMAT = jsonFormat(ESTIMATE_TOOL.input_schema);
 
 /**
  * Prüft die Antwort wie beim Nährwert-Foto (nur mögliche Werte) – Ergebnis hat dieselbe Form, damit das Formular

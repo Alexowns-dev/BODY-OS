@@ -6,7 +6,7 @@ import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, IconButton, Text } from '@/components/ui';
-import { AI_ERROR_TEXT } from '@/domain/coach-ai';
+import { aiErrorText } from '@/domain/coach-ai';
 import { CoachAiError, readNutritionLabel } from '@/features/coach-ai';
 import { haptic } from '@/lib/haptics';
 import { closeModal } from '@/lib/navigation';
@@ -67,7 +67,7 @@ export default function LabelPhoto() {
       });
     } catch (e) {
       haptic.error();
-      const text = e instanceof CoachAiError ? AI_ERROR_TEXT[e.kind] : 'Das Foto hat nicht geklappt. Versuch es noch mal.';
+      const text = e instanceof CoachAiError ? aiErrorText(e.kind, e.detail) : 'Das Foto hat nicht geklappt. Versuch es noch mal.';
       setStatus({ kind: 'failed', title: 'Das hat nicht geklappt', text });
     } finally {
       // Das Foto bleibt nicht auf dem iPhone liegen.
