@@ -13,11 +13,15 @@ import { DB_NAME, migrate, useDb } from '@/db';
 import { adoptCoachEstimates } from '@/db/food';
 import { syncHealth } from '@/features/health';
 import { remindersSupported, syncReminders } from '@/features/reminders';
+import { clearSharedFiles } from '@/lib/files';
 import { setIdGenerator } from '@/lib/id';
 import { FONT_FILES } from '@/theme/fonts';
 import { areas, colors } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+/** Unerwarteter Fehler irgendwo in der App → ruhige Auffangseite mit „Erneut versuchen“ und „Daten sichern“. */
+export { AppErrorScreen as ErrorBoundary } from '@/components/AppError';
 
 // Kryptografisch sichere IDs auf allen Plattformen.
 setIdGenerator(Crypto.randomUUID);
@@ -68,6 +72,10 @@ export default function RootLayout() {
   // Schriften sind im Update enthalten und in Millisekunden geladen; bei einem Fehler geht es mit der Systemschrift weiter.
   const [fontsLoaded, fontError] = useFonts(FONT_FILES);
   const fontsReady = fontsLoaded || !!fontError;
+  // Beim Start liegt kein Teilen-Menü offen: früher geteilte Sicherungen/CSV-Dateien aus dem Cache entfernen.
+  useEffect(() => {
+    clearSharedFiles();
+  }, []);
   const r = (c: string) => c;
   const navTheme = {
     ...DarkTheme,

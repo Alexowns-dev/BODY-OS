@@ -116,7 +116,7 @@ export default function SettingsScreen() {
 
       <Group
         title="Verbindungen"
-        footer="Apple Health wird nur gelesen. Der KI-Coach läuft mit deinem eigenen Anthropic-Schlüssel.">
+        footer="Apple Health: BODY OS liest deine Werte und trägt nur dein Gewicht ein. Der KI-Coach läuft mit deinem eigenen Anthropic-Schlüssel.">
         <Row
           icon="heart"
           area="today"
@@ -151,6 +151,7 @@ export default function SettingsScreen() {
           onPress={() => router.push('/einstellungen/erinnerungen')}
         />
         <Row icon="database" label="Daten & Sicherung" value="Lokal" onPress={() => router.push('/einstellungen/daten')} />
+        <Row icon="shield" label="Datenschutz & Quellen" value="" onPress={() => router.push('/einstellungen/rechtliches')} />
         <Row icon="database" label="Version" value={`${Constants.expoConfig?.version ?? '–'} · DB ${LATEST_VERSION}`} />
       </Group>
     </ScrollView>

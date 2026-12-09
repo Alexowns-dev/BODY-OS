@@ -56,6 +56,25 @@ export async function createBackup(db: Db, now = new Date(), settings?: Record<s
   return b;
 }
 
+/**
+ * Notfall-Sicherung für den Fehlerbildschirm: nimmt alles, was die Datenbank gerade enthält – auch wenn ein
+ * Update nicht durchlief und Tabellen fehlen. Die Datei trägt den echten Stand der Datenbank, damit eine
+ * (spätere) App-Version sie richtig einspielt.
+ */
+export async function createRescueBackup(db: Db, now = new Date(), settings?: Record<string, unknown>): Promise<Backup> {
+  const version = (await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []))?.user_version ?? 0;
+  const existing = new Set(
+    (await db.getAllAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'", [])).map((r) => r.name),
+  );
+  const tables: Backup['tables'] = {};
+  for (const t of BACKUP_TABLES) {
+    if (existing.has(t)) tables[t] = await db.getAllAsync<Row>(`SELECT * FROM ${t}`, []);
+  }
+  const b: Backup = { app: 'BODY OS', format: 1, dbVersion: version, exportedAt: now.toISOString(), tables };
+  if (settings) b.settings = settings;
+  return b;
+}
+
 /** Prüft eine eingelesene Datei. Wirft eine verständliche Meldung, wenn sie nicht passt. */
 export function parseBackup(text: string): Backup {
   let data: unknown;

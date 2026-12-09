@@ -1,5 +1,8 @@
 import * as DocumentPicker from 'expo-document-picker';
 
+/** Web-Vorschau: nichts aufzuräumen – Downloads landen im Browser. */
+export function clearSharedFiles(): void {}
+
 /** Web-Vorschau: Datei als Download speichern. */
 export async function shareTextFile(name: string, text: string, mimeType: string): Promise<void> {
   const url = URL.createObjectURL(new Blob([text], { type: mimeType }));

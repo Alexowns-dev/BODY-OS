@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 
 import { parseOffProduct, type FoodDraft } from '@/domain/nutrition';
+import { fetchJson } from '@/lib/fetch-json';
 
 /**
  * Open Food Facts: freie Lebensmitteldatenbank (Barcodes, Marken). Es werden nur
@@ -16,11 +17,12 @@ const FIELDS = [
 ].join(',');
 
 async function getJson(url: string, signal?: AbortSignal): Promise<Record<string, unknown> | null> {
-  const res = await fetch(url, { headers: HEADERS, signal });
+  // Mit Zeitlimit: Ohne Netz (z. B. im Keller-Gym) kommt nach 10 s eine klare Meldung statt endlosem Laden.
+  const { status, json } = await fetchJson(url, { service: 'Open Food Facts', headers: HEADERS, signal });
   // 404 = Produkt unbekannt – das ist eine Antwort, kein Verbindungsproblem.
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Open Food Facts antwortet nicht (${res.status}).`);
-  return (await res.json()) as Record<string, unknown>;
+  if (status === 404) return null;
+  if (status < 200 || status >= 300) throw new Error(`Open Food Facts antwortet nicht (${status}).`);
+  return json;
 }
 
 /** Produktsuche (Marken & Fertigprodukte). Leere Liste bei keinem Treffer. */

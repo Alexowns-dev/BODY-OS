@@ -593,6 +593,11 @@ export async function moveEntry(db: Db, entryId: string, meal: Meal): Promise<vo
   await db.runAsync('UPDATE food_entries SET meal = ?, updated_at = ?, dirty = 1 WHERE id = ?', [meal, nowIso(), entryId]);
 }
 
+/** Rückgängig nach dem Löschen: Der Eintrag ist wieder da – genau wie vorher. */
+export async function restoreEntry(db: Db, entryId: string): Promise<void> {
+  await db.runAsync('UPDATE food_entries SET deleted_at = NULL, updated_at = ?, dirty = 1 WHERE id = ?', [nowIso(), entryId]);
+}
+
 export async function deleteEntry(db: Db, entryId: string): Promise<void> {
   const now = nowIso();
   await db.runAsync('UPDATE food_entries SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?', [now, now, entryId]);

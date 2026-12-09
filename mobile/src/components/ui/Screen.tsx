@@ -41,6 +41,8 @@ type Props = {
   titlePressLabel?: string;
   /** Kacheln gestaffelt einblenden (Standard). „Heute“ macht das selbst. */
   stagger?: boolean;
+  /** Liegt über der Seite und scrollt nicht mit – z. B. der „Rückgängig“-Hinweis. */
+  overlay?: ReactNode;
 };
 
 const COMPACT_HEADER = 44;
@@ -64,6 +66,7 @@ export function Screen({
   onTitlePress,
   titlePressLabel,
   stagger = true,
+  overlay,
 }: Props) {
   const insets = useSafeAreaInsets();
   const tint = areas[area];
@@ -212,6 +215,7 @@ export function Screen({
           </Animated.View>
         </Animated.View>
       </Animated.View>
+      {overlay}
     </View>
   );
 }

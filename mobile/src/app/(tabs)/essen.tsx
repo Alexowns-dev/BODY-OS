@@ -32,6 +32,7 @@ import {
   Sheet,
   Skeleton,
   Text,
+  UndoToast,
   useCountUp,
 } from '@/components/ui';
 import { SPRINGY } from '@/components/ui/motion';
@@ -41,6 +42,7 @@ import {
   deleteEntry,
   listEntries,
   moveEntry,
+  restoreEntry,
   updateEntryAmount,
   type FoodEntry,
 } from '@/db/food';
@@ -89,6 +91,8 @@ export default function FoodScreen() {
   // Löschen in zwei Schritten: erst klappt die Zeile sichtbar zu (alles darunter rückt Bild für Bild nach),
   // danach verschwindet der Eintrag aus der Datenbank. So springt und überlappt nichts.
   const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
+  // Versehentlich gelöscht? Ein paar Sekunden lang lässt sich der Eintrag zurückholen.
+  const [undo, setUndo] = useState<FoodEntry | null>(null);
   const remove = (entry: FoodEntry) => {
     openRow.current = null;
     haptic.remove();
@@ -96,6 +100,19 @@ export default function FoodScreen() {
   };
   const removed = async (entry: FoodEntry) => {
     await deleteEntry(db, entry.id);
+    setUndo(entry);
+    reload();
+  };
+  const restore = async () => {
+    const entry = undo;
+    if (!entry) return;
+    setUndo(null);
+    setRemoving((r) => {
+      const next = new Set(r);
+      next.delete(entry.id);
+      return next;
+    });
+    await restoreEntry(db, entry.id);
     reload();
   };
   const totals = sumNutrients(entries.filter((e) => !removing.has(e.id)));
@@ -134,7 +151,16 @@ export default function FoodScreen() {
       eyebrow={dayLabel(day, today)}
       onTitlePress={() => setCalendar(true)}
       titlePressLabel="Tagesübersicht öffnen"
-      stagger={false}>
+      stagger={false}
+      overlay={
+        <UndoToast
+          id={undo?.id ?? null}
+          message={undo ? `„${undo.name}“ gelöscht` : ''}
+          color={FOOD.color}
+          onUndo={() => void restore()}
+          onHide={() => setUndo(null)}
+        />
+      }>
       <GestureDetector gesture={swipe.gesture}>
         <Animated.View style={[styles.page, swipe.style]}>
           <Rise i={0}>{data ? <Summary totals={totals} targets={data.targets.result} /> : <Skeleton height={180} />}</Rise>

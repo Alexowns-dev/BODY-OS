@@ -3,7 +3,16 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { exerciseSlug } from '../domain/exercise-catalog.ts';
-import { BACKUP_TABLES, backupFileName, createBackup, parseBackup, restoreBackup, summarizeBackup } from './backup.ts';
+import {
+  BACKUP_TABLES,
+  backupFileName,
+  createBackup,
+  createRescueBackup,
+  parseBackup,
+  restoreBackup,
+  summarizeBackup,
+} from './backup.ts';
+import { LATEST_VERSION } from './migrations.ts';
 import { foodCsv, toCsv, trainingCsv, weightsCsv } from './csv-export.ts';
 import { searchBls } from '../domain/bls.ts';
 import { addFoodEntry, addQuickEntry, dayTotals, getFood, saveBlsFood, saveFood } from './food.ts';
@@ -68,6 +77,29 @@ describe('Datensicherung', () => {
     assert.deepEqual(await getFood(dst, oats), await getFood(src, oats));
     // Nach dem Wiederherstellen legt erneutes Antippen kein Doppel an.
     assert.equal(await saveBlsFood(dst, searchBls('haferflocken', 1)[0]), oats);
+  });
+
+  it('Notfall-Sicherung: gleicher Inhalt wie die normale Sicherung', async () => {
+    const db = await filledDb();
+    const normal = await createBackup(db, new Date('2026-01-04T10:00:00.000Z'));
+    const rescue = await createRescueBackup(db, new Date('2026-01-04T10:00:00.000Z'));
+    assert.deepEqual(rescue, normal);
+  });
+
+  it('Notfall-Sicherung nach gescheitertem Update: echter Stand, fehlende Tabellen bleiben weg, Einspielen klappt', async () => {
+    const src = await filledDb();
+    // So sähe eine Datenbank aus, deren Update auf eine spätere Version abgebrochen ist.
+    src.raw.exec(`DROP TABLE supplement_intakes; PRAGMA user_version = ${LATEST_VERSION - 2};`);
+    const b = await createRescueBackup(src);
+    assert.equal(b.dbVersion, LATEST_VERSION - 2);
+    assert.equal(b.tables.supplement_intakes, undefined);
+    assert.equal(summarizeBackup(b).weights, 2);
+
+    const dst = await createTestDb();
+    await restoreBackup(dst, parseBackup(JSON.stringify(b)));
+    const n = (t: string) => (dst.raw.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE deleted_at IS NULL`).get() as { n: number }).n;
+    assert.equal(n('body_weights'), 2);
+    assert.equal(n('workouts'), 1);
   });
 
   it('sichert jede Tabelle der Datenbank', async () => {

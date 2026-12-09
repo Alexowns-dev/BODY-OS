@@ -12,4 +12,5 @@ export { Segmented } from './Segmented';
 export { Group, Row } from './List';
 export { Skeleton, SkeletonList } from './Skeleton';
 export { HeroDivider } from './HeroDivider';
+export { UndoToast } from './UndoToast';
 export { EmptyMark, FillBar, Rise, rise, useCountUp, usePulse, useSpin } from './motion';

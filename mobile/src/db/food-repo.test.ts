@@ -13,6 +13,7 @@ import {
   firstFoodDay,
   dayTotals,
   deleteEntry,
+  restoreEntry,
   favoriteFoods,
   findFoodByBarcode,
   foodsForMeal,
@@ -156,7 +157,15 @@ describe('Tagebuch', () => {
     assert.equal((await dayTotals(db, day)).kcal, 110 + 300);
     await assert.rejects(updateEntryAmount(db, entries[1].id, 50), /keine Menge/);
 
-    await deleteEntry(db, entries[1].id);
+    const quickId = entries[1].id;
+    await deleteEntry(db, quickId);
+    entries = await listEntries(db, day);
+    assert.equal(entries.length, 1);
+
+    // Rückgängig: der Schnelleintrag ist mit allen Werten wieder da.
+    await restoreEntry(db, quickId);
+    assert.equal((await dayTotals(db, day)).kcal, 110 + 300);
+    await deleteEntry(db, quickId);
     entries = await listEntries(db, day);
     assert.equal(entries.length, 1);
     await assert.rejects(addFoodEntry(db, { foodId: CHICKEN, grams: 0, meal: 'lunch', day }), /Menge/);
