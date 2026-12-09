@@ -125,6 +125,7 @@ export default function RootLayout() {
               <Stack.Screen name="plan-vorlage" options={{ headerShown: false, presentation: 'modal' }} />
               <Stack.Screen name="plan-bearbeiten" options={{ headerShown: false, presentation: 'modal' }} />
               <Stack.Screen name="schlaf" options={{ headerShown: false, presentation: 'modal' }} />
+              <Stack.Screen name="schlafwert" options={{ headerShown: false, presentation: 'modal' }} />
               <Stack.Screen name="essen-suche" options={{ headerShown: false, presentation: 'modal' }} />
               <Stack.Screen name="essen-menge" options={{ headerShown: false, presentation: 'modal' }} />
               <Stack.Screen name="essen-scan" options={{ headerShown: false, presentation: 'fullScreenModal' }} />

@@ -1,11 +1,13 @@
 import type { Db } from '@/db';
 import { AI_MODES, type AiMode, type CoachShare } from '@/domain/coach-ai';
 import { normalizeHome } from '@/domain/home-cards';
+import { normalizeRecovery } from '@/domain/recovery-metrics';
 import { normalizeRings } from '@/domain/rings';
 import { DEFAULT_REMINDERS, type ReminderSettings } from '@/domain/reminders';
 
 import { getCoachAi, updateCoachAi } from './coach-ai';
 import { getHomeCards, setHomeCards } from './home-cards';
+import { getRecoveryMetrics, setRecoveryMetrics } from './recovery-tile';
 import { getReminderSettings, saveReminderSettings, syncReminders } from './reminders';
 import { getRings, setRings } from './ring-settings';
 
@@ -17,6 +19,7 @@ import { getRings, setRings } from './ring-settings';
 export type AppSettingsBackup = {
   rings?: unknown;
   homeCards?: unknown;
+  recoveryTile?: unknown;
   reminders?: unknown;
   coachAi?: unknown;
 };
@@ -26,6 +29,7 @@ export function exportAppSettings(): AppSettingsBackup {
   return {
     rings: getRings(),
     homeCards: getHomeCards(),
+    recoveryTile: getRecoveryMetrics(),
     reminders: getReminderSettings(),
     coachAi: { enabled: ai.enabled, mode: ai.mode, limitUsd: ai.limitUsd, share: ai.share },
   };
@@ -36,6 +40,7 @@ export async function importAppSettings(db: Db, raw: unknown): Promise<void> {
   if (!isObject(raw)) return;
   if (Array.isArray(raw.rings)) setRings(normalizeRings(raw.rings));
   if (Array.isArray(raw.homeCards)) setHomeCards(normalizeHome(raw.homeCards));
+  if (Array.isArray(raw.recoveryTile)) setRecoveryMetrics(normalizeRecovery(raw.recoveryTile));
 
   const reminders = readReminders(raw.reminders);
   if (reminders) {

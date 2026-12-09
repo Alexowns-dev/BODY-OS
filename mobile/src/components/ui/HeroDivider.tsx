@@ -32,5 +32,5 @@ const styles = StyleSheet.create({
   // Unter einer Kachel: gleich viel Luft darüber und darunter (je 16 pt mit dem Screen-Abstand).
   afterCard: { height: 1, marginVertical: space.xs },
   // Unter offenem Inhalt ohne Kachel (Ringe auf „Heute“): der hat unten schon eigene Luft.
-  afterOpen: { height: 1, marginTop: -space.xs, marginBottom: space.md },
+  afterOpen: { height: 1, marginTop: -space.xs, marginBottom: space.sm },
 });

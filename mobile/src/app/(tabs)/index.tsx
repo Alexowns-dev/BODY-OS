@@ -495,7 +495,8 @@ const styles = StyleSheet.create({
     gap: space.xl,
     // Grafik und Werte sitzen etwas höher; der Rest der Seite bleibt, wo er war.
     marginTop: -10,
-    paddingBottom: space.md + 14,
+    // Unten knapp, damit Coach und Erholung zusammen über der Tab-Leiste Platz haben.
+    paddingBottom: space.md + 2,
   },
   legend: { flex: 1, gap: space.md },
   previewPill: {

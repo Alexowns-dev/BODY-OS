@@ -20,6 +20,9 @@ import { Card, Icon, Text, useCountUp, usePulse } from '@/components/ui';
 import { SPRINGY } from '@/components/ui/motion';
 import { COMEBACK_WEEKS } from '@/domain/comeback';
 import { formatSleep } from '@/domain/health';
+import type { RecoveryMetric } from '@/domain/recovery-metrics';
+import { formatBedtime } from '@/domain/sleep-score';
+import { useRecoveryMetrics } from '@/features/recovery-tile';
 import { formatSigned, formatWeight } from '@/domain/weight';
 import type { TodayData } from '@/features/today';
 import { formatMonthRange, fromDayKey } from '@/lib/date';
@@ -28,7 +31,7 @@ import { areas, colors, radius, space, withAlpha } from '@/theme/tokens';
 
 /**
  * Kacheln auf „Heute“ im Kachel-Stil der Referenz: Coach mit Lichtrand, Gewicht und Comeback als halbe Kacheln,
- * Erholung mit Schlafring, Pulslinie und HRV-Balken. Alle Werte kommen aus deinen Daten.
+ * Erholung mit frei wählbaren Werten (Schlafwert-Ring, Schlaf-Balken, Uhrzeiten, Pulslinie, HRV-Balken). Alle Werte kommen aus deinen Daten.
  */
 
 // Im Browser laufen animierte SVG-Eigenschaften nicht zuverlässig – dort stehen Linien und Ringe gleich.
@@ -236,12 +239,76 @@ function TodayHalo() {
 
 // ---------- Erholung ----------
 
-/** Schlaf letzte Nacht, Ruhepuls und HRV im Wochenschnitt – je mit kleiner Grafik, ohne Bewertung. */
-export function RecoveryTile({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
+type Col = { key: string; visual: ReactNode; value: string | null; unit: string; label: string; hint: string };
+
+/** Mittel der bekannten Uhrzeiten (Minuten ab Mittag) – erst ab zwei Nächten. */
+function avgOf(list: (number | null)[]): number | null {
+  const v = list.filter((x): x is number => x !== null);
+  return v.length >= 2 ? v.reduce((a, b) => a + b, 0) / v.length : null;
+}
+
+/** Eine Spalte der Kachel je gewähltem Wert. Schlaf ohne Schlafwert daneben zeigt den Ring wie am Anfang. */
+function recoveryCol(m: RecoveryMetric, d: TodayData, withScore: boolean): Col {
   const sleep = d.sleepMinutes;
-  const hr = d.restingHr7;
-  const hrv = d.hrv7;
-  if (sleep === null && hr === null && hrv === null) {
+  switch (m) {
+    case 'score':
+      return {
+        key: m,
+        visual: <SleepRing progress={d.sleepScore ? d.sleepScore.total / 100 : 0} />,
+        value: d.sleepScore ? String(d.sleepScore.total) : null,
+        unit: '',
+        label: 'Schlafwert',
+        hint: d.sleepScore?.rating ?? 'letzte Nacht',
+      };
+    case 'sleep':
+      return {
+        key: m,
+        visual: withScore ? <WeekBars days={d.sleepWeek} /> : <SleepRing progress={sleep !== null ? sleep / d.sleepGoalMinutes : 0} />,
+        value: sleep !== null ? formatSleep(sleep) : null,
+        unit: 'h',
+        label: 'Schlaf',
+        hint: 'letzte Nacht',
+      };
+    case 'bedtime':
+    case 'wake': {
+      const week = m === 'bedtime' ? d.bedtimeWeek : d.wakeWeek;
+      const last = week[6];
+      const avg = avgOf(week);
+      return {
+        key: m,
+        visual: <TimeDots days={week} />,
+        value: last !== null ? formatBedtime(last) : null,
+        unit: '',
+        label: m === 'bedtime' ? 'Eingeschlafen' : 'Aufgewacht',
+        hint: avg !== null ? `Ø ${formatBedtime(avg)}` : 'letzte Nacht',
+      };
+    }
+    case 'restingHr':
+      return {
+        key: m,
+        visual: <PulseLine on={d.restingHr7 !== null} />,
+        value: d.restingHr7 !== null ? String(Math.round(d.restingHr7)) : null,
+        unit: '/min',
+        label: 'Ruhepuls',
+        hint: 'Ø 7 Tage',
+      };
+    case 'hrv':
+      return {
+        key: m,
+        visual: <WeekBars days={d.hrvDays} />,
+        value: d.hrv7 !== null ? String(Math.round(d.hrv7)) : null,
+        unit: 'ms',
+        label: 'HRV',
+        hint: 'Ø 7 Tage',
+      };
+  }
+}
+
+/** Erholung: bis zu drei frei gewählte Werte (Schlafwert, Schlaf, Uhrzeiten, Ruhepuls, HRV) – je mit kleiner Grafik. */
+export function RecoveryTile({ d, onEdit }: { d: TodayData; onEdit: () => void }) {
+  const metrics = useRecoveryMetrics();
+  const none = d.sleepMinutes === null && d.sleepWeek.every((v) => v === null) && d.restingHr7 === null && d.hrv7 === null;
+  if (none) {
     return (
       <Card label="Erholung" icon="heart" area="progress" onPress={() => router.push('/einstellungen/apple-health')} onLongPress={onEdit}>
         <Text variant="callout" tone="muted">
@@ -250,20 +317,9 @@ export function RecoveryTile({ d, onEdit }: { d: TodayData; onEdit: () => void }
       </Card>
     );
   }
-  const cols: { key: string; visual: ReactNode; value: string | null; unit: string; label: string; hint: string }[] = [
-    {
-      key: 'sleep',
-      visual: <SleepRing progress={sleep !== null ? sleep / d.sleepGoalMinutes : 0} />,
-      value: sleep !== null ? formatSleep(sleep) : null,
-      unit: 'h',
-      label: 'Schlaf',
-      hint: 'letzte Nacht',
-    },
-    { key: 'hr', visual: <PulseLine on={hr !== null} />, value: hr !== null ? String(Math.round(hr)) : null, unit: '/min', label: 'Ruhepuls', hint: 'Ø 7 Tage' },
-    { key: 'hrv', visual: <HrvBars days={d.hrvDays} />, value: hrv !== null ? String(Math.round(hrv)) : null, unit: 'ms', label: 'HRV', hint: 'Ø 7 Tage' },
-  ];
+  const cols = metrics.map((m) => recoveryCol(m, d, metrics.includes('score')));
   return (
-    <Card label="Erholung" icon="heart" area="progress" onPress={() => router.push('/fortschritt')} onLongPress={onEdit}>
+    <Card label="Erholung" icon="heart" area="progress" onPress={() => router.push('/schlafwert')} onLongPress={onEdit}>
       <View style={styles.triple}>
         {cols.map((c, i) => (
           <Fragment key={c.key}>
@@ -272,7 +328,7 @@ export function RecoveryTile({ d, onEdit }: { d: TodayData; onEdit: () => void }
               <View style={styles.visual}>{c.visual}</View>
               <Text variant="metricSmall" tone={c.value ? 'default' : 'faint'} style={styles.recValue}>
                 {c.value ?? '–'}
-                {c.value ? (
+                {c.value && c.unit ? (
                   <Text variant="caption" tone="muted" style={styles.unit}>
                     {' '}
                     {c.unit}
@@ -293,7 +349,7 @@ export function RecoveryTile({ d, onEdit }: { d: TodayData; onEdit: () => void }
   );
 }
 
-/** Schlafring (40 pt, Strich 4) mit Mond – gefüllt nach Schlaf ÷ Schlafziel, zeichnet sich beim Öffnen. */
+/** Schlafwert-Ring (40 pt, Strich 4) mit Mond – gefüllt nach Schlafwert ÷ 100, zeichnet sich beim Öffnen. */
 function SleepRing({ progress }: { progress: number }) {
   const reduced = useReducedMotion();
   const size = 40;
@@ -378,8 +434,8 @@ function PulseLine({ on }: { on: boolean }) {
   );
 }
 
-/** HRV der letzten 7 Tage als kleine Balken; der letzte leuchtet. Wachsen beim Öffnen gestaffelt von unten. */
-function HrvBars({ days }: { days: (number | null)[] }) {
+/** Werte der letzten 7 Tage (Schlaf oder HRV) als kleine Balken; der letzte leuchtet. Wachsen beim Öffnen gestaffelt von unten. */
+function WeekBars({ days }: { days: (number | null)[] }) {
   const max = Math.max(1, ...days.map((v) => v ?? 0));
   return (
     <View style={styles.bars}>
@@ -387,6 +443,55 @@ function HrvBars({ days }: { days: (number | null)[] }) {
         <Bar key={i} i={i} h={v ? Math.max(0.2, v / max) : 0.12} last={i === days.length - 1 && v !== null} />
       ))}
     </View>
+  );
+}
+
+/**
+ * Uhrzeiten (Einschlafen bzw. Aufwachen) der letzten 7 Nächte als Punkte um die Linie „üblich“ (Schnitt):
+ * später liegt tiefer. Der letzte leuchtet; die Punkte ploppen beim Öffnen nacheinander auf.
+ */
+function TimeDots({ days }: { days: (number | null)[] }) {
+  const known = days.filter((v): v is number => v !== null);
+  const avg = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 0;
+  const W = 64;
+  const H = 30;
+  return (
+    <View style={{ width: W, height: H }}>
+      <View style={[styles.bedLine, { top: H / 2 }]} />
+      {days.map((v, i) => {
+        const x = 4 + (i * (W - 8)) / (days.length - 1);
+        const y = v === null ? H / 2 : H / 2 + Math.max(-11, Math.min(11, ((v - avg) / 90) * 11));
+        return <Dot key={i} i={i} x={x} y={y} on={v !== null} last={i === days.length - 1 && v !== null} />;
+      })}
+    </View>
+  );
+}
+
+function Dot({ i, x, y, on, last }: { i: number; x: number; y: number; on: boolean; last: boolean }) {
+  const reduced = useReducedMotion();
+  const k = useSharedValue(reduced ? 1 : 0);
+  useEffect(() => {
+    if (reduced) return;
+    k.set(withDelay(i * 70, withTiming(1, { duration: 600, easing: SPRINGY, reduceMotion: ReduceMotion.System }), ReduceMotion.System));
+  }, [k, i, reduced]);
+  const style = useAnimatedStyle(() => ({ opacity: Math.min(1, k.value * 1.5), transform: [{ scale: k.value }] }));
+  const size = last ? 8 : on ? 6 : 4;
+  return (
+    <Animated.View
+      style={[
+        {
+          position: 'absolute',
+          left: x - size / 2,
+          top: y - size / 2,
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: last ? SKY : withAlpha(SKY, on ? 0.45 : 0.18),
+        },
+        last && { shadowColor: SKY, shadowOpacity: 0.8, shadowRadius: 3, shadowOffset: { width: 0, height: 0 } },
+        style,
+      ]}
+    />
   );
 }
 
@@ -439,4 +544,5 @@ const styles = StyleSheet.create({
   recHint: { fontSize: 12 },
   bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 3.5, height: 28 },
   bar: { width: 6, borderRadius: 3, transformOrigin: 'bottom' },
+  bedLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: withAlpha(SKY, 0.15) },
 });
