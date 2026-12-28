@@ -71,7 +71,6 @@ mobile/
 ├── assets/           Symbol und Startbild
 └── scripts/          Import der Lebensmitteldaten, Symbol
 docs/bilder/          Titelbild und Screenshots
-PROJEKT.md            Konzept, Architektur, Entscheidungen, Fortschritt
 ```
 
 ## Loslegen
@@ -85,7 +84,7 @@ npm install
 npm run web
 ```
 
-`npm run web` öffnet die Vorschau im Browser. Apple Health, Live Activity und Diktat brauchen den eigenen iOS-Build; der Weg dorthin steht in [PROJEKT.md](PROJEKT.md).
+`npm run web` öffnet die Vorschau im Browser. Apple Health, Live Activity und Diktat brauchen einen eigenen iOS-Build über [EAS Build](https://docs.expo.dev/build/introduction/) und eine Apple-Developer-Mitgliedschaft.
 
 | Befehl (in `mobile/`) | Zweck |
 |---|---|

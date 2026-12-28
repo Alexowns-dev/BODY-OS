@@ -1,6 +1,8 @@
 # Persönliche Gesundheitsdaten – niemals einchecken
 daten/
 SPORTLERAKTE.md
+PROJEKT.md
+Master-Prompt.txt
 
 # Lokale Claude-/Editor-Dateien
 .claude/settings.local.json
